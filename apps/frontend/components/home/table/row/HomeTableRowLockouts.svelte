@@ -1,5 +1,6 @@
 <script lang="ts">
     import { settingsState } from '@/shared/state/settings.svelte';
+    import { sharedState } from '@/shared/state/shared.svelte';
     import { wowthingData } from '@/shared/stores/data';
     import { viewHasLockout } from '@/shared/utils/view-has-lockout';
     import { userState } from '@/user-home/state/user';
@@ -20,8 +21,11 @@
                 )
         )
     );
+    let show = $derived(!sharedState.public || settingsState.value.privacy.publicLockouts);
 </script>
 
-{#each filteredLockouts as instanceDifficulty (instanceDifficulty)}
-    <RowLockout showNumbers={false} {character} {instanceDifficulty} />
-{/each}
+{#if show}
+    {#each filteredLockouts as instanceDifficulty (instanceDifficulty)}
+        <RowLockout showNumbers={false} {character} {instanceDifficulty} />
+    {/each}
+{/if}

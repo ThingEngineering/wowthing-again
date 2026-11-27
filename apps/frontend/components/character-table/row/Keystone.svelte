@@ -1,6 +1,8 @@
 <script lang="ts">
     import { Constants } from '@/data/constants';
     import { dungeonMap } from '@/data/dungeon';
+    import { settingsState } from '@/shared/state/settings.svelte';
+    import { sharedState } from '@/shared/state/shared.svelte';
     import { timeState } from '@/shared/state/time.svelte';
     import { getNextWeeklyReset } from '@/utils/get-next-reset';
     import { getRunQuality, isKeystoneUpgrade } from '@/utils/mythic-plus';
@@ -25,6 +27,8 @@
     let isUpgrade = $derived.by(
         () => isKeystoneUpgrade(character, Constants.mythicPlusSeason, dungeon.id).isUpgrade
     );
+
+    let show = $derived(!sharedState.public || settingsState.value.privacy.publicMythicPlus);
 </script>
 
 <style lang="scss">
@@ -49,22 +53,24 @@
     }
 </style>
 
-{#if character.level === Constants.characterMaxLevel}
-    <td
-        use:componentTooltip={{
-            component: Tooltip,
-            props: { character, dungeon },
-        }}
-    >
-        {#if dungeon}
-            <div class="flex-wrapper">
-                <span class="level {getRunQuality(character.weekly.keystoneLevel)}"
-                    >{character.weekly.keystoneLevel}</span
-                >
-                <span class="dungeon" class:upgrade={isUpgrade}>{dungeon.abbreviation}</span>
-            </div>
-        {/if}
-    </td>
-{:else}
-    <td>&nbsp;</td>
+{#if show}
+    {#if character.level === Constants.characterMaxLevel}
+        <td
+            use:componentTooltip={{
+                component: Tooltip,
+                props: { character, dungeon },
+            }}
+        >
+            {#if dungeon}
+                <div class="flex-wrapper">
+                    <span class="level {getRunQuality(character.weekly.keystoneLevel)}"
+                        >{character.weekly.keystoneLevel}</span
+                    >
+                    <span class="dungeon" class:upgrade={isUpgrade}>{dungeon.abbreviation}</span>
+                </div>
+            {/if}
+        </td>
+    {:else}
+        <td>&nbsp;</td>
+    {/if}
 {/if}
