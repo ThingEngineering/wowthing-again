@@ -95,6 +95,7 @@ export const eventAnniversary: Task = {
             name: 'World Bosses',
             icon: iconLibrary.gameDarkSquad,
             minimumLevel: 30,
+            sumObjectives: true,
             questReset: DbResetType.Weekly,
             questIds: [
                 47254, // The Originals
