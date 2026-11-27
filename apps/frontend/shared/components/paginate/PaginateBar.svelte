@@ -1,13 +1,19 @@
 <script lang="ts">
+    import type { Snippet } from 'svelte';
+
     import { iconStrings } from '@/data/icons';
 
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
 
-    export let page: number;
-    export let pages: number;
-    export let perPage: number;
-    export let total: number;
-    export let url: string;
+    type Props = {
+        page: number;
+        pages: number;
+        perPage: number;
+        total: number;
+        url: string;
+        barEnd?: Snippet;
+    };
+    let { page, pages, perPage, total, url, barEnd }: Props = $props();
 </script>
 
 <style lang="scss">
@@ -93,5 +99,5 @@
         Showing {(page - 1) * perPage + 1}-{Math.min(total, page * perPage)} of {total}
     </div>
 
-    <slot name="bar-end" />
+    {@render barEnd?.()}
 </div>

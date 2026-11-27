@@ -11,6 +11,7 @@
     import { Region } from '@/enums/region';
     import { iconLibrary } from '@/shared/icons';
     import { settingsState } from '@/shared/state/settings.svelte';
+    import { timeState } from '@/shared/state/time.svelte';
     import { wowthingData } from '@/shared/stores/data';
     import { componentTooltip } from '@/shared/utils/tooltips';
     import { auctionState } from '@/stores/local-storage';
@@ -31,10 +32,8 @@
     import ProfessionIcon from '@/shared/components/icons/ProfessionIcon.svelte';
     import RealmTooltip from './RealmTooltip.svelte';
     import TooltipAlreadyHave from '@/components/tooltips/auction-already-have/TooltipAuctionAlreadyHave.svelte';
-    import UnderConstruction from '@/shared/components/under-construction/UnderConstruction.svelte';
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
-    import { timeState } from '@/shared/state/time.svelte';
 
     let { page, slug1 }: { page: number; slug1: string } = $props();
 
@@ -98,15 +97,15 @@
     //     }
     // }
 
-    let pageItems: UserAuctionEntry[] = $state();
-    function exportShoppingList() {
-        const lines: string[] = [];
-        lines.push(`WoWthing ${DateTime.now().toUnixInteger()}`);
-        for (const pageItem of pageItems) {
-            lines.push(`"${pageItem.name}"`);
-        }
-        navigator.clipboard.writeText(lines.join('^'));
-    }
+    // let pageItems: UserAuctionEntry[] = $state();
+    // function exportShoppingList() {
+    //     const lines: string[] = [];
+    //     lines.push(`WoWthing ${DateTime.now().toUnixInteger()}`);
+    //     for (const pageItem of pageItems) {
+    //         lines.push(`"${pageItem.name}"`);
+    //     }
+    //     navigator.clipboard.writeText(lines.join('^'));
+    // }
 
     function getModifier(item: ItemDataItem, bonusIds: number[]): AppearanceModifier {
         let modifier = AppearanceModifier.Normal;
@@ -295,8 +294,6 @@
     }
 </style>
 
-<UnderConstruction />
-
 {#await searchFunc()}
     <div class="wrapper">L O A D I N G . . .</div>
 {:then [things, updated]}
@@ -305,258 +302,265 @@
             items={things || []}
             perPage={$auctionState.limitToCheapestRealm ? 48 : 24}
             {page}
-            bind:pageItems
-            let:paginated
         >
-            <div class="wrapper">
-                {#each paginated as result (result.id)}
-                    {@const auctions = result.auctions.slice(
-                        0,
-                        $auctionState.limitToCheapestRealm ? 1 : 5
-                    )}
-                    {@const itemId = auctions[0].itemId}
-                    {@const item = wowthingData.items.items[itemId]}
-                    {@const modifier = getModifier(item, auctions[0].bonusIds || [])}
-                    {@const [needAppearance, needSource] = getHaveClass(result, item)}
-                    <table class="table table-striped" class:faded={result.hasItems.length > 0}>
-                        <thead>
-                            {#if slug1 === 'missing-recipes' && $auctionState.missingRecipeProfessionId === -2}
-                                {@const skillLineId =
-                                    wowthingData.static.itemToSkillLine[auctions[0].itemId]?.[0] ||
-                                    0}
-                                {@const profession =
-                                    wowthingData.static.professionBySkillLineId.get(
-                                        skillLineId
-                                    )?.[0]}
-                                {@const characterIds =
-                                    settingsState.value.professions.collectingCharactersV2?.[
-                                        profession?.id || 0
-                                    ]}
-                                {#if characterIds?.length > 0}
-                                    <tr>
-                                        <th class="profession-character" colspan="3">
-                                            <div class="flex-wrapper">
-                                                <ProfessionIcon id={profession.id} />
-                                                {#each characterIds as characterId (characterId)}
-                                                    {@const character =
-                                                        userState.general.characterById[
-                                                            characterId
-                                                        ]}
-                                                    <span class="class-{character.classId}">
-                                                        {character.name}
-                                                    </span>
-                                                {/each}
-                                            </div>
-                                        </th>
-                                    </tr>
+            {#snippet renderPaginated(paginated)}
+                <div class="wrapper">
+                    {#each paginated as result (result.id)}
+                        {@const auctions = result.auctions.slice(
+                            0,
+                            $auctionState.limitToCheapestRealm ? 1 : 5
+                        )}
+                        {@const itemId = auctions[0].itemId}
+                        {@const item = wowthingData.items.items[itemId]}
+                        {@const modifier = getModifier(item, auctions[0].bonusIds || [])}
+                        {@const [needAppearance, needSource] = getHaveClass(result, item)}
+                        <table class="table table-striped" class:faded={result.hasItems.length > 0}>
+                            <thead>
+                                {#if slug1 === 'missing-recipes' && $auctionState.missingRecipeProfessionId === -2}
+                                    {@const skillLineId =
+                                        wowthingData.static.itemToSkillLine[
+                                            auctions[0].itemId
+                                        ]?.[0] || 0}
+                                    {@const profession =
+                                        wowthingData.static.professionBySkillLineId.get(
+                                            skillLineId
+                                        )?.[0]}
+                                    {@const characterIds =
+                                        settingsState.value.professions.collectingCharactersV2?.[
+                                            profession?.id || 0
+                                        ]}
+                                    {#if characterIds?.length > 0}
+                                        <tr>
+                                            <th class="profession-character" colspan="3">
+                                                <div class="flex-wrapper">
+                                                    <ProfessionIcon id={profession.id} />
+                                                    {#each characterIds as characterId (characterId)}
+                                                        {@const character =
+                                                            userState.general.characterById[
+                                                                characterId
+                                                            ]}
+                                                        <span class="class-{character.classId}">
+                                                            {character.name}
+                                                        </span>
+                                                    {/each}
+                                                </div>
+                                            </th>
+                                        </tr>
+                                    {/if}
                                 {/if}
-                            {/if}
-                            <tr>
-                                <th class="item text-overflow" colspan="3">
-                                    <div class="flex-wrapper">
-                                        <WowheadLink
-                                            type="item"
-                                            id={itemId}
-                                            extraParams={{
-                                                bonus: (auctions[0].bonusIds || []).join(':'),
+                                <tr>
+                                    <th class="item text-overflow" colspan="3">
+                                        <div class="flex-wrapper">
+                                            <WowheadLink
+                                                type="item"
+                                                id={itemId}
+                                                extraParams={{
+                                                    bonus: (auctions[0].bonusIds || []).join(':'),
+                                                }}
+                                            >
+                                                <div class="flex-wrapper item-name-wrapper">
+                                                    {#if item.allianceOnly}
+                                                        <FactionIcon faction={Faction.Alliance} />
+                                                    {:else if item.hordeOnly}
+                                                        <FactionIcon faction={Faction.Horde} />
+                                                    {/if}
+
+                                                    {#if modifier > 0 && itemModifierMap[modifier]}
+                                                        [{itemModifierMap[modifier][1]}]
+                                                    {/if}
+
+                                                    {#if slug1.startsWith('missing-appearance-')}
+                                                        {@const abilityInfo =
+                                                            wowthingData.static.professionAbilityByItemId.get(
+                                                                auctions[0].itemId
+                                                            )}
+                                                        {#if abilityInfo}
+                                                            <span class="border-shrug">
+                                                                <ProfessionIcon
+                                                                    id={abilityInfo.professionId}
+                                                                    border={1}
+                                                                />
+                                                            </span>
+                                                        {/if}
+                                                    {/if}
+
+                                                    <WowthingImage
+                                                        name="item/{itemId}"
+                                                        size={20}
+                                                        border={1}
+                                                    />
+
+                                                    <ParsedText
+                                                        cls="text-overflow"
+                                                        text={'{' + `item:${itemId}` + '}'}
+                                                    />
+                                                </div>
+                                            </WowheadLink>
+
+                                            <span class="icons">
+                                                {#if needSource && !needAppearance}
+                                                    <IconifyWrapper
+                                                        cls="status-shrug"
+                                                        icon={iconLibrary.mdiWizardHat}
+                                                        scale="0.85"
+                                                        tooltip="You have collected this appearance from another item"
+                                                    />
+                                                {:else if needAppearance}
+                                                    <IconifyWrapper
+                                                        cls="status-fail"
+                                                        icon={iconLibrary.mdiWizardHat}
+                                                        scale="0.85"
+                                                        tooltip="You have not collected this appearance"
+                                                    />
+                                                {/if}
+
+                                                {#if result.hasItems.length > 0}
+                                                    <span
+                                                        class="already-have"
+                                                        use:componentTooltip={{
+                                                            component: TooltipAlreadyHave,
+                                                            props: {
+                                                                hasItems: result.hasItems,
+                                                            },
+                                                        }}
+                                                    >
+                                                        <IconifyWrapper
+                                                            icon={iconLibrary.mdiAlertOutline}
+                                                            scale="0.9"
+                                                        />
+                                                    </span>
+                                                {:else}
+                                                    <button
+                                                        class="clipboard"
+                                                        data-tooltip="Copy to clipboard"
+                                                        onclick={() =>
+                                                            navigator.clipboard.writeText(
+                                                                item.name
+                                                            )}
+                                                    >
+                                                        <IconifyWrapper
+                                                            icon={iconLibrary.mdiClipboardPlusOutline}
+                                                            scale="0.9"
+                                                        />
+                                                    </button>
+                                                {/if}
+                                            </span>
+                                        </div>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {#each auctions as auction (auction)}
+                                    {@const connectedRealm =
+                                        wowthingData.static.connectedRealmById.get(
+                                            auction.connectedRealmId
+                                        )}
+                                    {@const ageInMinutes = Math.floor(
+                                        timeState.time
+                                            .diff(
+                                                DateTime.fromSeconds(
+                                                    updated[auction.connectedRealmId] || 1000
+                                                )
+                                            )
+                                            .toMillis() /
+                                            1000 /
+                                            60
+                                    )}
+                                    <tr
+                                        class:filter-highlight={realmSearch &&
+                                            !$auctionState.limitToCheapestRealm &&
+                                            connectedRealm.realmNames.some(
+                                                (name) =>
+                                                    name.toLocaleLowerCase().indexOf(realmSearch) >=
+                                                    0
+                                            )}
+                                    >
+                                        <td
+                                            class="realm text-overflow"
+                                            onclick={() => setRealmSearch(auction.connectedRealmId)}
+                                            use:componentTooltip={{
+                                                component: RealmTooltip,
+                                                props: {
+                                                    ageInMinutes,
+                                                    connectedRealm,
+                                                    price: auction.buyoutPrice,
+                                                },
                                             }}
                                         >
-                                            <div class="flex-wrapper item-name-wrapper">
-                                                {#if item.allianceOnly}
-                                                    <FactionIcon faction={Faction.Alliance} />
-                                                {:else if item.hordeOnly}
-                                                    <FactionIcon faction={Faction.Horde} />
-                                                {/if}
-
-                                                {#if modifier > 0 && itemModifierMap[modifier]}
-                                                    [{itemModifierMap[modifier][1]}]
-                                                {/if}
-
-                                                {#if slug1.startsWith('missing-appearance-')}
-                                                    {@const abilityInfo =
-                                                        wowthingData.static.professionAbilityByItemId.get(
-                                                            auctions[0].itemId
-                                                        )}
-                                                    {#if abilityInfo}
-                                                        <span class="border-shrug">
-                                                            <ProfessionIcon
-                                                                id={abilityInfo.professionId}
-                                                                border={1}
-                                                            />
-                                                        </span>
-                                                    {/if}
-                                                {/if}
-
-                                                <WowthingImage
-                                                    name="item/{itemId}"
-                                                    size={20}
-                                                    border={1}
-                                                />
-
-                                                <ParsedText
-                                                    cls="text-overflow"
-                                                    text={'{' + `item:${itemId}` + '}'}
-                                                />
-                                            </div>
-                                        </WowheadLink>
-
-                                        <span class="icons">
-                                            {#if needSource && !needAppearance}
+                                            {#if connectedRealm.region === Region.EU && euLocales[connectedRealm.locale]}
+                                                {@const { icon: countryIcon, name: countryName } =
+                                                    euLocales[connectedRealm.locale]}
                                                 <IconifyWrapper
-                                                    cls="status-shrug"
-                                                    icon={iconLibrary.mdiWizardHat}
-                                                    scale="0.85"
-                                                    tooltip="You have collected this appearance from another item"
+                                                    dropShadow={true}
+                                                    icon={countryIcon}
+                                                    tooltip={`EU: ${countryName}`}
                                                 />
-                                            {:else if needAppearance}
-                                                <IconifyWrapper
-                                                    cls="status-fail"
-                                                    icon={iconLibrary.mdiWizardHat}
-                                                    scale="0.85"
-                                                    tooltip="You have not collected this appearance"
-                                                />
-                                            {/if}
-
-                                            {#if result.hasItems.length > 0}
-                                                <span
-                                                    class="already-have"
-                                                    use:componentTooltip={{
-                                                        component: TooltipAlreadyHave,
-                                                        props: {
-                                                            hasItems: result.hasItems,
-                                                        },
-                                                    }}
-                                                >
-                                                    <IconifyWrapper
-                                                        icon={iconLibrary.mdiAlertOutline}
-                                                        scale="0.9"
-                                                    />
-                                                </span>
                                             {:else}
-                                                <button
-                                                    class="clipboard"
-                                                    data-tooltip="Copy to clipboard"
-                                                    onclick={() =>
-                                                        navigator.clipboard.writeText(item.name)}
-                                                >
-                                                    <IconifyWrapper
-                                                        icon={iconLibrary.mdiClipboardPlusOutline}
-                                                        scale="0.9"
-                                                    />
-                                                </button>
+                                                <code>[{Region[connectedRealm.region]}]</code>
                                             {/if}
-                                        </span>
-                                    </div>
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {#each auctions as auction (auction)}
-                                {@const connectedRealm = wowthingData.static.connectedRealmById.get(
-                                    auction.connectedRealmId
-                                )}
-                                {@const ageInMinutes = Math.floor(
-                                    timeState.time
-                                        .diff(
-                                            DateTime.fromSeconds(
-                                                updated[auction.connectedRealmId] || 1000
-                                            )
-                                        )
-                                        .toMillis() /
-                                        1000 /
-                                        60
-                                )}
-                                <tr
-                                    class:filter-highlight={realmSearch &&
-                                        !$auctionState.limitToCheapestRealm &&
-                                        connectedRealm.realmNames.some(
-                                            (name) =>
-                                                name.toLocaleLowerCase().indexOf(realmSearch) >= 0
-                                        )}
-                                >
-                                    <td
-                                        class="realm text-overflow"
-                                        onclick={() => setRealmSearch(auction.connectedRealmId)}
-                                        use:componentTooltip={{
-                                            component: RealmTooltip,
-                                            props: {
-                                                ageInMinutes,
-                                                connectedRealm,
-                                                price: auction.buyoutPrice,
-                                            },
-                                        }}
-                                    >
-                                        {#if connectedRealm.region === Region.EU && euLocales[connectedRealm.locale]}
-                                            {@const { icon: countryIcon, name: countryName } =
-                                                euLocales[connectedRealm.locale]}
-                                            <IconifyWrapper
-                                                dropShadow={true}
-                                                icon={countryIcon}
-                                                tooltip={`EU: ${countryName}`}
-                                            />
-                                        {:else}
-                                            <code>[{Region[connectedRealm.region]}]</code>
-                                        {/if}
 
-                                        <span
-                                            class:auction-age-1={ageInMinutes < 20}
-                                            class:auction-age-2={ageInMinutes >= 20 &&
-                                                ageInMinutes < 40}
-                                            class:auction-age-3={ageInMinutes >= 40 &&
-                                                ageInMinutes < 60}
-                                            class:auction-age-4={ageInMinutes >= 60}
+                                            <span
+                                                class:auction-age-1={ageInMinutes < 20}
+                                                class:auction-age-2={ageInMinutes >= 20 &&
+                                                    ageInMinutes < 40}
+                                                class:auction-age-3={ageInMinutes >= 40 &&
+                                                    ageInMinutes < 60}
+                                                class:auction-age-4={ageInMinutes >= 60}
+                                            >
+                                                {connectedRealmName(auction.connectedRealmId)}
+                                            </span>
+                                        </td>
+                                        <td class="price">
+                                            {#if auction.buyoutPrice < 10000}
+                                                &lt;1 g
+                                            {:else}
+                                                {Math.floor(
+                                                    auction.buyoutPrice / 10000
+                                                ).toLocaleString()} g
+                                            {/if}
+                                        </td>
+                                        <td
+                                            class="time-left"
+                                            class:status-fail={auction.timeLeft === 0}
+                                            class:status-shrug={auction.timeLeft === 1}
+                                            class:status-success={auction.timeLeft > 1}
                                         >
-                                            {connectedRealmName(auction.connectedRealmId)}
-                                        </span>
-                                    </td>
-                                    <td class="price">
-                                        {#if auction.buyoutPrice < 10000}
-                                            &lt;1 g
-                                        {:else}
-                                            {Math.floor(
-                                                auction.buyoutPrice / 10000
-                                            ).toLocaleString()} g
-                                        {/if}
-                                    </td>
-                                    <td
-                                        class="time-left"
-                                        class:status-fail={auction.timeLeft === 0}
-                                        class:status-shrug={auction.timeLeft === 1}
-                                        class:status-success={auction.timeLeft > 1}
-                                    >
-                                        {timeLeft[auction.timeLeft]}
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
-                {/each}
-            </div>
-
-            <div slot="bar-end" class="total-gold">
-                <div class="bar-flex">
-                    <span class="shopping-list">
-                        <button
-                            class="clipboard"
-                            data-tooltip="Copy shopping list to clipboard"
-                            onclick={() => exportShoppingList()}
-                        >
-                            <IconifyWrapper
-                                icon={iconLibrary.mdiClipboardPlusOutline}
-                                scale="0.9"
-                            />
-                        </button>
-                    </span>
-                    <span
-                        class="total-gold"
-                        data-tooltip="Total gold required to buy the cheapest of each item"
-                    >
-                        {Math.floor(
-                            things.reduce((a, b) => a + b.auctions[0].buyoutPrice, 0) / 10000
-                        ).toLocaleString()} g
-                    </span>
+                                            {timeLeft[auction.timeLeft]}
+                                        </td>
+                                    </tr>
+                                {/each}
+                            </tbody>
+                        </table>
+                    {/each}
                 </div>
-            </div>
+            {/snippet}
+
+            {#snippet barEnd()}
+                <div class="total-gold">
+                    <div class="bar-flex">
+                        <!-- <span class="shopping-list">
+                            <button
+                                class="clipboard"
+                                data-tooltip="Copy shopping list to clipboard"
+                                onclick={() => exportShoppingList()}
+                            >
+                                <IconifyWrapper
+                                    icon={iconLibrary.mdiClipboardPlusOutline}
+                                    scale="0.9"
+                                />
+                            </button>
+                        </span> -->
+                        <span
+                            class="total-gold"
+                            data-tooltip="Total gold required to buy the cheapest of each item"
+                        >
+                            {Math.floor(
+                                things.reduce((a, b) => a + b.auctions[0].buyoutPrice, 0) / 10000
+                            ).toLocaleString()} g
+                        </span>
+                    </div>
+                </div>
+            {/snippet}
         </Paginate>
     {:else}
         <div class="wrapper">

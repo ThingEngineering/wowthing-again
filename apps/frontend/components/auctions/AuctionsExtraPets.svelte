@@ -97,82 +97,90 @@
 {#await userAuctionExtraPetsStore.search($auctionState)}
     <div class="wrapper">L O A D I N G . . .</div>
 {:then things}
-    <Paginate items={things} perPage={20} {page} let:paginated>
-        <div class="wrapper" bind:this={wrapperDiv}>
-            {#each paginated as thing}
-                {@const auctions = $auctionState.limitToBestRealms
-                    ? thing.auctions.slice(0, 5)
-                    : thing.auctions}
-                <div class="pet-wrapper">
-                    <table class="table table-striped">
-                        <thead>
-                            <tr>
-                                <th class="item" colspan="4">
-                                    <WowheadLink type="npc" id={thing.id}>
-                                        <WowthingImage name="npc/{thing.id}" size={20} border={1} />
-                                        {thing.name}
-                                    </WowheadLink>
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {#each auctions as auction}
-                                <tr>
-                                    <td class="realm text-overflow">
-                                        {connectedRealmName(auction.connectedRealmId)}
-                                    </td>
-                                    <td class="price">
-                                        {Math.floor(auction.buyoutPrice / 10000).toLocaleString()} g
-                                    </td>
-                                    <td class="pet-level quality{auction.petQuality}">
-                                        {auction.petLevel}
-                                    </td>
-                                    <td class="pet-breed">
-                                        {petBreedMap[auction.petBreedId]}
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    </table>
-
-                    <div class="pets">
+    <Paginate items={things} perPage={20} {page}>
+        {#snippet renderPaginated(paginated)}
+            <div class="wrapper" bind:this={wrapperDiv}>
+                {#each paginated as thing}
+                    {@const auctions = $auctionState.limitToBestRealms
+                        ? thing.auctions.slice(0, 5)
+                        : thing.auctions}
+                    <div class="pet-wrapper">
                         <table class="table table-striped">
                             <thead>
                                 <tr>
-                                    <th class="item" style="text-align: center" colspan="3"
-                                        >My Pets</th
-                                    >
+                                    <th class="item" colspan="4">
+                                        <WowheadLink type="npc" id={thing.id}>
+                                            <WowthingImage
+                                                name="npc/{thing.id}"
+                                                size={20}
+                                                border={1}
+                                            />
+                                            {thing.name}
+                                        </WowheadLink>
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {#each thing.pets as pet}
-                                    {#if !$auctionState.extraPetsIgnoreJournal || pet.location !== ItemLocation.PetCollection}
-                                        <tr>
-                                            <td
-                                                class="pet-location"
-                                                data-location={pet.location}
-                                                data-tooltip={petLocationTooltip(pet)}
-                                            >
-                                                <IconifyWrapper
-                                                    cls="drop-shadow"
-                                                    icon={itemLocationIcons[pet.location]}
-                                                    scale="0.9"
-                                                />
-                                            </td>
-                                            <td class="pet-level quality{pet.quality}">
-                                                {pet.level}
-                                            </td>
-                                            <td class="pet-breed" data-breed={pet.breedId}>
-                                                {petBreedMap[pet.breedId]}
-                                            </td>
-                                        </tr>
-                                    {/if}
+                                {#each auctions as auction}
+                                    <tr>
+                                        <td class="realm text-overflow">
+                                            {connectedRealmName(auction.connectedRealmId)}
+                                        </td>
+                                        <td class="price">
+                                            {Math.floor(
+                                                auction.buyoutPrice / 10000
+                                            ).toLocaleString()} g
+                                        </td>
+                                        <td class="pet-level quality{auction.petQuality}">
+                                            {auction.petLevel}
+                                        </td>
+                                        <td class="pet-breed">
+                                            {petBreedMap[auction.petBreedId]}
+                                        </td>
+                                    </tr>
                                 {/each}
                             </tbody>
                         </table>
+
+                        <div class="pets">
+                            <table class="table table-striped">
+                                <thead>
+                                    <tr>
+                                        <th class="item" style="text-align: center" colspan="3"
+                                            >My Pets</th
+                                        >
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {#each thing.pets as pet}
+                                        {#if !$auctionState.extraPetsIgnoreJournal || pet.location !== ItemLocation.PetCollection}
+                                            <tr>
+                                                <td
+                                                    class="pet-location"
+                                                    data-location={pet.location}
+                                                    data-tooltip={petLocationTooltip(pet)}
+                                                >
+                                                    <IconifyWrapper
+                                                        cls="drop-shadow"
+                                                        icon={itemLocationIcons[pet.location]}
+                                                        scale="0.9"
+                                                    />
+                                                </td>
+                                                <td class="pet-level quality{pet.quality}">
+                                                    {pet.level}
+                                                </td>
+                                                <td class="pet-breed" data-breed={pet.breedId}>
+                                                    {petBreedMap[pet.breedId]}
+                                                </td>
+                                            </tr>
+                                        {/if}
+                                    {/each}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-                </div>
-            {/each}
-        </div>
+                {/each}
+            </div>
+        {/snippet}
     </Paginate>
 {/await}

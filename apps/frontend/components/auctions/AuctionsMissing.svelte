@@ -165,132 +165,134 @@
         )}
         perPage={$auctionState.allRealms && !$auctionState.limitToBestRealms ? 12 : 24}
         {page}
-        let:paginated
     >
-        <div class="wrapper" bind:this={wrapperDiv}>
-            {#each paginated as item (item.id)}
-                {@const auctions = $auctionState.limitToBestRealms
-                    ? item.auctions.slice(0, 5)
-                    : item.auctions}
-                {@const ignored = $auctionState.ignored[slug1]?.[item.id] === true}
-                <table class="table table-striped" class:ignored>
-                    <thead>
-                        <tr>
-                            <th class="item" {colspan}>
-                                <WowheadLink type={thingType} id={parseInt(item.id)}>
-                                    <WowthingImage
-                                        name="{thingType}/{item.id}"
-                                        size={20}
-                                        border={1}
-                                    />
-                                    {item.name}
-                                </WowheadLink>
-                            </th>
-                            <th class="ignore">
-                                <button onclick={() => ignoreClick(item.id)}>
-                                    {ignored ? 'Unignore' : 'Ignore'}
-                                </button>
-                            </th>
-                        </tr>
-                    </thead>
+        {#snippet renderPaginated(paginated)}
+            <div class="wrapper" bind:this={wrapperDiv}>
+                {#each paginated as item (item.id)}
+                    {@const auctions = $auctionState.limitToBestRealms
+                        ? item.auctions.slice(0, 5)
+                        : item.auctions}
+                    {@const ignored = $auctionState.ignored[slug1]?.[item.id] === true}
+                    <table class="table table-striped" class:ignored>
+                        <thead>
+                            <tr>
+                                <th class="item" {colspan}>
+                                    <WowheadLink type={thingType} id={parseInt(item.id)}>
+                                        <WowthingImage
+                                            name="{thingType}/{item.id}"
+                                            size={20}
+                                            border={1}
+                                        />
+                                        {item.name}
+                                    </WowheadLink>
+                                </th>
+                                <th class="ignore">
+                                    <button onclick={() => ignoreClick(item.id)}>
+                                        {ignored ? 'Unignore' : 'Ignore'}
+                                    </button>
+                                </th>
+                            </tr>
+                        </thead>
 
-                    {#if !ignored}
-                        <tbody>
-                            {#each auctions as auction (auction)}
-                                {@const connectedRealm = wowthingData.static.connectedRealmById.get(
-                                    auction.connectedRealmId
-                                )}
-                                {@const ageInMinutes = Math.floor(
-                                    timeState.time
-                                        .diff(
-                                            DateTime.fromSeconds(
-                                                updated[auction.connectedRealmId] || 1000
+                        {#if !ignored}
+                            <tbody>
+                                {#each auctions as auction (auction)}
+                                    {@const connectedRealm =
+                                        wowthingData.static.connectedRealmById.get(
+                                            auction.connectedRealmId
+                                        )}
+                                    {@const ageInMinutes = Math.floor(
+                                        timeState.time
+                                            .diff(
+                                                DateTime.fromSeconds(
+                                                    updated[auction.connectedRealmId] || 1000
+                                                )
                                             )
-                                        )
-                                        .toMillis() /
-                                        1000 /
-                                        60
-                                )}
-                                <tr>
-                                    <td
-                                        class="realm text-overflow"
-                                        use:componentTooltip={{
-                                            component: RealmTooltip,
-                                            props: {
-                                                ageInMinutes,
-                                                connectedRealm,
-                                                price: auction.buyoutPrice,
-                                            },
-                                        }}
-                                    >
-                                        {#if connectedRealm.region === Region.EU && euLocales[connectedRealm.locale]}
-                                            {@const { icon: countryIcon, name: countryName } =
-                                                euLocales[connectedRealm.locale]}
-                                            <IconifyWrapper
-                                                dropShadow={true}
-                                                icon={countryIcon}
-                                                tooltip={`EU: ${countryName}`}
-                                            />
-                                        {:else}
-                                            <code>[{Region[connectedRealm.region]}]</code>
-                                        {/if}
-
-                                        <span
-                                            class:auction-age-1={ageInMinutes < 20}
-                                            class:auction-age-2={ageInMinutes >= 20 &&
-                                                ageInMinutes < 40}
-                                            class:auction-age-3={ageInMinutes >= 40 &&
-                                                ageInMinutes < 60}
-                                            class:auction-age-4={ageInMinutes >= 60}
+                                            .toMillis() /
+                                            1000 /
+                                            60
+                                    )}
+                                    <tr>
+                                        <td
+                                            class="realm text-overflow"
+                                            use:componentTooltip={{
+                                                component: RealmTooltip,
+                                                props: {
+                                                    ageInMinutes,
+                                                    connectedRealm,
+                                                    price: auction.buyoutPrice,
+                                                },
+                                            }}
                                         >
-                                            {connectedRealmName(auction.connectedRealmId)}
-                                        </span>
-                                    </td>
-                                    {#if slug1 === 'missing-pets'}
-                                        <td class="level quality{auction.petQuality}">
-                                            {auction.petLevel}
-                                        </td>
-                                    {/if}
-                                    {#if $auctionState.includeBids}
-                                        <td class="price" class:no-bid={auction.bidPrice === 0}>
-                                            {#if auction.bidPrice > 0}
-                                                {Math.floor(
-                                                    auction.bidPrice / 10000
-                                                ).toLocaleString()} g
+                                            {#if connectedRealm.region === Region.EU && euLocales[connectedRealm.locale]}
+                                                {@const { icon: countryIcon, name: countryName } =
+                                                    euLocales[connectedRealm.locale]}
+                                                <IconifyWrapper
+                                                    dropShadow={true}
+                                                    icon={countryIcon}
+                                                    tooltip={`EU: ${countryName}`}
+                                                />
                                             {:else}
-                                                &lt;no bid&gt;
+                                                <code>[{Region[connectedRealm.region]}]</code>
+                                            {/if}
+
+                                            <span
+                                                class:auction-age-1={ageInMinutes < 20}
+                                                class:auction-age-2={ageInMinutes >= 20 &&
+                                                    ageInMinutes < 40}
+                                                class:auction-age-3={ageInMinutes >= 40 &&
+                                                    ageInMinutes < 60}
+                                                class:auction-age-4={ageInMinutes >= 60}
+                                            >
+                                                {connectedRealmName(auction.connectedRealmId)}
+                                            </span>
+                                        </td>
+                                        {#if slug1 === 'missing-pets'}
+                                            <td class="level quality{auction.petQuality}">
+                                                {auction.petLevel}
+                                            </td>
+                                        {/if}
+                                        {#if $auctionState.includeBids}
+                                            <td class="price" class:no-bid={auction.bidPrice === 0}>
+                                                {#if auction.bidPrice > 0}
+                                                    {Math.floor(
+                                                        auction.bidPrice / 10000
+                                                    ).toLocaleString()} g
+                                                {:else}
+                                                    &lt;no bid&gt;
+                                                {/if}
+                                            </td>
+                                        {/if}
+                                        <td
+                                            class="price"
+                                            class:no-bid={auction.bidPrice > 0 &&
+                                                auction.buyoutPrice === 0}
+                                        >
+                                            {#if auction.bidPrice > 0 && auction.buyoutPrice === 0}
+                                                &lt;no b/o&gt;
+                                            {:else}
+                                                {Math.floor(
+                                                    auction.buyoutPrice / 10000
+                                                ).toLocaleString()} g
                                             {/if}
                                         </td>
-                                    {/if}
-                                    <td
-                                        class="price"
-                                        class:no-bid={auction.bidPrice > 0 &&
-                                            auction.buyoutPrice === 0}
-                                    >
-                                        {#if auction.bidPrice > 0 && auction.buyoutPrice === 0}
-                                            &lt;no b/o&gt;
-                                        {:else}
-                                            {Math.floor(
-                                                auction.buyoutPrice / 10000
-                                            ).toLocaleString()} g
-                                        {/if}
-                                    </td>
-                                    <td
-                                        class="time-left"
-                                        class:status-fail={auction.timeLeft === 0}
-                                        class:status-shrug={auction.timeLeft === 1}
-                                        class:status-success={auction.timeLeft > 1}
-                                    >
-                                        {timeLeft[auction.timeLeft]}
-                                    </td>
-                                </tr>
-                            {/each}
-                        </tbody>
-                    {/if}
-                </table>
-            {:else}
-                No results!
-            {/each}
-        </div>
+                                        <td
+                                            class="time-left"
+                                            class:status-fail={auction.timeLeft === 0}
+                                            class:status-shrug={auction.timeLeft === 1}
+                                            class:status-success={auction.timeLeft > 1}
+                                        >
+                                            {timeLeft[auction.timeLeft]}
+                                        </td>
+                                    </tr>
+                                {/each}
+                            </tbody>
+                        {/if}
+                    </table>
+                {:else}
+                    No results!
+                {/each}
+            </div>
+        {/snippet}
     </Paginate>
 {/await}

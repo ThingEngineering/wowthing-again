@@ -6,45 +6,51 @@
 
     import Paginate from '@/shared/components/paginate/Paginate.svelte';
 
-    export let page: number;
-    export let slug: string;
+    type Props = {
+        page: number;
+        slug: string;
+    };
+    let { page, slug }: Props = $props();
 
-    const data = JSON.parse(
-        document.getElementById('app').getAttribute('data-leaderboard')
-    ) as LeaderboardEntry[];
+    let data = $derived(
+        JSON.parse(
+            document.getElementById('app').getAttribute('data-leaderboard')
+        ) as LeaderboardEntry[]
+    );
 
     const currentUser = document.getElementById('user-name')?.innerText || null;
 
-    let sortedData: [number, string, boolean, number][];
-    let title: string;
-    $: {
+    let [sortedData, title] = $derived.by(() => {
+        const retSortedData: [number, string, boolean, number][] = [];
+        let retTitle: string;
+
         let tempData: [string, boolean, number][];
         if (slug === 'appearance-ids') {
             tempData = data.map((entry) => [entry.username, entry.linkTo, entry.appearanceIdCount]);
-            title = 'Appearance IDs';
+            retTitle = 'Appearance IDs';
         } else if (slug === 'appearance-sources') {
             tempData = data.map((entry) => [
                 entry.username,
                 entry.linkTo,
                 entry.appearanceSourceCount,
             ]);
-            title = 'Appearance Sources';
+            retTitle = 'Appearance Sources';
         } else if (slug === 'completed-quests') {
             tempData = data.map((entry) => [
                 entry.username,
                 entry.linkTo,
                 entry.completedQuestCount,
             ]);
-            title = 'Completed Quests';
+            retTitle = 'Completed Quests';
         } else if (slug === 'illusions') {
             tempData = data.map((entry) => [entry.username, entry.linkTo, entry.illusionCount]);
-            title = 'Illusions';
+            retTitle = 'Illusions';
         } else if (slug === 'mounts') {
             tempData = data.map((entry) => [entry.username, entry.linkTo, entry.mountCount]);
-            title = 'Mounts';
+            retTitle = 'Mounts';
         } else if (slug === 'toys') {
             tempData = data.map((entry) => [entry.username, entry.linkTo, entry.toyCount]);
-            title = 'Toys';
+            retTitle = 'Toys';
         }
 
         tempData = sortBy(
@@ -56,7 +62,6 @@
         let lastValue = 0;
         let rank = 0;
         let rankSkip = 1;
-        sortedData = [];
         for (let tempIndex = 0; tempIndex < tempData.length; tempIndex++) {
             const [username, linkTo, value] = tempData[tempIndex];
             if (value === lastValue) {
@@ -71,13 +76,15 @@
                 actualPage = Math.floor(tempIndex / 100) + 1;
             }
 
-            sortedData.push([rank, username, linkTo, value]);
+            retSortedData.push([rank, username, linkTo, value]);
         }
 
         if (page === 0) {
             replace(`/${slug}/${actualPage}`);
         }
-    }
+
+        return [retSortedData, retTitle];
+    });
 </script>
 
 <style lang="scss">
@@ -125,34 +132,38 @@
 </style>
 
 <div class="wrapper">
-    <Paginate items={sortedData} perPage={100} {page} let:paginated>
-        <div class="leaderboard">
-            {#each paginated as [rank, username, linkTo, score]}
-                <div
-                    class="leaderboard-entry border"
-                    class:border-success={username !== null && username === currentUser}
-                >
-                    <div class="rank">
-                        {rank.toLocaleString()}
-                    </div>
-                    <div class="info">
-                        <div class="name text-overflow" data-tooltip={username}>
-                            {#if linkTo}
-                                <a href="/user/{username}#/" target="_blank">{username}</a>
-                            {:else}
-                                {username || '[Anonygoose]'}
-                            {/if}
+    <Paginate items={sortedData} perPage={100} {page}>
+        {#snippet renderPaginated(paginated)}
+            <div class="leaderboard">
+                {#each paginated as [rank, username, linkTo, score] (rank)}
+                    <div
+                        class="leaderboard-entry border"
+                        class:border-success={username !== null && username === currentUser}
+                    >
+                        <div class="rank">
+                            {rank.toLocaleString()}
                         </div>
-                        <div class="score">{score.toLocaleString()}</div>
+                        <div class="info">
+                            <div class="name text-overflow" data-tooltip={username}>
+                                {#if linkTo}
+                                    <a href="/user/{username}#/" target="_blank">{username}</a>
+                                {:else}
+                                    {username || '[Anonygoose]'}
+                                {/if}
+                            </div>
+                            <div class="score">{score.toLocaleString()}</div>
+                        </div>
                     </div>
-                </div>
-            {:else}
-                <div class="leaderboard-entry border">Nobody is here 😢</div>
-            {/each}
-        </div>
+                {:else}
+                    <div class="leaderboard-entry border">Nobody is here 😢</div>
+                {/each}
+            </div>
+        {/snippet}
 
-        <div class="title" slot="bar-end">
-            {title}
-        </div>
+        {#snippet barEnd()}
+            <div class="title">
+                {title}
+            </div>
+        {/snippet}
     </Paginate>
 </div>
