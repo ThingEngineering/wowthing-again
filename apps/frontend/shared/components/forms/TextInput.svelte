@@ -4,17 +4,31 @@
     import { iconLibrary } from '@/shared/icons';
     import { componentTooltip } from '@/shared/utils/tooltips';
     import type { ComponentTooltipProps } from '@/shared/utils/tooltips/types';
+    import type { ChildrenProp } from '@/types/props';
 
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
 
-    export let clearButton = false;
-    export let inputWidth: string = null;
-    export let label = '';
-    export let maxlength: number = null;
-    export let name: string;
-    export let placeholder = '';
-    export let tooltipComponent: ComponentTooltipProps<TComponent> = undefined;
-    export let value: string;
+    type Props = ChildrenProp & {
+        name: string;
+        value: string;
+        clearButton?: boolean;
+        inputWidth?: string;
+        label?: string;
+        maxlength?: number;
+        placeholder?: string;
+        tooltipComponent?: ComponentTooltipProps<TComponent>;
+    };
+    let {
+        name,
+        value = $bindable(),
+        clearButton,
+        inputWidth,
+        label,
+        maxlength,
+        placeholder,
+        tooltipComponent,
+        children,
+    }: Props = $props();
 </script>
 
 <style lang="scss">
@@ -56,10 +70,10 @@
     />
 
     {#if clearButton}
-        <button class="clear-text" class:disabled={!value} on:click={() => (value = '')}>
+        <button class="clear-text" class:disabled={!value} onclick={() => (value = '')}>
             <IconifyWrapper icon={iconLibrary.mdiClose} tooltip="Clear text" />
         </button>
     {/if}
 
-    <slot />
+    {@render children?.()}
 </fieldset>

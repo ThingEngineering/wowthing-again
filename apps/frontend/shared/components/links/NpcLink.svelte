@@ -1,27 +1,31 @@
 <script lang="ts">
     import { settingsState } from '@/shared/state/settings.svelte';
+    import type { ChildrenProp } from '@/types/props';
 
-    export let id: number;
-    export let noTooltip = false;
-    export let toComments = false;
+    type Props = ChildrenProp & {
+        id: number;
+        noTooltip?: boolean;
+        toComments?: boolean;
+    };
+    let { id, noTooltip, toComments, children }: Props = $props();
 
-    let url: string;
-    $: {
+    let url = $derived.by(() => {
         if (settingsState.value.general.useWowdb) {
-            url = `https://www.wowdb.com/npcs/${id}`;
+            return `https://www.wowdb.com/npcs/${id}`;
         } else {
-            url = `https://${settingsState.wowheadBaseUrl}/npc=${id}`;
+            let url = `https://${settingsState.wowheadBaseUrl}/npc=${id}`;
             if (toComments) {
                 url += '#comments';
             }
+            return url;
         }
-    }
+    });
 </script>
 
 {#if id > 0}
     <a href={url} data-disable-wowhead-tooltip={noTooltip ? 'true' : undefined}>
-        <slot />
+        {@render children?.()}
     </a>
 {:else}
-    <slot />
+    {@render children?.()}
 {/if}
