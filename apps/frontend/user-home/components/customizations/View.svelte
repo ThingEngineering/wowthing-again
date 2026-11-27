@@ -34,6 +34,8 @@
             return null;
         }
     });
+
+    $effect(() => debouncedResize?.());
 </script>
 
 <style lang="scss">
