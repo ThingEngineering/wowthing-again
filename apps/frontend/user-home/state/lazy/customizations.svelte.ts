@@ -29,7 +29,10 @@ export function doCustomizations(): UserCounts {
                             userState.achievements.achievementEarnedById.has(
                                 thing.achievementId
                             )) ||
-                        (thing.questId > 0 && userState.quests.accountHasById.has(thing.questId)) ||
+                        (thing.questId > 0 &&
+                            (categories[0].slug === 'covenant'
+                                ? userState.quests.anyCharacterHasById.has(thing.questId)
+                                : userState.quests.accountHasById.has(thing.questId))) ||
                         (thing.spellId > 0 &&
                             userState.general.characters.some((char) =>
                                 char.knownSpells?.includes(thing.spellId)

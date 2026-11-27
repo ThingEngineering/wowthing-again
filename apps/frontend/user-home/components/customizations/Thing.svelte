@@ -7,12 +7,19 @@
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import YesNoIcon from '@/shared/components/icons/YesNoIcon.svelte';
 
-    let { thing }: { thing: ManualDataCustomizationThing } = $props();
+    type Props = {
+        slug1: string;
+        thing: ManualDataCustomizationThing;
+    };
+    let { slug1, thing }: Props = $props();
 
     let have = $derived(
         (thing.achievementId > 0 &&
             userState.achievements.achievementEarnedById.has(thing.achievementId)) ||
-            (thing.questId > 0 && userState.quests.accountHasById.has(thing.questId)) ||
+            (thing.questId > 0 &&
+                (slug1 === 'covenant'
+                    ? userState.quests.anyCharacterHasById.has(thing.questId)
+                    : userState.quests.accountHasById.has(thing.questId))) ||
             (thing.spellId > 0 &&
                 userState.general.activeCharacters.some((char) =>
                     char.knownSpells?.includes(thing.spellId)

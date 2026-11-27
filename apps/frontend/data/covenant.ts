@@ -15,11 +15,11 @@ export const covenantOrder: number[] = [
 ];
 
 export const covenantNameMap = Object.fromEntries(
-    Object.entries(covenantMap).map(([, covenant]) => [covenant.name, covenant]),
+    Object.entries(covenantMap).map(([, covenant]) => [covenant.name, covenant])
 );
 
 export const covenantSlugMap: Record<string, Covenant> = Object.fromEntries(
-    Object.values(covenantMap).map((c) => [c.slug, c]),
+    Object.values(covenantMap).map((c) => [c.slug, c])
 );
 
 export const covenantFeatureOrder: [string, string, number][] = [
@@ -166,7 +166,7 @@ export class CovenantAbomination {
         public shortName: string,
         public flesh: number,
         public parts: number,
-        public itemIds?: number[],
+        public itemIds?: number[]
     ) {}
 }
 
@@ -239,8 +239,7 @@ export const abominations: CovenantAbomination[] = [
 ];
 
 // Night Fae
-// [spellId, icon]
-export const soulshapes: [number, string][] = [
+export const soulshapes: [questId: number, icon: string][] = [
     [65010, 'item/187882'], // Alpaca
     [62422, 'item/182165'], // Ardenmoth
     [65509, 'item/189977'], // Bat
@@ -293,8 +292,7 @@ export const soulshapes: [number, string][] = [
     [63603, 'item/185047'], // Yak
 ];
 
-// [spellId, icon]
-export const crittershapes: [number, string][] = [
+export const crittershapes: [spellId: number, icon: string][] = [
     [65514, 'item/189986'], // Armadillo
     [65518, 'item/189990'], // Bee
     [64984, 'item/187858'], // Bunny
