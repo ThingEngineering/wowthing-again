@@ -45,10 +45,7 @@
         }
     });
 
-    // FIX: hacky, work out how to listen for resize events instead
-    $effect.pre(() => {
-        tick().then(() => debouncedResize?.());
-    });
+    $effect(() => debouncedResize?.());
 </script>
 
 <svelte:window on:resize={debouncedResize} />
