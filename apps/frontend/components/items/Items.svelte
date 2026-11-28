@@ -94,11 +94,13 @@
         <Warbank slug1={params.slug2} />
     {:else}
         <CharacterTable skipIgnored={params.slug1 !== 'bags'}>
-            <div class="items-pre" slot="preTable">
-                <Options slug={params.slug1} />
-            </div>
+            {#snippet preTable()}
+                <div class="items-pre">
+                    <Options slug={params.slug1} />
+                </div>
+            {/snippet}
 
-            <svelte:fragment slot="rowExtra" let:character>
+            {#snippet rowExtra(character)}
                 {#if params.slug1 === 'bags'}
                     <RowBags {character} />
                 {:else if params.slug1 === 'equipped'}
@@ -107,7 +109,7 @@
                     <RowItems {character} />
                     <RowUpgrades {character} />
                 {/if}
-            </svelte:fragment>
+            {/snippet}
         </CharacterTable>
     {/if}
 </div>

@@ -77,34 +77,36 @@
 </script>
 
 <CharacterTable skipGrouping={true} skipIgnored={true} {filterFunc} {sortFunc}>
-    <CharacterTableHead slot="head">
-        {#snippet headText()}
-            <CheckboxInput
-                name="lockouts_grouped"
-                bind:value={browserState.current.lockouts.grouped}>Grouped</CheckboxInput
-            >
-            <CheckboxInput
-                name="lockouts_any_character"
-                bind:value={browserState.current.lockouts.onlyWithLockout}
-                >ONLY characters with lockout</CheckboxInput
-            >
-        {/snippet}
+    {#snippet head()}
+        <CharacterTableHead>
+            {#snippet headText()}
+                <CheckboxInput
+                    name="lockouts_grouped"
+                    bind:value={browserState.current.lockouts.grouped}>Grouped</CheckboxInput
+                >
+                <CheckboxInput
+                    name="lockouts_any_character"
+                    bind:value={browserState.current.lockouts.onlyWithLockout}
+                    >ONLY characters with lockout</CheckboxInput
+                >
+            {/snippet}
 
-        {#snippet headTop(colspan)}
-            {#if browserState.current.lockouts.grouped}
-                <GroupedHead {colspan} {groupedLockouts} />
-            {/if}
-        {/snippet}
+            {#snippet headTop(colspan)}
+                {#if browserState.current.lockouts.grouped}
+                    <GroupedHead {colspan} {groupedLockouts} />
+                {/if}
+            {/snippet}
 
-        {#each allLockouts as instanceDifficulty, index (instanceDifficulty)}
-            <HeadInstance
-                {instanceDifficulty}
-                striped={browserState.current.lockouts.grouped && groupedStripes[index]}
-            />
-        {/each}
-    </CharacterTableHead>
+            {#each allLockouts as instanceDifficulty, index (instanceDifficulty)}
+                <HeadInstance
+                    {instanceDifficulty}
+                    striped={browserState.current.lockouts.grouped && groupedStripes[index]}
+                />
+            {/each}
+        </CharacterTableHead>
+    {/snippet}
 
-    <svelte:fragment slot="rowExtra" let:character>
+    {#snippet rowExtra(character)}
         {#each allLockouts as instanceDifficulty, index (instanceDifficulty)}
             <RowLockout
                 {character}
@@ -113,5 +115,5 @@
                 striped={groupedStripes[index]}
             />
         {/each}
-    </svelte:fragment>
+    {/snippet}
 </CharacterTable>

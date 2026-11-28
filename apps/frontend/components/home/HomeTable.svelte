@@ -109,17 +109,11 @@
     <ViewSwitcher />
 
     <CharacterTable isHome={true} {characterLimit}>
-        <GroupHead
-            slot="groupHead"
-            {group}
-            {groupIndex}
-            {groupByContext}
-            let:group
-            let:groupIndex
-            let:groupByContext
-        />
+        {#snippet groupHead(groupByContext, groupIndex, group)}
+            <GroupHead {group} {groupIndex} {groupByContext} />
+        {/snippet}
 
-        <svelte:fragment slot="rowExtra" let:character>
+        {#snippet rowExtra(character)}
             {#each activeView.homeFields as field (field)}
                 {@const FieldComponent = fieldComponent[field]}
                 {#if FieldComponent}
@@ -132,6 +126,6 @@
             {#if !isPublic}
                 <RowSettings {character} />
             {/if}
-        </svelte:fragment>
+        {/snippet}
     </CharacterTable>
 </div>

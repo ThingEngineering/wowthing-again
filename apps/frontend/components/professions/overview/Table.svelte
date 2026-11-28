@@ -53,26 +53,28 @@
 
 {#if profession}
     <CharacterTable {filterFunc} {sortFunc}>
-        <CharacterTableHead slot="head">
-            {#snippet headText()}
-                <WowthingImage name={imageStrings[profession.slug]} size={20} border={1} />
-                {profession.name.split('|')[0]}
-            {/snippet}
+        {#snippet head()}
+            <CharacterTableHead>
+                {#snippet headText()}
+                    <WowthingImage name={imageStrings[profession.slug]} size={20} border={1} />
+                    {profession.name.split('|')[0]}
+                {/snippet}
 
-            {#if profession.slug === 'archaeology'}
-                <th class="profession-head">Ugh</th>
-            {:else}
-                {#each settingsState.expansions as expansion (expansion.id)}
-                    <th class="profession-head">{expansion.shortName}</th>
-                {/each}
-            {/if}
+                {#if profession.slug === 'archaeology'}
+                    <th class="profession-head">Ugh</th>
+                {:else}
+                    {#each settingsState.expansions as expansion (expansion.id)}
+                        <th class="profession-head">{expansion.shortName}</th>
+                    {/each}
+                {/if}
 
-            {#if ['alchemy', 'engineering'].includes(profession.slug)}
-                <th class="profession-head specialization">Specialization</th>
-            {/if}
-        </CharacterTableHead>
+                {#if ['alchemy', 'engineering'].includes(profession.slug)}
+                    <th class="profession-head specialization">Specialization</th>
+                {/if}
+            </CharacterTableHead>
+        {/snippet}
 
-        <svelte:fragment slot="rowExtra" let:character>
+        {#snippet rowExtra(character)}
             {#each settingsState.expansions as expansion (expansion.id)}
                 <Profession
                     primaryId={profession.id}
@@ -95,10 +97,12 @@
                     {/if}
                 </td>
             {/if}
-        </svelte:fragment>
+        {/snippet}
 
-        <tr slot="emptyRow">
-            <td colspan="999">You have no characters with this profession.</td>
-        </tr>
+        {#snippet emptyRow()}
+            <tr>
+                <td colspan="999">You have no characters with this profession.</td>
+            </tr>
+        {/snippet}
     </CharacterTable>
 {/if}

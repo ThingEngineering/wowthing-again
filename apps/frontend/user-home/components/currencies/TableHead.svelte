@@ -68,10 +68,10 @@
     }}
 >
     <WowheadLink
-        on:click={onClick}
         type={itemId ? 'item' : 'currency'}
         id={itemId || currency.id}
         noTooltip={true}
+        onclick={onClick}
     >
         <WowthingImage
             name={currencyIconOverride[itemId || currency.id] ||

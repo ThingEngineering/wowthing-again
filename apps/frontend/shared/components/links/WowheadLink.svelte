@@ -1,23 +1,38 @@
 <script lang="ts">
     import { settingsState } from '@/shared/state/settings.svelte';
+    import type { AnchorEventProps, ChildrenProp } from '@/types/props';
 
-    export let extraParams: Record<string, string> = {};
-    export let extraClass: string = undefined;
-    export let id: number;
-    export let noTooltip = false;
-    export let rename = false;
-    export let toComments = false;
-    export let tooltip: string = undefined;
-    export let type: string;
+    type Props = AnchorEventProps &
+        ChildrenProp & {
+            id: number;
+            type: string;
+            extraClass?: string;
+            extraParams?: Record<string, string>;
+            noTooltip?: boolean;
+            rename?: boolean;
+            toComments?: boolean;
+            tooltip?: string;
+        };
+    let {
+        id,
+        type,
+        extraClass,
+        extraParams = {},
+        noTooltip,
+        rename,
+        toComments,
+        tooltip,
+        children,
+        onclick,
+    }: Props = $props();
 
     // TODO: hook up a setting to control links in new tabs
 
-    let url: string;
-    $: {
-        url = `https://${settingsState.wowheadBaseUrl}/${type}=${id}`;
+    let url = $derived.by(() => {
+        let retUrl = `https://${settingsState.wowheadBaseUrl}/${type}=${id}`;
 
         if (Object.keys(extraParams || {}).length > 0) {
-            url += '?';
+            retUrl += '?';
             let first = true;
             for (const param in extraParams) {
                 if (extraParams[param] === undefined || extraParams[param] === '') {
@@ -27,16 +42,18 @@
                 if (first) {
                     first = false;
                 } else {
-                    url += '&';
+                    retUrl += '&';
                 }
-                url += `${param}=${extraParams[param]}`;
+                retUrl += `${param}=${extraParams[param]}`;
             }
         }
 
         if (toComments) {
-            url += '#comments';
+            retUrl += '#comments';
         }
-    }
+
+        return retUrl;
+    });
 </script>
 
 {#if id > 0}
@@ -48,10 +65,10 @@
         data-tooltip={tooltip}
         data-disable-wowhead-tooltip={noTooltip ? 'true' : undefined}
         data-wh-rename-link={rename ? 'true' : undefined}
-        on:click
+        {onclick}
     >
-        <slot />
+        {@render children?.()}
     </a>
 {:else}
-    <slot />
+    {@render children?.()}
 {/if}

@@ -38,28 +38,30 @@
 </style>
 
 <CharacterTable {filterFunc}>
-    <CharacterTableHead slot="head">
-        <th></th>
-        <th class="spacer"></th>
-        <th colspan="2" class="border"></th>
-        <th class="spacer"></th>
-        {#each zones as zone}
-            {#if zone === null}
-                <th class="spacer"></th>
-            {:else}
-                <th class="zone" data-tooltip={zone.name}>
-                    <WowthingImage name={zone.icon} size={48} />
-                    <span class="pill abs-center">{zone.shortName}</span>
-                </th>
-            {/if}
-        {/each}
-    </CharacterTableHead>
+    {#snippet head()}
+        <CharacterTableHead>
+            <th></th>
+            <th class="spacer"></th>
+            <th colspan="2" class="border"></th>
+            <th class="spacer"></th>
+            {#each zones as zone}
+                {#if zone === null}
+                    <th class="spacer"></th>
+                {:else}
+                    <th class="zone" data-tooltip={zone.name}>
+                        <WowthingImage name={zone.icon} size={48} />
+                        <span class="pill abs-center">{zone.shortName}</span>
+                    </th>
+                {/if}
+            {/each}
+        </CharacterTableHead>
+    {/snippet}
 
-    <svelte:fragment slot="rowExtra" let:character>
+    {#snippet rowExtra(character)}
         <RowProfessions {character} />
         <td class="spacer"></td>
         <CharacterKnowledge {character} expansionSlug={slug} profession={0} />
         <CharacterKnowledge {character} expansionSlug={slug} profession={1} />
         <V2Row {character} expansionSlug={slug} {professions} {zones} />
-    </svelte:fragment>
+    {/snippet}
 </CharacterTable>

@@ -32,28 +32,30 @@
 </style>
 
 <CharacterTable {filterFunc}>
-    <CharacterTableHead slot="head">
-        <th></th>
-        <th class="spacer"></th>
-        <th colspan="2" class="border"></th>
-        <th class="spacer"></th>
-        {#each dragonflightKnowledge as dk}
-            {#if dk === null}
-                <th class="spacer"></th>
-            {:else}
-                <th class="zone" data-tooltip={dk.name}>
-                    <WowthingImage name={dk.icon} size={48} />
-                    <span class="pill abs-center">{dk.shortName}</span>
-                </th>
-            {/if}
-        {/each}
-    </CharacterTableHead>
+    {#snippet head()}
+        <CharacterTableHead>
+            <th></th>
+            <th class="spacer"></th>
+            <th colspan="2" class="border"></th>
+            <th class="spacer"></th>
+            {#each dragonflightKnowledge as dk}
+                {#if dk === null}
+                    <th class="spacer"></th>
+                {:else}
+                    <th class="zone" data-tooltip={dk.name}>
+                        <WowthingImage name={dk.icon} size={48} />
+                        <span class="pill abs-center">{dk.shortName}</span>
+                    </th>
+                {/if}
+            {/each}
+        </CharacterTableHead>
+    {/snippet}
 
-    <svelte:fragment slot="rowExtra" let:character>
+    {#snippet rowExtra(character)}
         <RowProfessions {character} />
         <td class="spacer"></td>
         <CharacterKnowledge {character} expansionSlug="dragonflight" profession={0} />
         <CharacterKnowledge {character} expansionSlug="dragonflight" profession={1} />
         <Row {character} />
-    </svelte:fragment>
+    {/snippet}
 </CharacterTable>

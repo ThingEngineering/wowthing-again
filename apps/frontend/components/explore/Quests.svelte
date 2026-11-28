@@ -46,7 +46,7 @@
     />
 
     <CharacterTable {filterFunc}>
-        <svelte:fragment slot="rowExtra" let:character>
+        {#snippet rowExtra(character)}
             <td>
                 {#if userState.quests.characterById
                     .get(character.id)
@@ -60,10 +60,12 @@
                     </span>
                 {/if}
             </td>
-        </svelte:fragment>
+        {/snippet}
 
-        <tr slot="emptyRow">
-            <td colspan="999">You have no characters with this quest completed.</td>
-        </tr>
+        {#snippet emptyRow()}
+            <tr>
+                <td colspan="999">You have no characters with this quest completed.</td>
+            </tr>
+        {/snippet}
     </CharacterTable>
 </div>
