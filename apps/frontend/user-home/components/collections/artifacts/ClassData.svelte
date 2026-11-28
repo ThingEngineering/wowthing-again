@@ -1,7 +1,6 @@
 <script lang="ts">
     import { PlayableClass } from '@/enums/playable-class';
     import { wowthingData } from '@/shared/stores/data';
-    import { getGenderedName } from '@/utils/get-gendered-name';
     import SpecializationData from './SpecializationData.svelte';
 
     type Props = {

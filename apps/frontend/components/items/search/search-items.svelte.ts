@@ -3,7 +3,6 @@ import { wowthingData } from '@/shared/stores/data';
 import { ItemLocation } from '@/enums/item-location';
 import { userState } from '@/user-home/state/user';
 import type { SearchItemsResult } from './types';
-import { bagSlots } from '@/data/bag-slots';
 
 const MAX_ITEM_IDS = 1000;
 
@@ -70,11 +69,11 @@ export function searchItems(): SearchItemsResult {
                 }
                 break;
 
-            case ItemLocation.GuildBank:
-                for (const guild of Object.values(userState.general.guildById)) {
-                    // check for guild bank items
-                }
-                break;
+            // case ItemLocation.GuildBank:
+            //     for (const guild of Object.values(userState.general.guildById)) {
+            //         // check for guild bank items
+            //     }
+            //     break;
         }
     }
 

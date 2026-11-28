@@ -1,5 +1,5 @@
 <script lang="ts">
-    import Router, { router } from 'svelte-spa-router';
+    import Router from 'svelte-spa-router';
 
     import Appearances from '@/components/appearances/Appearances.svelte';
     import Artifacts from './artifacts/Artifacts.svelte';

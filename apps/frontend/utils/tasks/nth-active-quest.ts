@@ -1,10 +1,9 @@
 import { timeState } from '@/shared/state/time.svelte';
 import { dynamicDataStore } from '@/user-home/stores/dynamicData.svelte';
 import type { Character } from '@/types/character';
-import type { Chore } from '@/types/tasks';
 
 export const nthActiveQuest = (questIds: number[], index: number) => {
-    return (char: Character, chore: Chore) => {
+    return (char: Character) => {
         const now = timeState.slowTime;
         const allWorldQuests = dynamicDataStore.getCachedQuests(char.region);
         const questIdIndexes = Object.fromEntries(

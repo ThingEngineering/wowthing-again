@@ -1,5 +1,4 @@
 import type { DifficultyData } from '@/types/difficulty-data';
-import type { TippyProps } from '@/shared/utils/tooltips/types';
 
 export class Dungeon {
     timer1: number;
