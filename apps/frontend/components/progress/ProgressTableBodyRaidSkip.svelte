@@ -1,7 +1,7 @@
 <script lang="ts">
     import { uiIcons } from '@/shared/icons';
     import { componentTooltip } from '@/shared/utils/tooltips';
-    import { userQuestStore } from '@/stores';
+    import { userState } from '@/user-home/state/user';
     import type { UserQuestDataCharacterProgress } from '@/types/data';
     import type { ManualDataProgressGroup } from '@/types/data/manual';
     import type { CharacterProps } from '@/types/props';
@@ -16,6 +16,8 @@
 
     const perCharacter: string[] = ['CN', 'SoD', 'SFO', 'ADH', 'ASC', 'VoI'];
 
+    let charQuests = $derived(userState.quests.characterById.get(character.id));
+
     let progresses = $derived.by(() => {
         const ret: {
             cls: string;
@@ -25,35 +27,30 @@
         }[] = [];
 
         for (const difficulty of ['mythic', 'heroic', 'normal']) {
-            const questKey = group.data[difficulty][0].name;
-            let progressQuest: UserQuestDataCharacterProgress;
+            const questId = group.data[difficulty][0].ids?.[0] || 0;
+            let completed = charQuests?.hasQuestById?.has(questId);
+            let progressQuest = charQuests?.progressQuestByKey?.get(`q${questId}`);
 
-            progressQuest = $userQuestStore.characters[character.id]?.progressQuests?.[questKey];
-
-            if (progressQuest?.status !== 2 && !perCharacter.includes(group.iconText)) {
-                for (const character of Object.values($userQuestStore.characters)) {
-                    const maybeQuest = character.progressQuests?.[questKey];
-                    if (maybeQuest?.status === 2) {
-                        progressQuest = maybeQuest;
-                        break;
-                    }
+            if (!completed) {
+                if (!perCharacter.includes(group.iconText)) {
+                    completed = userState.quests.anyCharacterHasById.has(questId);
+                } else {
+                    completed = ret[ret.length - 1]?.completed === true;
                 }
             }
 
             let cls: string;
-            if (ret.length > 0 && ret[ret.length - 1].completed) {
+            if (completed) {
                 cls = 'status-success';
             } else if (progressQuest === undefined) {
                 cls = 'status-fail';
-            } else if (progressQuest.status === 2) {
-                cls = 'status-success';
             } else {
                 cls = 'status-shrug';
             }
 
             ret.push({
                 cls,
-                completed: cls === 'status-success',
+                completed,
                 difficulty,
                 progressQuest,
             });
