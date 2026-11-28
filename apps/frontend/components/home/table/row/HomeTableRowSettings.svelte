@@ -3,25 +3,26 @@
     import { iconLibrary } from '@/shared/icons';
     import { characterSettingsStore } from '@/stores/character-settings';
     import { settingsState } from '@/shared/state/settings.svelte';
-    import type { Character } from '@/types/character';
+    import type { CharacterProps } from '@/types/props';
 
     import CheckboxInput from '@/shared/components/forms/CheckboxInput.svelte';
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
 
-    export let character: Character;
+    let { character }: CharacterProps = $props();
 
-    let ignoreWorkOrders: boolean =
+    let ignoreWorkOrders = $derived(
         ((settingsState.value.characters.flags[character.id] || 0) &
             CharacterFlag.IgnoreWorkOrders) >
-        0;
+            0
+    );
 
-    const onClick = () => {
+    const onclick = $derived(() => {
         if ($characterSettingsStore === character.id) {
             $characterSettingsStore = 0;
         } else {
             $characterSettingsStore = character.id;
         }
-    };
+    });
 
     const ignoreWorkOrdersChanged = () => {
         (settingsState.value.characters.flags ||= {})[character.id] ^=
@@ -66,11 +67,7 @@
 
 <td class="settings">
     <div class="settings-icon">
-        <IconifyWrapper
-            icon={iconLibrary.mdiCogOutline}
-            tooltip="Character settings"
-            onclick={onClick}
-        />
+        <IconifyWrapper icon={iconLibrary.mdiCogOutline} tooltip="Character settings" {onclick} />
 
         {#if $characterSettingsStore === character.id}
             <div class="options-connector"></div>

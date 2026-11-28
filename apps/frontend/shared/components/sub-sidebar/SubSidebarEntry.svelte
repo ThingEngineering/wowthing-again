@@ -32,20 +32,10 @@
         item,
         noVisitRoot = false,
         parentItems = [],
-        dataFunc = undefined,
-        decorationFunc = undefined,
-        percentFunc = undefined,
+        dataFunc,
+        decorationFunc,
+        percentFunc,
     }: Props = $props();
-
-    // export let alwaysExpand: boolean;
-    // export let anyChildren: boolean;
-    // export let baseUrl: string;
-    // export let item: TItem;
-    // export let noVisitRoot = false;
-    // export let parentItems: TItem[] = [];
-    // export let dataFunc: (entry: TItem) => string = undefined;
-    // export let decorationFunc: (entry: TItem, parentEntries?: TItem[]) => string = undefined;
-    // export let percentFunc: (entry: TItem, parentEntries?: TItem[]) => number = undefined;
 
     let minusWidth = $derived.by(() => {
         let temp = 0.5;

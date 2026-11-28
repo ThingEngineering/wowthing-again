@@ -1,19 +1,22 @@
 <script lang="ts">
     import { ItemQuality } from '@/enums/item-quality';
+    import type { ButtonEventProps } from '@/types/props';
 
-    export let qualities: number[];
-    export let total = 100;
+    type Props = ButtonEventProps & {
+        qualities: number[];
+        total?: number;
+    };
+    let { qualities, total = 100, onclick, onkeypress }: Props = $props();
 
-    let tooltip: string;
-    $: {
+    let tooltip = $derived.by(() => {
         const parts: string[] = [];
         for (let quality = 0; quality < qualities.length; quality++) {
             parts.push(
                 `<div style="display:flex;gap:1.5rem;justify-content:space-between;"><span class="quality${quality}">${ItemQuality[quality]}</span><span>${qualities[quality]}</span></div>`
             );
         }
-        tooltip = parts.join('');
-    }
+        return parts.join('');
+    });
 </script>
 
 <style lang="scss">
@@ -38,7 +41,7 @@
     }
 </style>
 
-<button class="progress-container" data-tooltip={tooltip} on:click on:keypress>
+<button class="progress-container" data-tooltip={tooltip} {onclick} {onkeypress}>
     {#each qualities as haveQuality, quality}
         <div
             class="progress-bar quality{quality}-border"

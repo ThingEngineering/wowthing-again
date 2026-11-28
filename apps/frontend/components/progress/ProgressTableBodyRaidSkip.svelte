@@ -2,26 +2,28 @@
     import { uiIcons } from '@/shared/icons';
     import { componentTooltip } from '@/shared/utils/tooltips';
     import { userQuestStore } from '@/stores';
-    import type { Character } from '@/types';
     import type { UserQuestDataCharacterProgress } from '@/types/data';
     import type { ManualDataProgressGroup } from '@/types/data/manual';
+    import type { CharacterProps } from '@/types/props';
 
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
     import Tooltip from '@/components/tooltips/progress-raid-skip/TooltipProgressRaidSkip.svelte';
 
-    export let character: Character;
-    export let group: ManualDataProgressGroup;
+    type Props = CharacterProps & {
+        group: ManualDataProgressGroup;
+    };
+    let { character, group }: Props = $props();
 
     const perCharacter: string[] = ['CN', 'SoD', 'SFO', 'ADH', 'ASC', 'VoI'];
 
-    let progresses: {
-        cls: string;
-        completed: boolean;
-        difficulty: string;
-        progressQuest: UserQuestDataCharacterProgress;
-    }[];
-    $: {
-        progresses = [];
+    let progresses = $derived.by(() => {
+        const ret: {
+            cls: string;
+            completed: boolean;
+            difficulty: string;
+            progressQuest: UserQuestDataCharacterProgress;
+        }[] = [];
+
         for (const difficulty of ['mythic', 'heroic', 'normal']) {
             const questKey = group.data[difficulty][0].name;
             let progressQuest: UserQuestDataCharacterProgress;
@@ -39,7 +41,7 @@
             }
 
             let cls: string;
-            if (progresses.length > 0 && progresses[progresses.length - 1].completed) {
+            if (ret.length > 0 && ret[ret.length - 1].completed) {
                 cls = 'status-success';
             } else if (progressQuest === undefined) {
                 cls = 'status-fail';
@@ -49,7 +51,7 @@
                 cls = 'status-shrug';
             }
 
-            progresses.push({
+            ret.push({
                 cls,
                 completed: cls === 'status-success',
                 difficulty,
@@ -57,8 +59,9 @@
             });
         }
 
-        progresses.reverse();
-    }
+        ret.reverse();
+        return ret;
+    });
 </script>
 
 <style lang="scss">

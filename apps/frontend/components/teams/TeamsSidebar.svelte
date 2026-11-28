@@ -1,25 +1,23 @@
 <script lang="ts">
-    import { userTeamStore } from '@/stores'
-    import type { SidebarItem } from '@/shared/components/sub-sidebar/types'
+    import { userTeamStore } from '@/stores';
+    import type { SidebarItem } from '@/shared/components/sub-sidebar/types';
 
-    import Sidebar from '@/shared/components/sub-sidebar/SubSidebar.svelte'
+    import Sidebar from '@/shared/components/sub-sidebar/SubSidebar.svelte';
 
-    let categories: SidebarItem[]
-    $: {
-        categories = Object.values($userTeamStore.teams)
-        if (categories.length > 0) {
-            categories.push(null)
+    let categories = $derived.by(() => {
+        const ret: SidebarItem[] = Object.values($userTeamStore.teams);
+
+        if (ret.length > 0) {
+            ret.push(null);
         }
 
-        categories.push({
+        ret.push({
             name: 'Create Team',
             slug: 'create-team',
-        })
-    }
+        });
+
+        return ret;
+    });
 </script>
 
-<Sidebar
-    baseUrl="/teams"
-    items={categories}
-    width="16rem"
-/>
+<Sidebar baseUrl="/teams" items={categories} width="16rem" />

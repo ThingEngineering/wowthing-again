@@ -1,41 +1,44 @@
 <script lang="ts">
     import { wowthingData } from '@/shared/stores/data';
     import type { Profession } from '@/enums/profession';
-    import type { Character } from '@/types';
     import type { TaskProfessionQuest } from '@/types/data';
+    import type { CharacterProps } from '@/types/props';
 
     import ParsedText from '@/shared/components/parsed-text/ParsedText.svelte';
     import ProfessionIcon from '@/shared/components/icons/ProfessionIcon.svelte';
     import YesNoIcon from '@/shared/components/icons/YesNoIcon.svelte';
 
-    export let character: Character;
-    export let reputationId: number;
-    export let zoneData: {
-        have: number;
-        total: number;
-        items: {
-            have: boolean;
-            profession: Profession;
-            itemId?: number;
-            quest?: TaskProfessionQuest;
-            source?: string;
-        }[];
+    type Props = CharacterProps & {
+        reputationId: number;
+        zoneData: {
+            // have: number;
+            // total: number;
+            items: {
+                have: boolean;
+                profession: Profession;
+                itemId?: number;
+                quest?: TaskProfessionQuest;
+                source?: string;
+            }[];
+        };
+        zoneName: string;
     };
-    export let zoneName: string;
+    let { character, reputationId, zoneData, zoneName }: Props = $props();
 
-    $: characterRenown = reputationId
-        ? Math.floor((character.reputations?.[reputationId] ?? 0) / 2500)
-        : 0;
+    let characterRenown = $derived(
+        reputationId ? Math.floor((character.reputations?.[reputationId] ?? 0) / 2500) : 0
+    );
 
-    let totalCosts: Set<number>;
-    $: {
-        totalCosts = new Set();
+    let totalCosts = $derived.by(() => {
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
+        const ret = new Set<number>();
         for (const item of zoneData.items) {
             for (const cost of item.quest?.costs || []) {
-                totalCosts.add(cost.currencyId || cost.itemId + 1000000);
+                ret.add(cost.currencyId || cost.itemId + 1000000);
             }
         }
-    }
+        return ret;
+    });
 </script>
 
 <style lang="scss">

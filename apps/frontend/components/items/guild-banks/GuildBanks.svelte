@@ -1,9 +1,10 @@
 <script lang="ts">
+    import type { SlugsProps } from '@/types/props';
+
     import GuildBank from './GuildBank.svelte';
     import Sidebar from './Sidebar.svelte';
 
-    export let slug1: string;
-    export let slug2: string;
+    let { slug1, slug2 }: SlugsProps = $props();
 </script>
 
 <div class="view">

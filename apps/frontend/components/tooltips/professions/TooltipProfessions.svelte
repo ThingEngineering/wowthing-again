@@ -4,22 +4,22 @@
     import { settingsState } from '@/shared/state/settings.svelte';
     import getPercentClass from '@/utils/get-percent-class';
     import type { StaticDataProfession } from '@/shared/stores/static/types';
-    import type { Character } from '@/types';
+    import type { CharacterProps } from '@/types/props';
 
     import Equipment from '@/components/professions/Equipment.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let character: Character;
-    export let profession: StaticDataProfession;
-    export let showLevels = true;
+    type Props = CharacterProps & {
+        profession: StaticDataProfession;
+        showLevels?: boolean;
+    };
+    let { character, profession, showLevels = true }: Props = $props();
 
-    let name: string;
-    let subProfessions: [string, number, number][];
-    $: {
+    let [name, subProfessions] = $derived.by(() => {
         const names = profession.name.split('|');
-        name = names[character.faction] || names[0];
+        const retName = names[character.faction] || names[0];
 
-        subProfessions = [];
+        const retSubProfessions: [name: string, currentSkill: number, maxSkill: number][] = [];
         for (const expansion of settingsState.expansions) {
             const subProfession = profession.expansionSubProfession[expansion.id];
             if (!subProfession) {
@@ -30,13 +30,15 @@
             const characterSubProfession =
                 character.professions?.[profession.id]?.subProfessions?.[subProfession.id];
 
-            subProfessions.push([
+            retSubProfessions.push([
                 subNames[character.faction] || subNames[0],
                 characterSubProfession?.skillCurrent ?? 0,
                 characterSubProfession?.skillMax ?? 0,
             ]);
         }
-    }
+
+        return [retName, retSubProfessions];
+    });
 </script>
 
 <style lang="scss">

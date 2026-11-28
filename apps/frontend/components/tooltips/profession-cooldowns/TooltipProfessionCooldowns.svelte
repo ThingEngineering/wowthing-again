@@ -1,13 +1,16 @@
 <script lang="ts">
     import { timeStore } from '@/shared/stores/time';
     import { toNiceDuration } from '@/utils/formatting';
-    import type { Character, ProfessionCooldown } from '@/types';
+    import type { ProfessionCooldown } from '@/types';
+    import type { CharacterProps } from '@/types/props';
 
     import ParsedText from '@/shared/components/parsed-text/ParsedText.svelte';
     import ProfessionIcon from '@/shared/components/icons/ProfessionIcon.svelte';
 
-    export let character: Character;
-    export let cooldowns: ProfessionCooldown[];
+    type Props = CharacterProps & {
+        cooldowns: ProfessionCooldown[];
+    };
+    let { character, cooldowns }: Props = $props();
 
     function getClass(cooldown: ProfessionCooldown, per: number): string {
         let ret = '';

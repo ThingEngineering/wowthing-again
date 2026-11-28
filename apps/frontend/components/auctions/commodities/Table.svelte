@@ -13,25 +13,27 @@
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let characterData: CharacterCommodities;
-    export let commodities: CommodityData;
+    type Props = {
+        characterData: CharacterCommodities;
+        commodities: CommodityData;
+    };
+    let { characterData, commodities }: Props = $props();
 
-    $: character = userState.general.characterById[characterData.characterId];
+    let character = $derived(userState.general.characterById[characterData.characterId]);
+    let isExpanded = $derived($commoditiesState.expanded[characterData.characterId] === true);
 
-    let items: [number, number, number][];
-    $: {
-        items = Object.entries(characterData.itemCounts).map(([itemIdString, itemCount]) => {
+    let items = $derived.by(() => {
+        const ret = Object.entries(characterData.itemCounts).map(([itemIdString, itemCount]) => {
             const itemId = parseInt(itemIdString);
             return [
                 itemId,
                 itemCount,
                 (itemCount * commodities.regions[character.realm.region][itemId]) / 100,
             ];
-        });
-        items.sort((a, b) => b[2] - a[2]);
-    }
-
-    $: isExpanded = $commoditiesState.expanded[characterData.characterId] === true;
+        }) as [number, number, number][];
+        ret.sort((a, b) => b[2] - a[2]);
+        return ret;
+    });
 </script>
 
 <style lang="scss">
