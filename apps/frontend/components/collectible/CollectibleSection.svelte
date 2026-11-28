@@ -1,6 +1,6 @@
 <script lang="ts">
     import find from 'lodash/find';
-    import { tick } from 'svelte';
+    import { type Snippet } from 'svelte';
 
     import { browserState, type CollectibleState } from '@/shared/state/browser.svelte';
     import { getColumnResizer } from '@/utils/get-column-resizer';
@@ -14,9 +14,10 @@
         sets: ManualDataSetCategory[][];
         slug1: string;
         slug2: string;
+        extraOptions?: Snippet;
     };
 
-    let { slug1, slug2, sets }: Props = $props();
+    let { slug1, slug2, sets, extraOptions }: Props = $props();
 
     const { countsKey, thingType } = getCollectibleContext();
 
@@ -44,10 +45,7 @@
         }
     });
 
-    // FIX: hacky, work out how to listen for resize events instead
-    $effect.pre(() => {
-        tick().then(() => debouncedResize?.());
-    });
+    $effect(() => debouncedResize?.());
 </script>
 
 <svelte:window on:resize={debouncedResize} />
@@ -74,7 +72,7 @@
             >
         </button>
 
-        <slot name="extra-options" />
+        {@render extraOptions?.()}
     </div>
 
     <div class="categories" bind:this={resizeableElement}>

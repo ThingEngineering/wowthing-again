@@ -8,7 +8,7 @@
         "dev": "vite",
         "bebop": "bebopc build",
         "build": "vite build",
-        "check": "svelte-check",
+        "check": "svelte-check --incremental",
         "lint": "eslint --cache .",
         "prettier": "prettier --check --ignore-path ../../.gitignore .",
         "prettier-fix": "prettier --write  --ignore-path ../../.gitignore ."

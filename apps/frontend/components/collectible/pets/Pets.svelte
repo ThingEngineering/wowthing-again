@@ -63,6 +63,20 @@
     }
 </style>
 
+{#snippet extraOptions()}
+    <div class="progress">
+        <ProgressBar
+            title="Max level + quality"
+            have={maxLevelQuality}
+            total={userState.pets.stats.OVERALL.total}
+        />
+    </div>
+
+    <div class="progress">
+        <RarityBar {qualities} total={userState.pets.stats.OVERALL.have} />
+    </div>
+{/snippet}
+
 <Collectible
     route={basePath ? `${basePath}/pets` : 'pets'}
     sets={userState.pets.filteredCategories}
@@ -70,20 +84,7 @@
     thingType="npc"
     userHas={userState.general.hasPetById}
     {params}
+    {extraOptions}
     {thingMapFunc}
     {thingQualityFunc}
->
-    <svelte:fragment slot="extra-options">
-        <div class="progress">
-            <ProgressBar
-                title="Max level + quality"
-                have={maxLevelQuality}
-                total={userState.pets.stats.OVERALL.total}
-            />
-        </div>
-
-        <div class="progress">
-            <RarityBar {qualities} total={userState.pets.stats.OVERALL.have} />
-        </div>
-    </svelte:fragment>
-</Collectible>
+/>

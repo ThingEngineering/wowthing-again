@@ -115,37 +115,44 @@
 </style>
 
 <CharacterTable skipGrouping={!isThisWeek} skipIgnored={true} {filterFunc} {sortFunc}>
-    <CharacterTableHead slot="head">
-        {#if isCurrentSeason}
-            <HeadItemLevel />
-        {/if}
+    {#snippet head()}
+        <CharacterTableHead>
+            {#if isCurrentSeason}
+                <HeadItemLevel />
+            {/if}
 
-        {#if season.id === Constants.remixMythicPlusSeason}
-            <th>
-                <WowthingImage name="spell/1245947" size={16} border={2} cls="quality6-border" />
-            </th>
-        {/if}
+            {#if season.id === Constants.remixMythicPlusSeason}
+                <th>
+                    <WowthingImage
+                        name="spell/1245947"
+                        size={16}
+                        border={2}
+                        cls="quality6-border"
+                    />
+                </th>
+            {/if}
 
-        <HeadRaiderIo />
+            <HeadRaiderIo />
 
-        {#if isCurrentSeason}
-            <HeadKeystone {affixes} />
-        {/if}
+            {#if isCurrentSeason}
+                <HeadKeystone {affixes} />
+            {/if}
 
-        {#if isThisWeek}
-            <HeadVault vaultType="M+" />
-        {/if}
+            {#if isThisWeek}
+                <HeadVault vaultType="M+" />
+            {/if}
 
-        {#key season.id}
-            {#each season.orders as order}
-                {#each order as dungeonId}
-                    <HeadDungeon {dungeonId} />
+            {#key season.id}
+                {#each season.orders as order}
+                    {#each order as dungeonId}
+                        <HeadDungeon {dungeonId} />
+                    {/each}
                 {/each}
-            {/each}
-        {/key}
-    </CharacterTableHead>
+            {/key}
+        </CharacterTableHead>
+    {/snippet}
 
-    <svelte:fragment slot="rowExtra" let:character>
+    {#snippet rowExtra(character)}
         {#key slug}
             {#if isCurrentSeason}
                 <RowItemLevel {character} />
@@ -167,20 +174,21 @@
                 {/each}
             {/each}
         {/key}
-    </svelte:fragment>
+    {/snippet}
 
-    <TableFoot
-        slot="foot"
-        extraColSpan={(isCurrentSeason ? 2 : 0) + 1 + (isThisWeek ? 1 : 0)}
-        {isThisWeek}
-        {season}
-    />
-
-    <svelte:fragment slot="emptyRow">
+    {#snippet emptyRow()}
         <tr>
             <td class="no-characters bg-fail" colspan="99">
                 You have no characters with an M+ score from this season.
             </td>
         </tr>
-    </svelte:fragment>
+    {/snippet}
+
+    {#snippet foot()}
+        <TableFoot
+            extraColSpan={(isCurrentSeason ? 2 : 0) + 1 + (isThisWeek ? 1 : 0)}
+            {isThisWeek}
+            {season}
+        />
+    {/snippet}
 </CharacterTable>

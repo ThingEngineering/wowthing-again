@@ -166,45 +166,50 @@
 </style>
 
 <CharacterTable skipGrouping={sorted} skipIgnored={true} {filterFunc} {sortFunc}>
-    <CharacterTableHead slot="head">
-        {#key slugKey}
-            {#if slug1 === 'shadowlands'}
-                <HeadCovenant />
-            {:else if slug1 === 'warlords-of-draenor'}
-                <th class="icon">
-                    <CurrencyIcon currencyId={Constants.currencies.garrisonResources} size={40} />
-                </th>
-            {/if}
-
-            <th class="spacer"></th>
-
-            {#each categories as category, categoryIndex}
-                {#if category === null}
-                    <th class="spacer"></th>
-                {:else}
-                    {#if categoryIndex > 0 && categories[categoryIndex - 1]?.groups?.length > 0}
-                        <th class="spacer"></th>
-                    {/if}
-
-                    {#each category.groups as group, groupIndex}
-                        {#if group.name === 'separator'}
-                            <th class="spacer"></th>
-                        {:else}
-                            <HeadProgress
-                                sortKey={`${category.slug}|${groupIndex}`}
-                                sortingBy={$progressState.sortOrder[slugKey] ===
-                                    `${category.slug}|${groupIndex}`}
-                                {group}
-                                {slugKey}
-                            />
-                        {/if}
-                    {/each}
+    {#snippet head()}
+        <CharacterTableHead>
+            {#key slugKey}
+                {#if slug1 === 'shadowlands'}
+                    <HeadCovenant />
+                {:else if slug1 === 'warlords-of-draenor'}
+                    <th class="icon">
+                        <CurrencyIcon
+                            currencyId={Constants.currencies.garrisonResources}
+                            size={40}
+                        />
+                    </th>
                 {/if}
-            {/each}
-        {/key}
-    </CharacterTableHead>
 
-    <svelte:fragment slot="rowExtra" let:character>
+                <th class="spacer"></th>
+
+                {#each categories as category, categoryIndex}
+                    {#if category === null}
+                        <th class="spacer"></th>
+                    {:else}
+                        {#if categoryIndex > 0 && categories[categoryIndex - 1]?.groups?.length > 0}
+                            <th class="spacer"></th>
+                        {/if}
+
+                        {#each category.groups as group, groupIndex}
+                            {#if group.name === 'separator'}
+                                <th class="spacer"></th>
+                            {:else}
+                                <HeadProgress
+                                    sortKey={`${category.slug}|${groupIndex}`}
+                                    sortingBy={$progressState.sortOrder[slugKey] ===
+                                        `${category.slug}|${groupIndex}`}
+                                    {group}
+                                    {slugKey}
+                                />
+                            {/if}
+                        {/each}
+                    {/if}
+                {/each}
+            {/key}
+        </CharacterTableHead>
+    {/snippet}
+
+    {#snippet rowExtra(character)}
         {#key slugKey}
             {#if slug1 === 'shadowlands'}
                 <RowCovenant {character} />
@@ -250,5 +255,5 @@
                 {/if}
             {/each}
         {/key}
-    </svelte:fragment>
+    {/snippet}
 </CharacterTable>

@@ -1,12 +1,23 @@
 <script lang="ts">
-    import type { SortableProps } from '@/types/props';
+    import { sharedState } from '@/shared/state/shared.svelte';
+    import type { CharacterProps, SortableProps } from '@/types/props';
 
     type Props = {
-        gold: number;
+        gold?: number;
         showSortable?: boolean;
-    } & Partial<SortableProps>;
+    } & Partial<CharacterProps> &
+        Partial<SortableProps>;
 
-    let { gold, showSortable = false, getSortState, setSortState }: Props = $props();
+    let {
+        character,
+        gold: initialGold,
+        showSortable = false,
+        getSortState,
+        setSortState,
+    }: Props = $props();
+
+    let gold = $derived(character?.gold || initialGold);
+    let show = $derived(sharedState.public);
 </script>
 
 <style lang="scss">
@@ -19,12 +30,14 @@
     }
 </style>
 
-{#if showSortable}
-    <td class="max-width sortable sorted-{getSortState()}" onclick={() => setSortState()}>
-        {gold.toLocaleString()} g
-    </td>
-{:else}
-    <td class="max-width">
-        {gold.toLocaleString()} g
-    </td>
+{#if show}
+    {#if showSortable}
+        <td class="max-width sortable sorted-{getSortState()}" onclick={() => setSortState()}>
+            {gold.toLocaleString()} g
+        </td>
+    {:else}
+        <td class="max-width">
+            {gold.toLocaleString()} g
+        </td>
+    {/if}
 {/if}

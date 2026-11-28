@@ -71,32 +71,34 @@
 
 {#if data}
     <CharacterTable characterLimit={hasEverySlot ? 1 : 0} skipGrouping={true} {filterFunc}>
-        <CharacterTableHead slot="head">
-            {#snippet headText()}
-                <div class="flex-wrapper">
-                    <span class="difficulty-text">
-                        {#if modifier === AppearanceModifier.LookingForRaid}
-                            Looking For Raid
-                        {:else}
-                            {AppearanceModifier[modifier]}
-                        {/if}
-                    </span>
-                    <span class="percent-text drop-shadow {getPercentClass(stats.percent)}">
-                        {stats.percent.toFixed(0)} %
-                    </span>
-                </div>
-            {/snippet}
+        {#snippet head()}
+            <CharacterTableHead>
+                {#snippet headText()}
+                    <div class="flex-wrapper">
+                        <span class="difficulty-text">
+                            {#if modifier === AppearanceModifier.LookingForRaid}
+                                Looking For Raid
+                            {:else}
+                                {AppearanceModifier[modifier]}
+                            {/if}
+                        </span>
+                        <span class="percent-text drop-shadow {getPercentClass(stats.percent)}">
+                            {stats.percent.toFixed(0)} %
+                        </span>
+                    </div>
+                {/snippet}
 
-            {#each convertibleTypes as inventoryType (inventoryType)}
-                <th class="item-slot">
-                    {InventoryType[inventoryType]}
-                </th>
-            {/each}
+                {#each convertibleTypes as inventoryType (inventoryType)}
+                    <th class="item-slot">
+                        {InventoryType[inventoryType]}
+                    </th>
+                {/each}
 
-            <th class="currency-head" colspan="10"></th>
-        </CharacterTableHead>
+                <th class="currency-head" colspan="10"></th>
+            </CharacterTableHead>
+        {/snippet}
 
-        <svelte:fragment slot="rowExtra" let:character>
+        {#snippet rowExtra(character)}
             {#each convertibleTypes as inventoryType (inventoryType)}
                 <td class="item-slot">
                     {#if data[inventoryType].modifiers[modifier].userHas}
@@ -114,20 +116,22 @@
             {#if season.conversionCurrencyId || (!hasEverySlot && (season.id === 3 || season.tiers[0].lowUpgrade))}
                 <CharacterCurrencies {character} {season} tier={modifierToTier[modifier]} />
             {/if}
-        </svelte:fragment>
+        {/snippet}
 
-        <tr slot="emptyRow">
-            <td colspan={settingsState.commonColspan}></td>
-            {#each convertibleTypes as inventoryType (inventoryType)}
-                <td class="item-slot">
-                    {#if data[inventoryType].modifiers[modifier].userHas}
-                        <IconifyWrapper cls="status-success" icon={uiIcons.yes} />
-                    {:else}
-                        ---
-                    {/if}
-                </td>
-            {/each}
-        </tr>
+        {#snippet emptyRow()}
+            <tr>
+                <td colspan={settingsState.commonColspan}></td>
+                {#each convertibleTypes as inventoryType (inventoryType)}
+                    <td class="item-slot">
+                        {#if data[inventoryType].modifiers[modifier].userHas}
+                            <IconifyWrapper cls="status-success" icon={uiIcons.yes} />
+                        {:else}
+                            ---
+                        {/if}
+                    </td>
+                {/each}
+            </tr>
+        {/snippet}
     </CharacterTable>
 {:else}
     <p>NO DATA</p>

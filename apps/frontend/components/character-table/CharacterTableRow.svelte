@@ -1,8 +1,9 @@
 <script lang="ts">
-    import { setContext } from 'svelte';
+    import { setContext, type Snippet } from 'svelte';
     import IntersectionObserver from 'svelte-intersection-observer';
 
     import { settingsState } from '@/shared/state/settings.svelte';
+    import type { Character } from '@/types';
     import type { CharacterProps } from '@/types/props';
 
     import CharacterLevel from './row/CharacterLevel.svelte';
@@ -13,7 +14,12 @@
     import SpecializationIcon from '@/shared/components/icons/SpecializationIcon.svelte';
     import TableIcon from '@/components/common/TableIcon.svelte';
 
-    let { character, last }: CharacterProps & { last: boolean } = $props();
+    type Props = CharacterProps & {
+        last: boolean;
+        rowExtra?: Snippet<[Character]>;
+    };
+
+    let { character, last, rowExtra }: Props = $props();
 
     setContext('character', character);
 
@@ -81,7 +87,7 @@
                 <td class="warband-bank" colspan={commonFields.length}> Warband Bank </td>
             {/if}
 
-            <slot name="rowExtra" />
+            {@render rowExtra?.(character)}
         {:else}
             <td>&nbsp;</td>
         {/if}

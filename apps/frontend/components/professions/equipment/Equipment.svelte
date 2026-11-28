@@ -34,8 +34,8 @@
 
 {#if slug === 'all' || slug === 'collectors' || slug === 'some' || professionId}
     <CharacterTable {filterFunc} skipIgnored={true}>
-        <svelte:fragment slot="rowExtra" let:character>
+        {#snippet rowExtra(character)}
             <Row {character} {professionId} {slug} />
-        </svelte:fragment>
+        {/snippet}
     </CharacterTable>
 {/if}

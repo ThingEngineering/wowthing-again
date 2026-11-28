@@ -2,12 +2,11 @@
     import { DateTime } from 'luxon';
 
     import { timeState } from '@/shared/state/time.svelte';
-    import { lazyState } from '@/user-home/state/lazy';
     import { toNiceDuration } from '@/utils/formatting';
+    import type { UserCount } from '@/types';
     import type { ActiveHoliday } from '@/user-home/state/activeHolidays.svelte';
 
     import ProgressBar from '@/components/common/ProgressBar.svelte';
-    import type { UserCount } from '@/types';
 
     type Props = {
         activeHoliday: ActiveHoliday;
@@ -32,8 +31,6 @@
 
         text-align: right;
         white-space: nowrap;
-    }
-    .diff {
     }
 </style>
 

@@ -8,6 +8,7 @@ import svelte from 'eslint-plugin-svelte';
 export default [
     {
         ignores: [
+            '.svelte-check',
             'dist',
             'vite.config.ts',
             'types/bops.gen.ts', // auto-generated

@@ -1,4 +1,6 @@
 <script lang="ts">
+    import { untrack } from 'svelte';
+
     import { iconLibrary } from '@/shared/icons';
     import type { ChildrenProp } from '@/types/props';
 
@@ -22,7 +24,7 @@
         value,
     }: Props = $props();
 
-    let checked = $state(bindGroup.includes(value));
+    let checked = $state(untrack(() => bindGroup.includes(value)));
 
     function onChange(ev: Event) {
         const target = <HTMLInputElement>ev.target;

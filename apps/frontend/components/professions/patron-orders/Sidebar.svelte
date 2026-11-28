@@ -26,12 +26,12 @@
 </script>
 
 <Sidebar baseUrl="/professions/patron-orders" items={categories} width="10rem">
-    <svelt:fragment slot="after">
+    {#snippet after()}
         <CheckboxInput
             name="patron_unknown"
             bind:value={browserState.current.professions.patronOrdersUnknown}
         >
             Unknown recipes
         </CheckboxInput>
-    </svelt:fragment>
+    {/snippet}
 </Sidebar>

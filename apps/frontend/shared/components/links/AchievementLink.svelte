@@ -1,8 +1,9 @@
 <script lang="ts">
     import { settingsState } from '@/shared/state/settings.svelte';
+    import type { ChildrenProp } from '@/types/props';
 
-    type Props = { id: number };
-    let { id }: Props = $props();
+    type Props = ChildrenProp & { id: number };
+    let { id, children }: Props = $props();
 
     let url = $derived(
         settingsState.value.general.useWowdb
@@ -12,5 +13,5 @@
 </script>
 
 <a href={url}>
-    <slot />
+    {@render children?.()}
 </a>

@@ -56,20 +56,6 @@
             justify-content: space-between;
         }
     }
-    .faded {
-        opacity: 0.7;
-    }
-    .moxie {
-        align-items: center;
-        display: flex;
-        justify-content: space-between;
-
-        span {
-            display: block;
-            text-align: right;
-            width: 2.3rem;
-        }
-    }
 </style>
 
 <td>

@@ -75,7 +75,7 @@
     width="15rem"
     percentFunc={(entry, parentEntries) => percentFunc(lazyState.convertible, entry, parentEntries)}
 >
-    <svelte:fragment slot="before">
+    {#snippet before()}
         <Settings />
-    </svelte:fragment>
+    {/snippet}
 </SubSidebar>

@@ -73,18 +73,20 @@
 </style>
 
 <CharacterTable filterFunc={(char) => char.level === 80} {sortFunc}>
-    <CharacterTableHead slot="head">
-        <th class="spacer"></th>
-        <th class="b-l">List</th>
-        {#each questTiers as questTier (questTier)}
+    {#snippet head()}
+        <CharacterTableHead>
             <th class="spacer"></th>
-            {#each questTier as [, title] (title)}
-                <th class="b-l">{title}</th>
+            <th class="b-l">List</th>
+            {#each questTiers as questTier (questTier)}
+                <th class="spacer"></th>
+                {#each questTier as [, title] (title)}
+                    <th class="b-l">{title}</th>
+                {/each}
             {/each}
-        {/each}
-    </CharacterTableHead>
+        </CharacterTableHead>
+    {/snippet}
 
-    <svelte:fragment slot="rowExtra" let:character>
+    {#snippet rowExtra(character)}
         {@const charQuests = userState.quests.characterById.get(character.id)}
         {@const chettItem = character.itemsById[chettListItemId]?.[0]}
         {@const gotList = charQuests?.hasQuestById?.has(87296)}
@@ -125,5 +127,5 @@
                 {/each}
             {/each}
         {/if}
-    </svelte:fragment>
+    {/snippet}
 </CharacterTable>

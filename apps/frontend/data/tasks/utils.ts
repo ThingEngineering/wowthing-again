@@ -29,7 +29,7 @@ export const emissaryChoreData = (holiday: Holiday): Partial<Chore> => {
         questResetForced: true,
         questIds: reputations.map((rep) => rep.emissaryQuestId),
         requiredHolidays: [holiday],
-        customExpiryFunc: (chore, char, scannedAt) => {
+        customExpiryFunc: (chore, char) => {
             const dynamicData = dynamicDataStore.getCached(char.region);
             const activeEmissaryQuests = Object.values(dynamicData.emissaryQuests).flat();
 
@@ -38,7 +38,7 @@ export const emissaryChoreData = (holiday: Holiday): Partial<Chore> => {
             )?.expiresAt;
         },
         decorationFunc: threeDayDecorator,
-        progressFunc: (char, scannedAt) => {
+        progressFunc: (_char, scannedAt) => {
             const activeHoliday = activeHolidays.value[holiday];
             if (activeHoliday && scannedAt < activeHoliday.startDate) {
                 return { have: 0, need: 1 };

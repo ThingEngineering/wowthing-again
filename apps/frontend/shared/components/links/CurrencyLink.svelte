@@ -2,40 +2,37 @@
     import { wowthingData } from '@/shared/stores/data';
     import { settingsState } from '@/shared/state/settings.svelte';
     import { componentTooltip } from '@/shared/utils/tooltips';
-    import type { ItemDataItem } from '@/types/data/item';
-    import type { StaticDataCurrency } from '@/shared/stores/static/types';
+    import type { ChildrenProp } from '@/types/props';
 
     import Tooltip from '@/components/tooltips/currency/TooltipCurrency.svelte';
 
-    export let currency: StaticDataCurrency = undefined;
-    export let currencyId: number = undefined;
-    export let itemId: number = undefined;
+    type Props = ChildrenProp & {
+        currencyId?: number;
+        itemId?: number;
+        onclick?: (e: Event) => void;
+    };
+    let { currencyId, itemId, children, onclick }: Props = $props();
 
-    let item: ItemDataItem;
-    let url: string;
-    $: {
-        url = `https://${settingsState.wowheadBaseUrl}/`;
+    let currency = $derived(wowthingData.static.currencyById.get(currencyId));
+    let item = $derived(wowthingData.items.items[itemId]);
 
-        if (currencyId !== undefined) {
-            currency = wowthingData.static.currencyById.get(currencyId);
-            item = undefined;
-        } else if (itemId !== undefined) {
-            currency = undefined;
-            item = wowthingData.items.items[itemId];
-        }
+    let url = $derived.by(() => {
+        let retUrl = `https://${settingsState.wowheadBaseUrl}/`;
 
         if (currency) {
-            url += `currency=${currency.id}`;
+            retUrl += `currency=${currency.id}`;
         } else if (item) {
-            url += `item=${item.id}`;
+            retUrl += `item=${item.id}`;
         }
-    }
+
+        return retUrl;
+    });
 </script>
 
 <a
     href={url}
-    on:click
     data-disable-wowhead-tooltip="true"
+    {onclick}
     use:componentTooltip={{
         component: Tooltip,
         props: {
@@ -44,5 +41,5 @@
         },
     }}
 >
-    <slot />
+    {@render children?.()}
 </a>

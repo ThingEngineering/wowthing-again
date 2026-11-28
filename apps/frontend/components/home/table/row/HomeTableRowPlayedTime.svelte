@@ -1,9 +1,13 @@
 <script lang="ts">
+    import { sharedState } from '@/shared/state/shared.svelte';
     import { toNiceDuration } from '@/utils/formatting';
+    import type { CharacterProps } from '@/types/props';
 
-    let { playedTotal }: { playedTotal: number } = $props();
+    type Props = Partial<CharacterProps> & { playedTotal?: number };
+    let { character, playedTotal: initialPlayedTotal }: Props = $props();
 
-    let played = $derived(toNiceDuration(playedTotal * 1000));
+    let played = $derived(toNiceDuration(character?.playedTotal || initialPlayedTotal * 1000));
+    let show = $derived(!sharedState.public);
 </script>
 
 <style lang="scss">
@@ -19,6 +23,8 @@
     }
 </style>
 
-<td class="max-width">
-    <code>{@html played}</code>
-</td>
+{#if show}
+    <td class="max-width">
+        <code>{@html played}</code>
+    </td>
+{/if}

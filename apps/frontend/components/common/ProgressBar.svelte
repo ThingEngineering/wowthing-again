@@ -5,8 +5,9 @@
     import { toNiceNumber } from '@/utils/formatting';
 
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
+    import type { ButtonEventProps } from '@/types/props';
 
-    type Props = {
+    type Props = Partial<ButtonEventProps> & {
         cls?: string;
         have?: number;
         midText?: string;
@@ -25,6 +26,8 @@
         selected,
         shortText,
         textCls,
+        onclick,
+        onkeypress,
     }: Props = $props();
 </script>
 
@@ -96,7 +99,7 @@
     }
 </style>
 
-<button class="progress-container {cls}" on:click on:keypress>
+<button class="progress-container {cls}" {onclick} {onkeypress}>
     <div class="progress-bar"></div>
     <div class="progress-bar-hider" style="--width: {(have / total) * 100}%"></div>
     <div class="text-container">

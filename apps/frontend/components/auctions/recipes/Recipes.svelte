@@ -1,13 +1,11 @@
 <script lang="ts">
-    import sortBy from 'lodash/sortBy';
-
     import { Region } from '@/enums/region';
     import { userState } from '@/user-home/state/user';
     import { getNumberKeyedEntries } from '@/utils/get-number-keyed-entries';
     import type { UserAuctionDataAuction } from '@/types/data';
     import type { HasNameAndRealm, UserItem } from '@/types/shared';
-
     import { recipesAuctionStore, type RecipesData } from './store';
+
     import Item from './Item.svelte';
 
     type ProcessedAuctions = [number, UserAuctionDataAuction[], [HasNameAndRealm, UserItem[]][]][];

@@ -105,7 +105,7 @@
 </style>
 
 <Sidebar alwaysExpand={true} baseUrl="/settings" items={categories} width="10rem">
-    <svelte:fragment slot="after">
+    {#snippet after()}
         <div class="state">
             {#if settingsState.saving === 1}
                 Saving...
@@ -113,5 +113,5 @@
                 Saved!
             {/if}
         </div>
-    </svelte:fragment>
+    {/snippet}
 </Sidebar>

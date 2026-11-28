@@ -55,23 +55,25 @@
 
 {#if profession}
     <CharacterTable {filterFunc} showEmpty={false}>
-        <CharacterTableHead slot="head">
-            {#snippet headText()}
-                <WowthingImage name={imageStrings[profession.slug]} size={20} border={1} />
-                {profession.name.split('|')[0]}
-            {/snippet}
+        {#snippet head()}
+            <CharacterTableHead>
+                {#snippet headText()}
+                    <WowthingImage name={imageStrings[profession.slug]} size={20} border={1} />
+                    {profession.name.split('|')[0]}
+                {/snippet}
 
-            <th>
-                <div class="header">
-                    <div class="header-spacer border-right"></div>
-                    <div class="rewards border-right">Rewards</div>
-                    <div class="costs">Costs</div>
-                </div>
-            </th>
-        </CharacterTableHead>
+                <th>
+                    <div class="header">
+                        <div class="header-spacer border-right"></div>
+                        <div class="rewards border-right">Rewards</div>
+                        <div class="costs">Costs</div>
+                    </div>
+                </th>
+            </CharacterTableHead>
+        {/snippet}
 
-        <svelte:fragment slot="rowExtra" let:character>
+        {#snippet rowExtra(character)}
             <TableCell {character} {commodities} {profession} />
-        </svelte:fragment>
+        {/snippet}
     </CharacterTable>
 {/if}

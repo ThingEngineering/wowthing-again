@@ -3,7 +3,10 @@ import { CriteriaTreeOperator } from '@/enums/wow';
 import { wowthingData } from '@/shared/stores/data';
 import { UserCount } from '@/types';
 import { userState } from '@/user-home/state/user';
-import type { AchievementDataCriteriaTree } from '@/types/achievement-data';
+import type {
+    AchievementDataAchievement,
+    AchievementDataCriteriaTree,
+} from '@/types/achievement-data';
 
 type AchievementRow = {
     criteriaId: number;
@@ -43,6 +46,7 @@ class FamilyBattlerDataStore {
             );
 
             const childCriteriaTrees: [
+                AchievementDataAchievement,
                 AchievementDataCriteriaTree,
                 AchievementDataCriteriaTree[],
             ][] = [];
@@ -77,12 +81,13 @@ class FamilyBattlerDataStore {
                 }
 
                 childCriteriaTrees.push([
+                    childAchievement,
                     childAchievementCriteriaTree,
                     childAchievementCriteriaTreeChildren,
                 ]);
             }
 
-            for (const firstChildTree of childCriteriaTrees[0][1]) {
+            for (const firstChildTree of childCriteriaTrees[0][2]) {
                 const row: AchievementRow = {
                     criteriaId: firstChildTree.criteriaId,
                     name: firstChildTree.description,
@@ -97,10 +102,14 @@ class FamilyBattlerDataStore {
             );
 
             for (let childIndex = 0; childIndex < childCriteriaTrees.length; childIndex++) {
-                const [, childTrees] = childCriteriaTrees[childIndex];
+                const [childAchievement, , childTrees] = childCriteriaTrees[childIndex];
                 const childStats = data.columns[childIndex];
 
-                if (!hasAchievement) {
+                const hasChildAchievement =
+                    !data.anyAny &&
+                    !!userState.achievements.achievementEarnedById.get(childAchievement.id);
+
+                if (!hasAchievement && !hasChildAchievement) {
                     data.stats.total += childStats.total;
                 }
 
@@ -108,7 +117,8 @@ class FamilyBattlerDataStore {
                     const row = data.rows[treeIndex];
                     const childTree = childTrees[treeIndex];
                     const userHm = userState.achievements.criteriaById.get(childTree.id);
-                    const hasCriteria = !!userHm || (hasAchievement && !data.anyAny);
+                    const hasCriteria =
+                        !!userHm || ((hasAchievement || hasChildAchievement) && !data.anyAny);
                     row.userHas.push(hasCriteria);
 
                     row.stats.total++;
@@ -118,7 +128,7 @@ class FamilyBattlerDataStore {
                         row.stats.have++;
                     }
 
-                    if (hasAchievement) {
+                    if (hasAchievement || hasChildAchievement) {
                         data.stats.total++;
                         data.stats.have++;
                     } else if (hasCriteria) {

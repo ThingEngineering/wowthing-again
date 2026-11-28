@@ -50,11 +50,6 @@
         padding-left: 0;
         padding-right: 0;
     }
-    .flex-wrapper {
-        flex-wrap: nowrap;
-        gap: 0.3rem;
-        width: 100%;
-    }
     .professions {
         display: grid;
         width: 100%;

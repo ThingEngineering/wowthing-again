@@ -1,6 +1,6 @@
 <script lang="ts">
     import sortBy from 'lodash/sortBy';
-    import { onMount, tick } from 'svelte';
+    import { onMount } from 'svelte';
     import { replace } from 'svelte-spa-router';
 
     import { ItemLocation } from '@/enums/item-location';
@@ -62,10 +62,7 @@
         }
     });
 
-    // FIX: hacky, work out how to listen for resize events instead
-    $effect.pre(() => {
-        tick().then(() => debouncedResize?.());
-    });
+    $effect(() => debouncedResize?.());
 </script>
 
 <style lang="scss">

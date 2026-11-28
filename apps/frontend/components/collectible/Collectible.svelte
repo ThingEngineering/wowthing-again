@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { setContext } from 'svelte';
+    import { setContext, type Snippet } from 'svelte';
 
     import getSavedRoute from '@/utils/get-saved-route';
     import type { MultiSlugParams } from '@/types';
@@ -18,11 +18,21 @@
         stats: CollectibleContext['stats'];
         thingType: string;
         userHas: Set<number>;
+        extraOptions?: Snippet;
         thingMapFunc?: (thing: number) => number;
         thingQualityFunc?: (thing: number) => number;
     };
-    let { params, route, sets, stats, thingType, userHas, thingMapFunc, thingQualityFunc }: Props =
-        $props();
+    let {
+        params,
+        route,
+        sets,
+        stats,
+        thingType,
+        userHas,
+        extraOptions,
+        thingMapFunc,
+        thingQualityFunc,
+    }: Props = $props();
 
     let context: CollectibleContext = $derived({
         countsKey: route.split('/').slice(-1)[0],
@@ -52,8 +62,6 @@
     {:else if params.slug1 === 'family-battler'}
         <FamilyBattler slug={params.slug2} />
     {:else}
-        <CollectibleSection slug1={params.slug1} slug2={params.slug2} {sets}>
-            <slot name="extra-options" slot="extra-options" />
-        </CollectibleSection>
+        <CollectibleSection slug1={params.slug1} slug2={params.slug2} {sets} {extraOptions} />
     {/if}
 </div>

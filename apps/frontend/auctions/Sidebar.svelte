@@ -12,13 +12,15 @@
 
     let { baseUrlPrefix }: { baseUrlPrefix: string } = $props();
 
-    let searchValue: string;
+    let searchValue = $state<string>();
 
     let baseUrl = $derived(
         `${baseUrlPrefix || ''}/browse/${Region[$auctionsAppState.region].toLowerCase()}`
     );
 
-    const onSubmit = async function () {
+    const onSubmit = async function (event: Event) {
+        event.preventDefault();
+
         if (searchValue?.trim()?.length > 0) {
             replace(
                 `${baseUrlPrefix || ''}/search/${Region[$auctionsAppState.region].toLowerCase()}/${encodeURIComponent(searchValue)}`
@@ -74,26 +76,28 @@
 
 {#key $auctionsAppState.region}
     <Sidebar {baseUrl} items={$auctionStore.categories} scrollable={true} width="16rem" {dataFunc}>
-        <div slot="before" class="before">
-            <div class="regions">
-                {#each ['us', 'eu', 'kr', 'tw'] as region (region)}
-                    <button
-                        class="border"
-                        class:active={Region[$auctionsAppState.region].toLowerCase() === region}
-                        on:click={() => setRegion(region)}
-                    >
-                        {region.toUpperCase()}
-                    </button>
-                {/each}
-            </div>
+        {#snippet before()}
+            <div>
+                <div class="regions">
+                    {#each ['us', 'eu', 'kr', 'tw'] as region (region)}
+                        <button
+                            class="border"
+                            class:active={Region[$auctionsAppState.region].toLowerCase() === region}
+                            onclick={() => setRegion(region)}
+                        >
+                            {region.toUpperCase()}
+                        </button>
+                    {/each}
+                </div>
 
-            <form on:submit|preventDefault={onSubmit}>
-                <TextInput
-                    name="auctions_search"
-                    placeholder="Search..."
-                    bind:value={searchValue}
-                />
-            </form>
-        </div>
+                <form onsubmit={onSubmit}>
+                    <TextInput
+                        name="auctions_search"
+                        placeholder="Search..."
+                        bind:value={searchValue}
+                    />
+                </form>
+            </div>
+        {/snippet}
     </Sidebar>
 {/key}

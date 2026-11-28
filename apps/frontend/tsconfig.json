@@ -1,7 +1,7 @@
 {
     "extends": "@tsconfig/svelte/tsconfig.json",
     "include": ["**/*.ts", "**/*.svelte"],
-    "exclude": ["**/.*", "node_modules", "tmp"],
+    "exclude": ["**/.*", ".svelte-check", "node_modules", "tmp"],
     "compileOnSave": false,
     "compilerOptions": {
         "rootDir": ".",

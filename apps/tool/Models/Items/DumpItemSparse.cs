@@ -28,9 +28,9 @@ public class DumpItemSparse
     [Name("Display_lang")]
     public string Name { get; set; } = string.Empty;
 
-    [Name("AllowableRaces[0]")]
+    [Name("AllowableRace[0]")]
     public int AllowableRaces0 { get; set; }
-    [Name("AllowableRaces[1]")]
+    [Name("AllowableRace[1]")]
     public int AllowableRaces1 { get; set; }
 
     public long AllowableRace => AllowableRaces0 & (AllowableRaces1 > 0 ? (long)AllowableRaces1 << 32 : 0);

@@ -37,7 +37,7 @@
     scrollable={true}
     width="14rem"
 >
-    <div slot="before" class="before">
+    {#snippet before()}
         <div class="regions">
             {#each ['us', 'eu', 'kr', 'tw'] as region (region)}
                 <button
@@ -50,5 +50,5 @@
                 </button>
             {/each}
         </div>
-    </div>
+    {/snippet}
 </Sidebar>

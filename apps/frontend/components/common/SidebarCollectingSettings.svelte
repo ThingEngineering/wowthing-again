@@ -12,7 +12,9 @@
 
     let { showRemaining = false }: { showRemaining?: boolean } = $props();
 
-    const toggleExpanded = () => {
+    const toggleExpanded = (event: Event) => {
+        event.preventDefault();
+        event.stopPropagation();
         $collectingSettingsState.expanded = !$collectingSettingsState.expanded;
     };
 
@@ -78,7 +80,7 @@
 </style>
 
 <div class="border collecting-settings">
-    <button class="expand" on:click|preventDefault|stopPropagation={toggleExpanded}>
+    <button class="expand" onclick={toggleExpanded}>
         Collecting Settings
         <IconifyWrapper
             icon={iconStrings['chevron-' + ($collectingSettingsState.expanded ? 'down' : 'right')]}
@@ -149,8 +151,8 @@
         {/each}
 
         <div class="flex-wrapper button-wrapper">
-            <button class="border" on:click={() => setAllClasses(true)}> All </button>
-            <button class="border" on:click={() => setAllClasses(false)}> None </button>
+            <button class="border" onclick={() => setAllClasses(true)}> All </button>
+            <button class="border" onclick={() => setAllClasses(false)}> None </button>
         </div>
     {/if}
 </div>

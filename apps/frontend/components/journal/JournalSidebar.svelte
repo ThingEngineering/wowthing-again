@@ -65,11 +65,11 @@
     width="16rem"
     {decorationFunc}
 >
-    <svelte:fragment slot="before">
+    {#snippet before()}
         <div>
             <ProgressBar title="Overall" have={overall.have} total={overall.total} />
         </div>
 
         <Settings showRemaining={true} />
-    </svelte:fragment>
+    {/snippet}
 </Sidebar>

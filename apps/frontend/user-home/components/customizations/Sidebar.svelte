@@ -55,7 +55,9 @@
     width="16rem"
     {percentFunc}
 >
-    <div slot="before">
-        <ProgressBar title="Overall" have={stats.have} total={stats.total} />
-    </div>
+    {#snippet before()}
+        <div>
+            <ProgressBar title="Overall" have={stats.have} total={stats.total} />
+        </div>
+    {/snippet}
 </Sidebar>

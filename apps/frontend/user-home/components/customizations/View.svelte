@@ -34,6 +34,8 @@
             return null;
         }
     });
+
+    $effect(() => debouncedResize?.());
 </script>
 
 <style lang="scss">
@@ -94,7 +96,7 @@
                         </thead>
                         <tbody>
                             {#each group.things as thing (thing)}
-                                <Thing {thing} />
+                                <Thing {thing} slug1={params.slug1} />
                             {/each}
                         </tbody>
                     </table>

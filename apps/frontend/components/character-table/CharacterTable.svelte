@@ -2,6 +2,7 @@
     import groupBy from 'lodash/groupBy';
     import sortBy from 'lodash/sortBy';
     import { router } from 'svelte-spa-router';
+    import type { Snippet } from 'svelte';
 
     import { setCharacterTableContext } from './context';
     import { browserState } from '@/shared/state/browser.svelte';
@@ -9,7 +10,10 @@
     import { newNavState } from '@/stores/local-storage';
     import { userState } from '@/user-home/state/user';
     import { useCharacterFilter } from '@/utils/characters';
-    import { getCharacterGroupContext } from '@/utils/get-character-group-func';
+    import {
+        getCharacterGroupContext,
+        type GroupByContext,
+    } from '@/utils/get-character-group-func';
     import { getCharacterSortFunc } from '@/utils/get-character-sort-func';
     import { homeSort } from '@/utils/home';
     import type { Character } from '@/types';
@@ -23,6 +27,13 @@
         showWarbank: boolean;
         skipGrouping: boolean;
         skipIgnored: boolean;
+        emptyRow?: Snippet;
+        foot?: Snippet;
+        groupHead?: Snippet<[GroupByContext, number, Character[]]>;
+        head?: Snippet;
+        preTable?: Snippet;
+        rowExtra?: Snippet<[Character]>;
+        warbankExtra?: Snippet<[Character]>;
         filterFunc: (char: Character) => boolean;
         sortFunc: (char: Character) => string;
     };
@@ -34,6 +45,13 @@
         showWarbank = false,
         skipGrouping = false,
         skipIgnored = false,
+        emptyRow,
+        foot,
+        groupHead,
+        head,
+        preTable,
+        rowExtra,
+        warbankExtra,
         filterFunc = () => true,
         sortFunc: sortFuncProp,
     }: Partial<Props> = $props();
@@ -138,31 +156,34 @@
 
 {#if characters.length > 0 || showEmpty}
     <div>
-        <slot name="preTable" />
+        {@render preTable?.()}
 
         <table
             class="table table-striped character-table"
             style="--padding: {paddingMap[settingsState.value.layout.padding] || 1};"
         >
-            <slot name="head" />
+            {@render head?.()}
+
             <tbody>
                 {#if showWarbank}
-                    <CharacterRow character={null} last={false}>
-                        <slot slot="rowExtra" name="warbankExtra" />
-                    </CharacterRow>
+                    <CharacterRow character={null} last={false} rowExtra={warbankExtra} />
                 {/if}
 
                 {#each groups as group, groupIndex}
-                    <slot name="groupHead" {group} {groupIndex} {groupByContext} />
+                    {@render groupHead?.(groupByContext, groupIndex, group)}
 
                     {#each group as character, characterIndex (character.id)}
-                        <CharacterRow {character} last={characterIndex === group.length - 1}>
-                            <slot slot="rowExtra" name="rowExtra" {character} />
-                        </CharacterRow>
+                        <CharacterRow
+                            {character}
+                            last={characterIndex === group.length - 1}
+                            {rowExtra}
+                        />
                     {/each}
                 {:else}
                     {#if !showWarbank}
-                        <slot name="emptyRow">
+                        {#if emptyRow}
+                            {@render emptyRow()}
+                        {:else}
                             <tr>
                                 <td class="uhoh bg-fail" colspan="999">
                                     {#if userState.general.characters.length > 0}
@@ -198,11 +219,12 @@
                                     {/if}
                                 </td>
                             </tr>
-                        </slot>
+                        {/if}
                     {/if}
                 {/each}
             </tbody>
-            <slot name="foot" />
+
+            {@render foot?.()}
         </table>
     </div>
 {/if}

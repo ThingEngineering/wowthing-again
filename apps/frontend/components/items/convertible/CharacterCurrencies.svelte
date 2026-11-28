@@ -1,11 +1,10 @@
 <script lang="ts">
-    import { Constants } from '@/data/constants';
-    import type { ConvertibleCategory } from './types';
+    import { browserState } from '@/shared/state/browser.svelte';
     import type { Character } from '@/types';
+    import type { ConvertibleCategory } from './types';
 
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
-    import { browserState } from '@/shared/state/browser.svelte';
 
     type Props = {
         character: Character;

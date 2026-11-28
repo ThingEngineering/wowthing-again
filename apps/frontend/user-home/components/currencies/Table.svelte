@@ -78,42 +78,44 @@
         skipGrouping={sorted}
         {sortFunc}
     >
-        <CharacterTableHead slot="head">
-            {#key slugKey}
-                <th class="spacer"></th>
-                {#each currencies as currency, currencyIndex (`${slugKey}--${currencyIndex}`)}
-                    {#if !currency}
-                        <th class="spacer"></th>
-                    {:else}
-                        <HeadCurrency
-                            slug={slugKey}
-                            sortingBy={$currencyState.sortOrder[slugKey] === currency.id}
-                            {currency}
-                        />
-                    {/if}
-                {/each}
-
-                {#if hasCurrencyItems}
-                    {#if currencies.length > 0}
-                        <th class="spacer"></th>
-                    {/if}
-
-                    {#each currencyItems[category.id] as itemId, itemIndex (`${slugKey}--${itemIndex}`)}
-                        {#if itemId === null}
+        {#snippet head()}
+            <CharacterTableHead>
+                {#key slugKey}
+                    <th class="spacer"></th>
+                    {#each currencies as currency, currencyIndex (`${slugKey}--${currencyIndex}`)}
+                        {#if !currency}
                             <th class="spacer"></th>
                         {:else}
                             <HeadCurrency
                                 slug={slugKey}
-                                sortingBy={$currencyState.sortOrder[slugKey] === itemId}
-                                {itemId}
+                                sortingBy={$currencyState.sortOrder[slugKey] === currency.id}
+                                {currency}
                             />
                         {/if}
                     {/each}
-                {/if}
-            {/key}
-        </CharacterTableHead>
 
-        <svelte:fragment slot="warbankExtra">
+                    {#if hasCurrencyItems}
+                        {#if currencies.length > 0}
+                            <th class="spacer"></th>
+                        {/if}
+
+                        {#each currencyItems[category.id] as itemId, itemIndex (`${slugKey}--${itemIndex}`)}
+                            {#if itemId === null}
+                                <th class="spacer"></th>
+                            {:else}
+                                <HeadCurrency
+                                    slug={slugKey}
+                                    sortingBy={$currencyState.sortOrder[slugKey] === itemId}
+                                    {itemId}
+                                />
+                            {/if}
+                        {/each}
+                    {/if}
+                {/key}
+            </CharacterTableHead>
+        {/snippet}
+
+        {#snippet warbankExtra()}
             {#key slugKey}
                 {#if currencies.length > 0}
                     <td class="spacer"></td>
@@ -135,9 +137,9 @@
                     {/each}
                 {/if}
             {/key}
-        </svelte:fragment>
+        {/snippet}
 
-        <svelte:fragment slot="rowExtra" let:character>
+        {#snippet rowExtra(character)}
             <td class="spacer"></td>
             {#key slugKey}
                 {#each currencies as currency, currencyIndex (currencyIndex)}
@@ -170,6 +172,6 @@
                     {/each}
                 {/if}
             {/key}
-        </svelte:fragment>
+        {/snippet}
     </CharacterTable>
 {/if}

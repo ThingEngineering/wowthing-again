@@ -76,17 +76,19 @@
     <div class="flex-wrapper">
         {#if characterSets.length > 0}
             <CharacterTable skipGrouping={sorted} skipIgnored={true} {filterFunc} {sortFunc}>
-                <CharacterTableHead slot="head">
-                    {#each characterSets as [reputationSet] (reputationSet)}
-                        <td class="spacer"></td>
+                {#snippet head()}
+                    <CharacterTableHead>
+                        {#each characterSets as [reputationSet] (reputationSet)}
+                            <td class="spacer"></td>
 
-                        {#each reputationSet as reputation (reputation)}
-                            <TableHead {reputation} {slug} />
+                            {#each reputationSet as reputation (reputation)}
+                                <TableHead {reputation} {slug} />
+                            {/each}
                         {/each}
-                    {/each}
-                </CharacterTableHead>
+                    </CharacterTableHead>
+                {/snippet}
 
-                <svelte:fragment slot="rowExtra" let:character>
+                {#snippet rowExtra(character)}
                     {#key `reputations|${slug}`}
                         {#each characterSets as [reputationSets, reputationsIndex] (reputationSets)}
                             <td class="spacer"></td>
@@ -112,7 +114,7 @@
                             {/each}
                         {/each}
                     {/key}
-                </svelte:fragment>
+                {/snippet}
             </CharacterTable>
         {/if}
     </div>

@@ -37,11 +37,11 @@
     scrollable={true}
     {percentFunc}
 >
-    <svelte:fragment slot="before">
+    {#snippet before()}
         <div>
             <ProgressBar title="Overall" have={overall?.have || 0} total={overall?.total || 0} />
         </div>
 
         <Settings />
-    </svelte:fragment>
+    {/snippet}
 </Sidebar>

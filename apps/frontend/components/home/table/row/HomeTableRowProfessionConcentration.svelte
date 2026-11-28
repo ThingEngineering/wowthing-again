@@ -43,20 +43,6 @@
     .flex-wrapper {
         width: 100%;
     }
-    .faded {
-        opacity: 0.7;
-    }
-    .concentration {
-        align-items: center;
-        display: flex;
-        justify-content: space-between;
-
-        span {
-            display: block;
-            text-align: right;
-            width: 2.3rem;
-        }
-    }
 </style>
 
 <td>

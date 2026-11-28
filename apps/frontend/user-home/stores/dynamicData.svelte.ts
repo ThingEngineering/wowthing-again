@@ -134,7 +134,7 @@ class DynamicDataStore {
     }
 
     getCached(region: number): DynamicData {
-        return (this.cache[region] ||= new DynamicData());
+        return this.cache[region] || new DynamicData();
     }
 
     getCachedQuests(region: number) {
