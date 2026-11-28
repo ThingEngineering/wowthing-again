@@ -27,11 +27,13 @@
 </style>
 
 <Sidebar baseUrl="/achievements" items={categories} scrollable={true} width="17rem" {percentFunc}>
-    <div slot="before">
-        <ProgressBar
-            title="Overall"
-            have={userState.achievements.categories[0].havePoints}
-            total={userState.achievements.categories[0].totalPoints}
-        />
-    </div>
+    {#snippet before()}
+        <div>
+            <ProgressBar
+                title="Overall"
+                have={userState.achievements.categories[0].havePoints}
+                total={userState.achievements.categories[0].totalPoints}
+            />
+        </div>
+    {/snippet}
 </Sidebar>

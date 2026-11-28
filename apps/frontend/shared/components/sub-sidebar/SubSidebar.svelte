@@ -1,4 +1,6 @@
 <script lang="ts" generics="TItem extends SidebarItem">
+    import type { Snippet } from 'svelte';
+
     import { settingsState } from '@/shared/state/settings.svelte';
     import { measureScrollbar } from '@/utils/measure-scrollbar';
     import type { SidebarItem } from './types';
@@ -13,6 +15,8 @@
         noVisitRoot?: boolean;
         scrollable?: boolean;
         width?: string;
+        after?: Snippet;
+        before?: Snippet;
         dataFunc?: (entry: TItem) => string;
         decorationFunc?: (entry: TItem, parentEntries?: TItem[]) => string;
         percentFunc?: (entry: TItem, parentEntries?: TItem[]) => number;
@@ -26,9 +30,11 @@
         noVisitRoot = false,
         scrollable = false,
         width = '10rem',
-        dataFunc = undefined,
-        decorationFunc = undefined,
-        percentFunc = undefined,
+        after,
+        before,
+        dataFunc,
+        decorationFunc,
+        percentFunc,
     }: Props = $props();
 
     let anyChildren = $derived(items.some((item) => (item?.children?.length ?? 0) > 0));
@@ -77,7 +83,7 @@
     class:sticky={!scrollable}
     style="--less-height: {lessHeight}; --width: {width}; --scrollbar-width: {scrollbarWidth}px"
 >
-    <slot name="before" />
+    {@render before?.()}
 
     <nav {id} class="thing-container">
         {#each items as item}
@@ -94,5 +100,5 @@
         {/each}
     </nav>
 
-    <slot name="after" />
+    {@render after?.()}
 </div>

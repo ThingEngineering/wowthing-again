@@ -62,7 +62,9 @@
 </script>
 
 <Sidebar baseUrl={`/${route}`} items={categories} scrollable={true} width="16rem" {percentFunc}>
-    <div slot="before">
-        <ProgressBar title="Overall" have={overall.have} total={overall.total} />
-    </div>
+    {#snippet before()}
+        <div>
+            <ProgressBar title="Overall" have={overall.have} total={overall.total} />
+        </div>
+    {/snippet}
 </Sidebar>

@@ -28,11 +28,11 @@
 </script>
 
 <Sidebar baseUrl="/sets" items={categories} scrollable={true} width="18rem" {percentFunc}>
-    <svelte:fragment slot="before">
+    {#snippet before()}
         <div>
             <ProgressBar title="Overall" have={overall.have} total={overall.total} />
         </div>
 
         <Settings />
-    </svelte:fragment>
+    {/snippet}
 </Sidebar>

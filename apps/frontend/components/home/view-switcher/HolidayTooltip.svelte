@@ -33,8 +33,6 @@
         text-align: right;
         white-space: nowrap;
     }
-    .diff {
-    }
 </style>
 
 {#snippet timeInfo(dateTime: DateTime)}

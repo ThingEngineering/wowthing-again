@@ -1,6 +1,13 @@
 <script lang="ts">
-    export let id = '';
-    export let width = '10rem';
+    import type { ChildrenProp } from '@/types/props';
+    import type { Snippet } from 'svelte';
+
+    type Props = ChildrenProp & {
+        id?: string;
+        width?: string;
+        after?: Snippet;
+    };
+    let { children, id, width = '10rem', after }: Props = $props();
 </script>
 
 <style lang="scss">
@@ -38,9 +45,9 @@
 <div>
     <nav {id} style="--width: {width}">
         <ul class="thing-container">
-            <slot />
+            {@render children()}
         </ul>
 
-        <slot name="after" />
+        {@render after?.()}
     </nav>
 </div>

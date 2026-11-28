@@ -12,7 +12,7 @@ export type ChildrenProp = {
     children?: Snippet;
 };
 
-export type ButtonEventProps = Pick<DOMAttributes<HTMLButtonElement>, 'onclick'>;
+export type ButtonEventProps = Pick<DOMAttributes<HTMLButtonElement>, 'onclick' | 'onkeypress'>;
 export type InputEventProps = Pick<DOMAttributes<HTMLInputElement>, 'onchange' | 'oninput'>;
 export type TextAreaEventProps = Pick<DOMAttributes<HTMLTextAreaElement>, 'onclick'>;
 

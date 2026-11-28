@@ -51,7 +51,7 @@
 <div class="professions">
     <div class="professions-sidebar">
         <Sidebar {character} {params} {staticProfession}>
-            <svelt:fragment slot="after">
+            {#snippet after()}
                 {#if staticProfession}
                     <div class="sidebar-after">
                         <Equipment profession={staticProfession} {character} />
@@ -65,7 +65,7 @@
                         {/if}
                     </div>
                 {/if}
-            </svelt:fragment>
+            {/snippet}
         </Sidebar>
     </div>
 

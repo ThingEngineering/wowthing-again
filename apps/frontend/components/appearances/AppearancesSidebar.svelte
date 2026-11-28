@@ -108,11 +108,11 @@
     width="16rem"
     {percentFunc}
 >
-    <svelte:fragment slot="before">
+    {#snippet before()}
         <div>
             <ProgressBar title="Overall" have={stats.have} total={stats.total} />
         </div>
 
         <Settings />
-    </svelte:fragment>
+    {/snippet}
 </Sidebar>

@@ -119,12 +119,17 @@
         }
     });
 
-    const toggleExpanded = () => {
-        expanded = !expanded;
-        $subSidebarState.expanded[url] = expanded;
+    const toggleExpanded = (event: Event) => {
+        event.preventDefault();
+        event.stopPropagation();
 
-        if (router.location.startsWith(url) && router.location !== url) {
-            replace(url);
+        if (!noCollapse) {
+            expanded = !expanded;
+            $subSidebarState.expanded[url] = expanded;
+
+            if (router.location.startsWith(url) && router.location !== url) {
+                replace(url);
+            }
         }
     };
 </script>
@@ -230,7 +235,7 @@
                     class="expand"
                     class:expand-clickable={!noCollapse}
                     class:faded={noCollapse}
-                    on:click|preventDefault|stopPropagation={noCollapse ? null : toggleExpanded}
+                    onclick={toggleExpanded}
                 >
                     <IconifyWrapper
                         icon={iconStrings['chevron-' + (expanded ? 'down' : 'right')]}

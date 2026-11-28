@@ -12,7 +12,7 @@
     };
     let { auctions, haveItems, itemId }: Props = $props();
 
-    let totalCount = haveItems.reduce((acc, b) => acc + b[1].length, 0);
+    let totalCount = $derived(haveItems.reduce((acc, b) => acc + b[1].length, 0));
 </script>
 
 <table class="table table-striped">

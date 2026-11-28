@@ -24,11 +24,11 @@
     width="16rem"
     percentFunc={(entry, parentEntries) => percentFunc(entry, parentEntries)}
 >
-    <svelte:fragment slot="before">
+    {#snippet before()}
         <div>
             <ProgressBar title="Overall" have={overall.have} total={overall.total} />
         </div>
 
         <Settings />
-    </svelte:fragment>
+    {/snippet}
 </Sidebar>

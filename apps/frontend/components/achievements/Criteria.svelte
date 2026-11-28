@@ -150,7 +150,7 @@
                 {#each characters.filter(([charId]) => userState.general.characterById[charId]) as [characterId, count]}
                     {@const selected = selectedCharacterId === characterId}
                     <ProgressBar
-                        on:click={() => (selectedCharacterId = characterId)}
+                        onclick={() => (selectedCharacterId = characterId)}
                         title={getCharacterNameRealm(characterId)}
                         have={count}
                         textCls={selected ? 'status-success' : null}

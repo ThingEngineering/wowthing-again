@@ -83,7 +83,9 @@
         {/if}
     {/each}
 
-    <div class="character-filter-wrapper" slot="after">
-        <CharacterFilter />
-    </div>
+    {#snippet after()}
+        <div class="character-filter-wrapper">
+            <CharacterFilter />
+        </div>
+    {/snippet}
 </Sidebar>
