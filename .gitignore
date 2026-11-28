@@ -61,3 +61,4 @@ sets.txt
 *.sync-conflict-*
 
 .config/
+.svelte-check/

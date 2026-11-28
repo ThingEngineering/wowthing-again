@@ -90,6 +90,9 @@ const config = <UserConfig>defineConfig({
             port: 55505,
             protocol: 'ws',
         },
+        watch: {
+            ignored: ['**/.svelte-check/**'],
+        },
         /*watch: {
             usePolling: true, // Docker/WSL2 need this
             interval: 500,
