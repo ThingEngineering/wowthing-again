@@ -1,6 +1,6 @@
 import sortBy from 'lodash/sortBy';
 
-import { addonAchievements } from '@/data/achievements';
+import { addonAchievements, forceAddonCriteria } from '@/data/achievements';
 import { CriteriaTreeOperator } from '@/enums/criteria-tree-operator';
 import { CriteriaType } from '@/enums/criteria-type';
 import { wowthingData } from '@/shared/stores/data/store.svelte';
@@ -47,7 +47,8 @@ export function getAchievementStatus(
         parentCriteriaTree: AchievementDataCriteriaTree,
         criteriaTree: AchievementDataCriteriaTree,
         addStuff = true,
-        first = false
+        first = false,
+        index = 0
     ) {
         if (!criteriaTree) {
             return;
@@ -97,9 +98,20 @@ export function getAchievementStatus(
         }
 
         if (addonAchievements[achievement.id]) {
-            for (const characterId in userAchievementData.addonAchievements) {
-                const charData = userAchievementData.addonAchievements[characterId][achievement.id];
-                characterData.push([parseInt(characterId), (charData?.criteria ?? [0])[0]]);
+            const achievementId = forceAddonCriteria[achievement.id] || achievement.id;
+            if (achievement.isAccountWide) {
+                const accountData = userAchievementData.accountAddonAchievements?.[achievementId];
+                if (accountData) {
+                    characterData.push([0, accountData.criteria[index]]);
+                }
+            } else {
+                for (const characterId in userAchievementData.addonAchievements) {
+                    const charData =
+                        userAchievementData.addonAchievements[characterId][achievementId];
+                    if (charData) {
+                        characterData.push([parseInt(characterId), charData.criteria[index]]);
+                    }
+                }
             }
         } else {
             if (criteria?.type === CriteriaType.CompleteQuest) {
@@ -174,8 +186,15 @@ export function getAchievementStatus(
             addStuff = false;
         }
 
-        for (const criteriaTreeId of criteriaTree.children) {
-            recurse(criteriaTree, achievementData.criteriaTreeById.get(criteriaTreeId), addStuff);
+        for (let i = 0; i < criteriaTree.children.length; i++) {
+            const criteriaTreeId = criteriaTree.children[i];
+            recurse(
+                criteriaTree,
+                achievementData.criteriaTreeById.get(criteriaTreeId),
+                addStuff,
+                false,
+                i
+            );
         }
     }
 

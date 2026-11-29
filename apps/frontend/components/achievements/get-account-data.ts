@@ -47,15 +47,16 @@ export function getAccountData(
                     criteriaIndex < characterAchievement.criteria.length;
                     criteriaIndex++
                 ) {
-                    ret.have[rootCriteriaTree.id] = characterAchievement.criteria[criteriaIndex];
+                    ret.have[rootCriteriaTree.id] = Math.max(
+                        ret.have[rootCriteriaTree.id] || 0,
+                        characterAchievement.criteria[criteriaIndex]
+                    );
                 }
-
-                break;
             }
         }
 
-        //console.log(achievement.id, forcedId, userAchievementData.addonAchievements)
-        //console.log(userAchievementData.addonAchievements[forcedId])
+        // console.log(achievement.id, forcedId, userAchievementData.addonAchievements);
+        // console.log(userAchievementData.addonAchievements[forcedId]);
     } else {
         const children: number[] = [];
         const recurseChildren = (childId: number, addTrees = false) => {
