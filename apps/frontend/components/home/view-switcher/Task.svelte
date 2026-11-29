@@ -1,8 +1,9 @@
 <script lang="ts">
     import { taskMap } from '@/data/tasks';
+    import { userState } from '@/user-home/state/user';
+
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
     import ParsedText from '@/shared/components/parsed-text/ParsedText.svelte';
-    import { userState } from '@/user-home/state/user';
 
     type Props = { taskKey: string };
     let { taskKey }: Props = $props();
@@ -26,10 +27,14 @@
         data-tooltip={chore.name}
         data-task-key={taskKey}
     >
-        {#if typeof chore.icon === 'string'}
-            <ParsedText text={chore.icon} />
-        {:else}
-            <IconifyWrapper icon={chore.icon} />
+        {#if chore.icon}
+            {#if typeof chore.icon === 'string'}
+                <ParsedText text={chore.icon} />
+            {:else}
+                <IconifyWrapper icon={chore.icon} />
+            {/if}
+        {:else if chore.name}
+            <ParsedText text={chore.name} />
         {/if}
     </div>
 {/if}
