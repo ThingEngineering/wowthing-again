@@ -4,6 +4,9 @@ export const addonAchievements: Record<number, boolean> = Object.fromEntries(
     [
         14765, // Ramparts Racer
         14766, // Parasoling
+        15407, // Synthe-fived!
+        15410, // Synthe-superfived!
+        15411, // Synthe-supersized!
     ].map((id) => [id, true])
 );
 
@@ -12,6 +15,8 @@ export const forceAddonCriteria: Record<number, number> = {
     9565: 9452, // Master Trapper -> Trap Superstar
     9451: 9452, // Trapper's Delight -> Trap Superstar
     9452: 9452, // Trap Superstar -> Trap Superstar
+    15407: 15411, // Synthe-fived! -> Synthe-supersized!
+    15410: 15411, // Synthe-superfived! -> Synthe-supersized!
 };
 
 export const forceSupersededBy: Record<number, number> = {
