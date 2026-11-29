@@ -10,40 +10,39 @@
     import Tooltip from '@/shared/components/parsed-text/Tooltip.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let group: ManualDataProgressGroup;
-    export let slugKey: string;
-    export let sortKey: string;
-    export let sortingBy: boolean;
+    type Props = {
+        group: ManualDataProgressGroup;
+        slugKey: string;
+        sortKey: string;
+        sortingBy: boolean;
+    };
+    let { group, slugKey, sortKey, sortingBy }: Props = $props();
 
-    let covenantName: string;
-    let icons: string[];
-    let onClick: (event: Event) => void;
-    $: {
-        icons = (group.icon || '').split(' ');
-        onClick = function (event: Event) {
-            event.preventDefault();
-            $progressState.sortOrder[slugKey] = sortingBy ? null : sortKey;
-        };
+    let icons = $derived((group.icon || '').split(' '));
 
-        covenantName = '';
+    let onclick = $derived((event: Event) => {
+        event.preventDefault();
+        $progressState.sortOrder[slugKey] = sortingBy ? null : sortKey;
+    });
+
+    let covenantName = $derived.by(() => {
         const firstPart = group.name.startsWith('Night Fae')
             ? 'Night Fae'
             : group.name.split(' ')[0];
         if (covenantNameMap[firstPart]) {
-            covenantName = firstPart;
+            return firstPart;
         }
-    }
+    });
 
-    let tooltipText: string;
-    $: {
-        tooltipText = group.name;
+    let tooltipText = $derived.by(() => {
         if (group.lookup === 'faction') {
             const parts = group.name.split('|');
             if (parts.length === 2) {
-                tooltipText = `:alliance: ${parts[0]}<br>:horde: ${parts[1]}`;
+                return `:alliance: ${parts[0]}<br>:horde: ${parts[1]}`;
             }
         }
-    }
+        return group.name;
+    });
 </script>
 
 <style lang="scss">
@@ -77,7 +76,7 @@
 </style>
 
 <th
-    on:click={onClick}
+    {onclick}
     use:componentTooltip={{
         component: Tooltip,
         props: {

@@ -5,37 +5,35 @@
     import { timeStore } from '@/shared/stores/time';
     import { QuestStatus } from '@/enums/quest-status';
     import { toNiceDuration } from '@/utils/formatting';
-    import type { Character } from '@/types';
     import type {
         UserQuestDataCharacterProgress,
         UserQuestDataCharacterProgressObjective,
     } from '@/types/data';
+    import type { CharacterProps } from '@/types/props';
 
-    export let character: Character;
-    export let progressQuest: UserQuestDataCharacterProgress;
-    export let title: string;
+    type Props = CharacterProps & {
+        progressQuest: UserQuestDataCharacterProgress;
+        title: string;
+    };
+    let { character, progressQuest, title }: Props = $props();
 
-    let duration: string;
-    let status: QuestStatus;
-    $: {
-        status = progressQuest?.status ?? QuestStatus.NotStarted;
+    let status = $derived(progressQuest?.status ?? QuestStatus.NotStarted);
+
+    let duration = $derived.by(() => {
         const isForcedReset = forcedReset[progressQuest?.objectives?.[0]?.type];
         if (progressQuest && (progressQuest.status === QuestStatus.Completed || isForcedReset)) {
             const expires = DateTime.fromSeconds(progressQuest.expires);
-            duration = toNiceDuration(expires.diff($timeStore).toMillis());
+            return toNiceDuration(expires.diff($timeStore).toMillis());
         }
-    }
+    });
 
-    const objectiveStatus = function (objective: UserQuestDataCharacterProgressObjective): number {
-        if (objective.have < objective.need) {
-            return 1;
-        }
-        return 2;
-    };
+    const objectiveStatus = (objective: UserQuestDataCharacterProgressObjective) =>
+        objective.have < objective.need ? 1 : 2;
 
     const skipObjective = function (objectiveIndex: number): boolean {
         if (
-            [75859, 78446, 78447].indexOf(progressQuest.id) >= 0 &&
+            // Aiding the Accord quests have a weird first step
+            [75859, 78446, 78447].includes(progressQuest.id) &&
             objectiveIndex === 0 &&
             progressQuest.objectives[0].have === 1
         ) {

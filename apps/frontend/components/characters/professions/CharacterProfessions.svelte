@@ -5,10 +5,12 @@
     import SubnavLinks from './CharacterProfessionsSubnavLinks.svelte';
     import Options from './CharacterProfessionsOptions.svelte';
     import View from './CharacterProfessionsView.svelte';
-    import type { CharacterProps, ParamsSlugsProps } from '@/types/props';
+    import { getCharactersContext } from '../context';
+    import type { CharacterProfessionsParams } from './types';
 
-    type Props = CharacterProps & ParamsSlugsProps;
-    let { character, params }: Props = $props();
+    let { params }: { params: CharacterProfessionsParams } = $props();
+
+    const { baseUrl, character } = getCharactersContext()();
 
     let primaryProfessions = $derived(getCharacterProfessions(character, 0));
     let secondaryProfessions = $derived(
@@ -19,18 +21,18 @@
 
     $effect(() => {
         getSavedRoute(
-            `characters/${params.slug1}/${params.slug2}/${params.slug3}`,
-            params.slug4,
+            `${baseUrl.slice(1)}/professions`,
+            params.profession,
             null,
             null,
             'character-professions-subnav'
         );
 
-        if (params.slug4) {
+        if (params.profession) {
             getSavedRoute(
-                `characters/${params.slug1}/${params.slug2}/${params.slug3}/${params.slug4}`,
-                params.slug5,
-                params.slug6,
+                `${baseUrl.slice(1)}/professions/${params.profession}`,
+                params.expansion,
+                null,
                 null,
                 'character-professions-sidebar',
                 true
@@ -58,19 +60,19 @@
 <nav class="subnav" id="character-professions-subnav">
     {#if primaryProfessions.length > 0}
         <div class="profession-links">
-            <SubnavLinks {character} {params} professions={primaryProfessions} />
+            <SubnavLinks professions={primaryProfessions} />
         </div>
     {/if}
 
     {#if secondaryProfessions.length > 0}
         <div class="profession-links">
-            <SubnavLinks {character} {params} professions={secondaryProfessions} />
+            <SubnavLinks professions={secondaryProfessions} />
         </div>
     {/if}
 
     <Options />
 </nav>
 
-{#if params.slug4 && (primaryProfessions.length > 0 || secondaryProfessions.length > 0)}
-    <View {character} {params} />
+{#if params.profession && (primaryProfessions.length > 0 || secondaryProfessions.length > 0)}
+    <View {params} />
 {/if}

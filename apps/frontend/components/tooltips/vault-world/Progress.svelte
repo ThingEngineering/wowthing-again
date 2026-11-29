@@ -3,28 +3,33 @@
     import { getWorldTier } from '@/utils/vault/get-world-tier';
     import type { CharacterWeeklyProgress } from '@/types';
 
-    export let highlightLast = false;
-    export let progress: CharacterWeeklyProgress;
-    export let runCount: number;
-    export let runIndex: number;
-    export let runs: [number, string][];
+    type Props = {
+        progress: CharacterWeeklyProgress;
+        runCount: number;
+        runIndex: number;
+        runs: [number, string][];
+        highlightLast?: boolean;
+    };
+    let { progress, runCount, runIndex, runs, highlightLast }: Props = $props();
 
-    let cls: string;
-    let dungeonName: string;
-    let itemLevel: number;
-
-    $: {
+    let [cls, dungeonName, itemLevel] = $derived.by(() => {
         if (progress.progress >= progress.threshold) {
-            cls = 'vault-reward';
-            dungeonName = progress.level > 1 ? 'Delves' : 'Activities/Delves';
-            itemLevel = getWorldTier(progress.level)[0];
+            return [
+                'vault-reward',
+                progress.level > 1 ? 'Delves' : 'Activities/Delves',
+                getWorldTier(progress.level)[0],
+            ];
         } else {
             const more = progress.threshold - progress.progress;
-            cls = 'vault-more';
-            dungeonName = `Do ${more} more ${more === 1 ? 'activity/delve' : 'activities/delves'}`;
+            return [
+                'vault-more',
+                `Do ${more} more ${more === 1 ? 'activity/delve' : 'activities/delves'}`,
+                0,
+            ];
         }
-    }
-    $: progressRuns = runs.slice(runIndex * 2, runIndex * 2 + runCount);
+    });
+
+    let progressRuns = $derived(runs.slice(runIndex * 2, runIndex * 2 + runCount));
 </script>
 
 <style lang="scss">

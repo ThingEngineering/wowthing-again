@@ -1,15 +1,16 @@
 <script lang="ts">
     import { covenantMap } from '@/data/covenant';
-    import type { Character } from '@/types';
+    import type { CharacterProps } from '@/types/props';
 
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let character: Character;
+    let { character }: CharacterProps = $props();
 
-    const covenant =
+    const covenant = $derived(
         character.shadowlands !== undefined
             ? covenantMap[character.shadowlands.covenantId]
-            : undefined;
+            : undefined
+    );
 </script>
 
 <style lang="scss">

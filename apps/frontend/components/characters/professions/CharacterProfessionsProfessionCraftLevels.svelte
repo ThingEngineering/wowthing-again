@@ -1,14 +1,18 @@
 <script lang="ts">
     import type { StaticDataProfessionAbility } from '@/shared/stores/static/types';
 
-    export let ability: StaticDataProfessionAbility;
-    export let currentSkill: number;
+    type Props = {
+        ability: StaticDataProfessionAbility;
+        currentSkill: number;
+    };
+    let { ability, currentSkill }: Props = $props();
 
-    $: useLow =
+    let useLow = $derived(
         ability.trivialLow &&
-        ability.trivialLow < ability.trivialHigh &&
-        ability.trivialLow > currentSkill;
-    $: mid = Math.floor((ability.trivialLow + ability.trivialHigh) / 2);
+            ability.trivialLow < ability.trivialHigh &&
+            ability.trivialLow > currentSkill
+    );
+    let mid = $derived(Math.floor((ability.trivialLow + ability.trivialHigh) / 2));
 </script>
 
 <style lang="scss">

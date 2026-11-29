@@ -239,14 +239,27 @@ public class CacheService
 
         timer.AddPoint("AddonAchievements");
 
+        var addonData = await context.PlayerAccountAddonData
+            .AsNoTracking()
+            .Where(paad => paad.Account.UserId == userId)
+            .OrderByDescending(paad => paad.AchievementsScannedAt)
+            .FirstOrDefaultAsync();
+
         // Build response
-        string json = JsonSerializer.Serialize(new ApiUserAchievements
+        var data = new ApiUserAchievements
         {
             Achievements = achievementsCompleted,
             AddonAchievements = addonAchievements,
             RawCriteria = groupedCriteria,
             Statistics = statistics.ToGroupedDictionary(stat => stat.StatisticId),
-        }, _jsonSerializerOptions);
+        };
+
+        if (addonData != null)
+        {
+            data.AccountAddonAchievements = addonData.Achievements;
+        }
+
+        string json = JsonSerializer.Serialize(data, _jsonSerializerOptions);
 
         timer.AddPoint("JSON", true);
 

@@ -17,7 +17,7 @@
     }: Props = $props();
 
     let gold = $derived(character?.gold || initialGold);
-    let show = $derived(sharedState.public);
+    let show = $derived(!sharedState.public);
 </script>
 
 <style lang="scss">

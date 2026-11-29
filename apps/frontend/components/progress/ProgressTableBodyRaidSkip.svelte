@@ -1,64 +1,64 @@
 <script lang="ts">
     import { uiIcons } from '@/shared/icons';
     import { componentTooltip } from '@/shared/utils/tooltips';
-    import { userQuestStore } from '@/stores';
-    import type { Character } from '@/types';
+    import { userState } from '@/user-home/state/user';
     import type { UserQuestDataCharacterProgress } from '@/types/data';
     import type { ManualDataProgressGroup } from '@/types/data/manual';
+    import type { CharacterProps } from '@/types/props';
 
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
     import Tooltip from '@/components/tooltips/progress-raid-skip/TooltipProgressRaidSkip.svelte';
 
-    export let character: Character;
-    export let group: ManualDataProgressGroup;
+    type Props = CharacterProps & {
+        group: ManualDataProgressGroup;
+    };
+    let { character, group }: Props = $props();
 
     const perCharacter: string[] = ['CN', 'SoD', 'SFO', 'ADH', 'ASC', 'VoI'];
 
-    let progresses: {
-        cls: string;
-        completed: boolean;
-        difficulty: string;
-        progressQuest: UserQuestDataCharacterProgress;
-    }[];
-    $: {
-        progresses = [];
+    let charQuests = $derived(userState.quests.characterById.get(character.id));
+
+    let progresses = $derived.by(() => {
+        const ret: {
+            cls: string;
+            completed: boolean;
+            difficulty: string;
+            progressQuest: UserQuestDataCharacterProgress;
+        }[] = [];
+
         for (const difficulty of ['mythic', 'heroic', 'normal']) {
-            const questKey = group.data[difficulty][0].name;
-            let progressQuest: UserQuestDataCharacterProgress;
+            const questId = group.data[difficulty][0].ids?.[0] || 0;
+            let completed = charQuests?.hasQuestById?.has(questId);
+            let progressQuest = charQuests?.progressQuestByKey?.get(`q${questId}`);
 
-            progressQuest = $userQuestStore.characters[character.id]?.progressQuests?.[questKey];
-
-            if (progressQuest?.status !== 2 && !perCharacter.includes(group.iconText)) {
-                for (const character of Object.values($userQuestStore.characters)) {
-                    const maybeQuest = character.progressQuests?.[questKey];
-                    if (maybeQuest?.status === 2) {
-                        progressQuest = maybeQuest;
-                        break;
-                    }
+            if (!completed) {
+                if (!perCharacter.includes(group.iconText)) {
+                    completed = userState.quests.anyCharacterHasById.has(questId);
+                } else {
+                    completed = ret[ret.length - 1]?.completed === true;
                 }
             }
 
             let cls: string;
-            if (progresses.length > 0 && progresses[progresses.length - 1].completed) {
+            if (completed) {
                 cls = 'status-success';
             } else if (progressQuest === undefined) {
                 cls = 'status-fail';
-            } else if (progressQuest.status === 2) {
-                cls = 'status-success';
             } else {
                 cls = 'status-shrug';
             }
 
-            progresses.push({
+            ret.push({
                 cls,
-                completed: cls === 'status-success',
+                completed,
                 difficulty,
                 progressQuest,
             });
         }
 
-        progresses.reverse();
-    }
+        ret.reverse();
+        return ret;
+    });
 </script>
 
 <style lang="scss">

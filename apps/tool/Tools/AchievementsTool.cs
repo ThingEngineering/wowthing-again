@@ -10,6 +10,8 @@ public class AchievementsTool
     public async Task Run(params string[] data)
     {
         using var foo = LogContext.PushProperty("Task", "Achievements");
+
+        await using var context = ToolContext.GetDbContext();
         var db = ToolContext.Redis.GetDatabase();
 
         ToolContext.Logger.Information("Loading data...");
@@ -40,6 +42,13 @@ public class AchievementsTool
             .OrderBy(id => id)
             .ToArray();
 
+        int[] spellIds = criteria[Language.enUS].Criteria.Values
+                .Where(c => c is { Type: 29, Asset: > 0 }) // CastSpell
+                .Select(c => c.Asset)
+                .Distinct()
+                .Order()
+                .ToArray();
+
         _timer.AddPoint("Load");
 
         // Ok we're done
@@ -51,6 +60,15 @@ public class AchievementsTool
         string? cacheHash = null;
         foreach (var language in Enum.GetValues<Language>())
         {
+            ToolContext.Logger.Information("Loading strings for {Lang}...", language);
+
+            cacheData.SpellNames = await context.LanguageString
+                .Where(ls => ls.Language == language && ls.Type == StringType.WowSpellName && spellIds.Contains(ls.Id))
+                .ToDictionaryAsync(
+                    ls => ls.Id,
+                    ls => ls.String
+                );
+
             ToolContext.Logger.Information("Generating {Lang}...", language);
 
             cacheData.AchievementRaw = achievements[language]

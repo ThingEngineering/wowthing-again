@@ -7,6 +7,7 @@ namespace Wowthing.Lib.Models.API;
 public class ApiUserAchievements
 {
     public Dictionary<int, int> Achievements { get; set; }
+    public Dictionary<int, PlayerCharacterAddonAchievementsAchievement> AccountAddonAchievements { get; set; }
     public Dictionary<int, Dictionary<int, PlayerCharacterAddonAchievementsAchievement>> AddonAchievements { get; set; }
     public Dictionary<int, StatisticsQuery[]> Statistics { get; set; }
 

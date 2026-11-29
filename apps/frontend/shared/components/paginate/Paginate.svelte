@@ -13,27 +13,6 @@
     };
     let { renderPaginated, items, page: initialPage, perPage, barEnd }: Props = $props();
 
-    // Update this to Svelte 5 at your own peril
-    // export let items: TData[];
-    // export let page: number;
-    // export let perPage: number;
-    // export let pageItems: TData[] = [];
-
-    // let end: number;
-    // let pages: number;
-    // let start: number;
-    // let url: string;
-    // $: {
-    //     pages = Math.ceil(items.length / perPage);
-    //     page = Math.max(1, Math.min(pages, page));
-    //     start = (page - 1) * perPage;
-    //     end = start + perPage;
-
-    //     url = '#' + router.location.replace(/\/?\d+$/, '');
-
-    //     pageItems = items.slice(start, end);
-    // }
-
     let pages = $derived(Math.ceil(items.length / perPage));
     let page = $derived(Math.max(1, Math.min(pages, initialPage)));
     let start = $derived((page - 1) * perPage);

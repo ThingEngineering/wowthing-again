@@ -47,7 +47,7 @@
     <div class="collection-section">
         <div class="collection-objects">
             {#each charAboms as [abomination, charHas]}
-                <Abomination {abomination} {character} {charHas} {feature} />
+                <Abomination {abomination} {charHas} {feature} />
             {/each}
 
             {#if feature?.rank > 0}

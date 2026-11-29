@@ -14,6 +14,7 @@ export interface RawAchievements {
     criteriaRaw: AchievementDataCriteriaArray[];
     criteriaTreeRaw: AchievementDataCriteriaTreeArray[];
     hideIds: number[];
+    spellNames: Record<number, string>;
 }
 
 export class DataAchievements {
@@ -24,4 +25,6 @@ export class DataAchievements {
     public isHidden: Record<number, boolean> = {};
 
     public achievementToCategoryIds: Record<number, number[]> = {};
+
+    public spellNames: Record<number, string>;
 }

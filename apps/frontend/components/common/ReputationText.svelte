@@ -2,21 +2,22 @@
     import { wowthingData } from '@/shared/stores/data';
     import findReputationTier from '@/utils/find-reputation-tier';
     import { toNiceNumber } from '@/utils/formatting';
-    import type { Character, ReputationTier } from '@/types';
     import type { StaticDataReputationTier } from '@/shared/stores/static/types';
+    import type { CharacterProps } from '@/types/props';
 
-    export let character: Character;
-    export let reputationId: number;
+    type Props = CharacterProps & {
+        reputationId: number;
+    };
+    let { character, reputationId }: Props = $props();
 
-    let tier: ReputationTier;
-    $: {
+    let tier = $derived.by(() => {
         const have = character.reputations?.[reputationId] ?? 0;
         const reputation = wowthingData.static.reputationById.get(reputationId);
         const tiers: StaticDataReputationTier =
             wowthingData.static.reputationTierById.get(reputation.tierId) ||
             wowthingData.static.reputationTierById.get(0);
-        tier = findReputationTier(tiers, have);
-    }
+        return findReputationTier(tiers, have);
+    });
 </script>
 
 <style type="scss">

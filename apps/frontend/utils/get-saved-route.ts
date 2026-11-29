@@ -6,7 +6,7 @@ export default function getSavedRoute(
     slug2?: string,
     slug3?: string,
     sidebarId = 'sub-sidebar',
-    lastChild = false,
+    lastChild = false
 ): void {
     const key = `route-${route.replace('/', '--')}`;
     if (!slug1) {
@@ -30,7 +30,7 @@ export default function getSavedRoute(
     } else {
         localStorage.setItem(
             key,
-            slug3 ? `${slug1}/${slug2}/${slug3}` : slug2 ? `${slug1}/${slug2}` : slug1,
+            slug3 ? `${slug1}/${slug2}/${slug3}` : slug2 ? `${slug1}/${slug2}` : slug1
         );
     }
 }

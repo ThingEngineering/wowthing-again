@@ -19,6 +19,7 @@ public class Upload
     [JsonPropertyName("heirloomsV2")]
     public List<string> Heirlooms { get; set; }
 
+    public List<UploadCharacterAchievement> Achievements { get; set; }
     public Dictionary<int, string> Decor { get; set; }
     public List<string> Delves { get; set; }
     public Dictionary<int, List<string>> EmissaryQuests { get; set; }

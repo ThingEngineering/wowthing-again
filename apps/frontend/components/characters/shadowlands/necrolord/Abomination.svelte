@@ -1,32 +1,34 @@
 <script lang="ts">
     import { classIdToArmorType } from '@/data/character-class';
     import { wowthingData } from '@/shared/stores/data';
+    import { userState } from '@/user-home/state/user';
     import type { CovenantAbomination } from '@/data/covenant';
-    import type { Character, CharacterShadowlandsCovenantFeature } from '@/types';
+    import type { CharacterShadowlandsCovenantFeature } from '@/types';
+
+    import { getCharactersContext } from '../../context';
 
     import CollectedIcon from '@/shared/components/icons/CollectedIcon.svelte';
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
-    import { userState } from '@/user-home/state/user';
 
-    export let abomination: CovenantAbomination;
-    export let character: Character;
-    export let charHas: boolean;
-    export let feature: CharacterShadowlandsCovenantFeature;
+    type Props = {
+        abomination: CovenantAbomination;
+        charHas: boolean;
+        feature: CharacterShadowlandsCovenantFeature;
+    };
+    let { abomination, charHas, feature }: Props = $props();
 
-    $: canBuild = feature?.rank >= abomination.requiredRank;
+    const { character } = getCharactersContext()();
 
-    let questItemId: number;
-    let userHasQuestItem: boolean;
-    $: {
-        questItemId = 0;
-        userHasQuestItem = false;
+    let canBuild = $derived(feature?.rank >= abomination.requiredRank);
+
+    let [questItemId, userHasQuestItem] = $derived.by(() => {
         if (abomination.itemIds) {
             const itemIndex = classIdToArmorType[character.classId] - 1;
-            questItemId = abomination.itemIds[itemIndex];
-            userHasQuestItem = userState.general.hasAppearanceBySource.has(questItemId * 1000);
+            const itemId = abomination.itemIds[itemIndex];
+            return [itemId, userState.general.hasAppearanceBySource.has(itemId * 1000)];
         }
-    }
+    });
 </script>
 
 <style lang="scss">

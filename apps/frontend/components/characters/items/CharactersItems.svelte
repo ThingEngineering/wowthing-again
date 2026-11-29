@@ -1,10 +1,10 @@
 <script lang="ts">
     import { ItemLocation } from '@/enums/item-location';
-    import type { CharacterProps } from '@/types/props';
+    import { getCharactersContext } from '../context';
 
     import Location from './CharactersItemsLocation.svelte';
 
-    let { character }: CharacterProps = $props();
+    const { character } = getCharactersContext()();
 </script>
 
 <style lang="scss">

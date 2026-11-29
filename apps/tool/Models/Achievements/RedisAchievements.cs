@@ -8,4 +8,5 @@ public class RedisAchievements
     public List<OutCriteria> CriteriaRaw { get; set; } = new();
     public List<OutCriteriaTree> CriteriaTreeRaw { get; set; } = new();
     public int[] HideIds { get; set; }
+    public Dictionary<int, string> SpellNames { get; set; }
 }

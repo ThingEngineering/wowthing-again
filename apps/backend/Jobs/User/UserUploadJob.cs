@@ -416,6 +416,16 @@ public class UserUploadJob : JobBase
             //         .IsModified = true;
             // }
 
+            // Achievements
+            try
+            {
+                await HandleAchievements(accountAddonData, parsed.ScanTimes.EmptyIfNull(), parsed.Achievements);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "HandleAchievements failed!");
+            }
+
             // Decor
             try
             {
@@ -785,38 +795,76 @@ public class UserUploadJob : JobBase
         await localContext.SaveChangesAsync(CancellationToken);
     }
 
+    private async Task HandleAchievements(PlayerAccountAddonData accountAddonData,
+        Dictionary<string, int> globalScanTimes, List<UploadCharacterAchievement> parsedAchievements)
+    {
+        var localContext = Context;
+
+        if (!globalScanTimes.TryGetValue("achievements", out int achievementsTimestamp))
+        {
+            return;
+        }
+
+        var achievementsScannedAt = achievementsTimestamp.AsUtcDateTime();
+        if (achievementsScannedAt > accountAddonData.AchievementsScannedAt)
+        {
+            accountAddonData.AchievementsScannedAt = achievementsScannedAt;
+            accountAddonData.Achievements = parsedAchievements
+                .EmptyIfNull()
+                .ToDictionary(
+                    ach => ach.Id,
+                    ach => new PlayerCharacterAddonAchievementsAchievement
+                    {
+                        Earned = ach.Earned,
+                        Criteria = ach.Criteria,
+                    }
+                );
+
+            // Change detection for this is obnoxious, just update it
+            localContext.Entry(accountAddonData)
+                .Property(aad => aad.Achievements)
+                .IsModified = true;
+
+            await localContext.SaveChangesAsync(CancellationToken);
+
+            _resetAchievementCache = true;
+        }
+    }
+
     private async Task HandleDecor(PlayerAccountAddonData accountAddonData, Dictionary<string, int> globalScanTimes, Dictionary<int, string> decorData)
     {
         var localContext = Context;
 
-        if (globalScanTimes.TryGetValue("decor", out int decorTimestamp))
+        if (!globalScanTimes.TryGetValue("decor", out int decorTimestamp))
         {
-            var decorScannedAt = decorTimestamp.AsUtcDateTime();
-            if (decorScannedAt > accountAddonData.DecorScannedAt)
+            return;
+        }
+
+        var decorScannedAt = decorTimestamp.AsUtcDateTime();
+        if (decorScannedAt > accountAddonData.DecorScannedAt)
+        {
+            accountAddonData.DecorScannedAt = decorScannedAt;
+            accountAddonData.Decor ??= new();
+
+            foreach ((int decorId, string values) in decorData)
             {
-                accountAddonData.DecorScannedAt = decorScannedAt;
-                accountAddonData.Decor ??= new();
-
-                foreach ((int decorId, string values) in decorData)
+                var valueParts = values.Split(';');
+                if (valueParts.Length == 2)
                 {
-                    var valueParts = values.Split(';');
-                    if (valueParts.Length == 2)
-                    {
-                        accountAddonData.Decor[decorId] =
-                        [
-                            int.Parse(valueParts[0]),
-                            int.Parse(valueParts[1])
-                        ];
-                    }
+                    accountAddonData.Decor[decorId] =
+                    [
+                        int.Parse(valueParts[0]),
+                        int.Parse(valueParts[1])
+                    ];
                 }
-
-                // Change detection for this is obnoxious, just update it
-                localContext.Entry(accountAddonData)
-                    .Property(aad => aad.Decor)
-                    .IsModified = true;
-
-                await localContext.SaveChangesAsync(CancellationToken);
             }
+
+            // Change detection for this is obnoxious, just update it
+            localContext.Entry(accountAddonData)
+                .Property(aad => aad.Decor)
+                .IsModified = true;
+
+            await localContext.SaveChangesAsync(CancellationToken);
         }
     }
 
