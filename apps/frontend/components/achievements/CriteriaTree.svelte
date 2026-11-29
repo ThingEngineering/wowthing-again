@@ -89,7 +89,7 @@
                     wowthingData.achievements.achievementById.get(criteria.asset)?.name ??
                     `Achievement #${criteria.asset}`;
             } else if (criteria?.type === CriteriaType.CastSpell) {
-                description = `Cast spell #${criteria.asset}`;
+                description = `Cast ${wowthingData.achievements.spellNames[criteria.asset] || `Spell #${criteria.asset}`}`;
             } else if (criteria?.type === CriteriaType.CompleteQuest) {
                 //console.log('quest', criteriaTree, criteria)
             } else if (criteria?.type === CriteriaType.GarrisonMissionSucceeded) {
@@ -113,7 +113,10 @@
         linkParams = {};
         linkType = null;
         if (criteria) {
-            if (criteria.type === CriteriaType.CompleteQuest) {
+            if (criteria.type === CriteriaType.CastSpell) {
+                linkType = 'spell';
+                linkId = criteria.asset;
+            } else if (criteria.type === CriteriaType.CompleteQuest) {
                 linkType = 'quest';
                 linkId = criteria.asset;
             } else if (criteria.type === CriteriaType.EarnAchievement) {

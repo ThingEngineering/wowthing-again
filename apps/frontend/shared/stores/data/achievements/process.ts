@@ -43,6 +43,8 @@ export function processAchievementsData(rawData: RawAchievements): DataAchieveme
         ret.isHidden[achievementId] = true;
     }
 
+    ret.spellNames = cloneDeep(rawData.spellNames);
+
     ret.categories.push(null);
     let categoryId = 100000;
     for (const extraCategory of extraCategories) {
