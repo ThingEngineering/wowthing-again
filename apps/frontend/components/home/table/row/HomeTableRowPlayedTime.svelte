@@ -6,7 +6,7 @@
     type Props = Partial<CharacterProps> & { playedTotal?: number };
     let { character, playedTotal: initialPlayedTotal }: Props = $props();
 
-    let played = $derived(toNiceDuration(character?.playedTotal || initialPlayedTotal * 1000));
+    let played = $derived(toNiceDuration((character?.playedTotal || initialPlayedTotal) * 1000));
     let show = $derived(!sharedState.public);
 </script>
 
