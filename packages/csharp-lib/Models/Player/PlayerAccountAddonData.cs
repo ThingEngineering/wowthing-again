@@ -14,11 +14,15 @@ public class PlayerAccountAddonData
     public short HonorLevel { get; set; }
     public short HonorMax { get; set; }
 
+    public DateTime AchievementsScannedAt { get; set; } = MiscConstants.DefaultDateTime;
     public DateTime DecorScannedAt { get; set; } = MiscConstants.DefaultDateTime;
     public DateTime ReputationsScannedAt { get; set; } = MiscConstants.DefaultDateTime;
 
     public List<int> Illusions { get; set; }
     public List<int> Quests { get; set; }
+
+    [Column(TypeName = "jsonb")]
+    public Dictionary<int, PlayerCharacterAddonAchievementsAchievement> Achievements { get; set; }
 
     [Column(TypeName = "jsonb")]
     public Dictionary<int, List<int>> Decor { get; set; }

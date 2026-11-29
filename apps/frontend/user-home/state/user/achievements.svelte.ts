@@ -15,6 +15,7 @@ export class DataUserAchievements {
     public categories = $derived.by(() => this._derivedStats.categories);
     public recent = $derived.by(() => this._derivedStats.recent);
 
+    public accountAddonAchievements: UserAchievementData['accountAddonAchievements'];
     public addonAchievements: UserAchievementData['addonAchievements'] = $state({});
 
     public process(userAchievementData: UserAchievementData): void {
@@ -26,6 +27,9 @@ export class DataUserAchievements {
             this.achievementEarnedById.set(achievementId, earnedAt);
         }
 
+        this.accountAddonAchievements = cloneDeep(
+            userAchievementData.accountAddonAchievements || {}
+        );
         this.addonAchievements = cloneDeep(userAchievementData.addonAchievements);
 
         // [criteriaId, ...[value, ...characterIds]]

@@ -595,6 +595,14 @@ namespace Wowthing.Lib.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("account_id");
 
+                    b.Property<Dictionary<int, PlayerCharacterAddonAchievementsAchievement>>("Achievements")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("achievements");
+
+                    b.Property<DateTime>("AchievementsScannedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("achievements_scanned_at");
+
                     b.Property<Dictionary<int, List<int>>>("Decor")
                         .HasColumnType("jsonb")
                         .HasColumnName("decor");
