@@ -4,13 +4,13 @@
     import { settingsState } from '@/shared/state/settings.svelte';
     import { sharedState } from '@/shared/state/shared.svelte';
     import { userState } from '@/user-home/state/user';
-    import type { CharacterProps } from '@/types/props';
+    import { getCharactersContext } from '../context';
 
     import Configure from './CharactersPaperdollConfigure.svelte';
     import Equipped from './CharactersPaperdollEquipped.svelte';
     import Stats from './CharactersPaperdollStats.svelte';
 
-    let { character }: CharacterProps = $props();
+    const { character } = getCharactersContext()();
 
     let backgroundId = $derived(character.configuration.backgroundId);
     let backgroundBrightness = $derived(character.configuration.backgroundBrightness);

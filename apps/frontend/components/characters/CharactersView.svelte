@@ -10,12 +10,14 @@
     import { charactersState } from '@/stores/local-storage';
     import { splitOnce } from '@/utils/split-once';
     import type { Character, MultiSlugParams } from '@/types';
+    import { setCharactersContext } from './context';
 
     import Items from './items/CharactersItems.svelte';
     import Paperdoll from './paperdoll/CharactersPaperdoll.svelte';
     import Professions from './professions/CharacterProfessions.svelte';
     import Shadowlands from './shadowlands/CharactersShadowlands.svelte';
     import Specializations from './specializations/CharactersSpecializations.svelte';
+    import Routes from './Routes.svelte';
 
     let { params }: { params: MultiSlugParams } = $props();
 
@@ -37,23 +39,18 @@
         }
     });
 
-    $effect(() => {
-        if (!componentMap[params.slug3]) {
-            const stored = $charactersState.lastTab;
+    setCharactersContext(() => ({ baseUrl, character }));
 
-            replace(`${baseUrl}/${stored || 'paperdoll'}`);
-        } else {
-            $charactersState.lastTab = params.slug3;
-        }
-    });
+    // $effect(() => {
 
-    const componentMap: Record<string, Component<any, any, any>> = {
-        items: Items,
-        paperdoll: Paperdoll,
-        professions: Professions,
-        shadowlands: Shadowlands,
-        specializations: Specializations,
-    };
+    //     if (!componentMap[params.slug3]) {
+    //         const stored = $charactersState.lastTab;
+
+    //         replace(`${baseUrl}/${stored || 'paperdoll'}`);
+    //     } else {
+    //         $charactersState.lastTab = params.slug3;
+    //     }
+    // });
 </script>
 
 <style lang="scss">
@@ -145,6 +142,6 @@
             </nav>
         {/key}
 
-        <svelte:component this={componentMap[params.slug3]} {character} {params} />
+        <Routes prefix={baseUrl} />
     </div>
 {/if}

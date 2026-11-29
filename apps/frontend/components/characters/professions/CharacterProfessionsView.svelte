@@ -3,8 +3,9 @@
     import { replace } from 'svelte-spa-router';
 
     import { wowthingData } from '@/shared/stores/data';
-    import type { MultiSlugParams } from '@/types';
-    import type { CharacterProps } from '@/types/props';
+
+    import { getCharactersContext } from '../context';
+    import type { CharacterProfessionsParams } from './types';
 
     import Collectibles from './CharacterProfessionsCollectibles.svelte';
     import Equipment from '@/components/professions/Equipment.svelte';
@@ -12,9 +13,11 @@
     import Sidebar from './CharacterProfessionsSidebar.svelte';
     import Traits from './CharacterProfessionsTraits.svelte';
 
-    let { character, params }: CharacterProps & { params: MultiSlugParams } = $props();
+    let { params }: { params: CharacterProfessionsParams } = $props();
 
-    let staticProfession = $derived(wowthingData.static.professionBySlug.get(params.slug4));
+    const { character } = getCharactersContext()();
+
+    let staticProfession = $derived(wowthingData.static.professionBySlug.get(params.profession));
     let charProfession = $derived(character.professions[staticProfession?.id]);
 
     $effect.pre(() => {
@@ -50,15 +53,15 @@
 
 <div class="professions">
     <div class="professions-sidebar">
-        <Sidebar {character} {params} {staticProfession}>
+        <Sidebar {params} {staticProfession}>
             {#snippet after()}
                 {#if staticProfession}
                     <div class="sidebar-after">
                         <Equipment profession={staticProfession} {character} />
 
-                        {#if params.slug5}
+                        {#if params.expansion}
                             <Collectibles
-                                expansionSlug={params.slug5}
+                                expansionSlug={params.expansion}
                                 {staticProfession}
                                 {character}
                             />
@@ -70,10 +73,10 @@
     </div>
 
     {#if staticProfession}
-        {#if params.slug6 === 'traits'}
-            <Traits {character} {params} {staticProfession} />
-        {:else if params.slug5}
-            <Profession {character} {params} {staticProfession} />
+        {#if params.extra === 'traits'}
+            <Traits {params} {staticProfession} />
+        {:else if params.expansion}
+            <Profession {params} {staticProfession} />
         {/if}
     {/if}
 </div>

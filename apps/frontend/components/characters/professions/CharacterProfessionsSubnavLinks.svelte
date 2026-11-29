@@ -1,13 +1,13 @@
 <script lang="ts">
     import active from 'svelte-spa-router/active';
 
-    import type { Character, MultiSlugParams } from '@/types';
     import type { ProfessionData } from '@/utils/get-character-professions';
     import type { StaticDataProfession } from '@/shared/stores/static/types';
+    import { getCharactersContext } from '../context';
 
-    export let character: Character;
-    export let params: MultiSlugParams;
-    export let professions: ProfessionData[];
+    let { professions }: { professions: ProfessionData[] } = $props();
+
+    const { baseUrl, character } = getCharactersContext()();
 
     const getName = function (profession: StaticDataProfession): string {
         const names = profession.name.split('|');
@@ -26,7 +26,7 @@
 </style>
 
 {#each professions as [staticProfession, characterProfession]}
-    {@const url = `/characters/${params.slug1}/${params.slug2}/${params.slug3}/${staticProfession.slug}`}
+    {@const url = `${baseUrl}/professions/${staticProfession.slug}`}
     {#if characterProfession != null}
         <a href={`#${url}`} use:active={`${url}/*`}>
             {getName(staticProfession)}

@@ -7,10 +7,11 @@
     import { toNiceDuration, toNiceNumber } from '@/utils/formatting';
     import getPercentClass from '@/utils/get-percent-class';
     import type {
-        Character,
         CharacterShadowlandsCovenant,
         CharacterShadowlandsCovenantFeature,
     } from '@/types';
+
+    import { getCharactersContext } from '../context';
 
     import EmberCourt from './CharactersShadowlandsEmberCourt.svelte';
     import PathOfAscension from './CharactersShadowlandsPathOfAscension.svelte';
@@ -20,39 +21,35 @@
     import Stitchyard from './necrolord/Stitchyard.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let character: Character;
-    export let covenantId: number;
+    let { covenantId }: { covenantId: number } = $props();
 
-    let characterCovenant: CharacterShadowlandsCovenant;
-    let features: {
+    const { character } = getCharactersContext()();
+
+    type FeatureData = {
         feature: CharacterShadowlandsCovenantFeature;
         key: string;
         maxRank: number;
         name: string;
         rank: number;
         researching: string;
-    }[];
+    };
 
-    let anima: number;
-    let progress: number;
-    let renown: number;
-    let souls: number;
+    let progress = $derived(character.currencies?.[1889]?.quantity ?? 0);
 
-    $: {
-        characterCovenant = character.shadowlands?.covenants?.[covenantId];
+    let characterCovenant = $derived(character.shadowlands?.covenants?.[covenantId]);
+    let anima = $derived(characterCovenant?.anima ?? 0);
+    let renown = $derived(characterCovenant?.renown ?? 0);
+    let souls = $derived(characterCovenant?.souls ?? 0);
 
-        anima = characterCovenant?.anima ?? 0;
-        renown = characterCovenant?.renown ?? 0;
-        souls = characterCovenant?.souls ?? 0;
-        progress = character.currencies?.[1889]?.quantity ?? 0;
+    let features = $derived.by(() => {
+        const ret: FeatureData[] = [];
 
-        features = [];
         for (const [key, name, maxRank] of covenantFeatureOrder) {
             const characterFeature = characterCovenant?.[
                 key as keyof CharacterShadowlandsCovenant
             ] as CharacterShadowlandsCovenantFeature;
 
-            const featureData = {
+            const featureData: FeatureData = {
                 feature: characterFeature,
                 key,
                 maxRank,
@@ -77,9 +74,11 @@
                 }
             }
 
-            features.push(featureData);
+            ret.push(featureData);
         }
-    }
+
+        return ret;
+    });
 </script>
 
 <style lang="scss">

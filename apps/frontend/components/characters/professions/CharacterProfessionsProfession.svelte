@@ -8,56 +8,67 @@
         StaticDataProfessionCategory,
         StaticDataSubProfession,
     } from '@/shared/stores/static/types';
-    import type {
-        Character,
-        CharacterSubProfession,
-        ExpansionData,
-        MultiSlugParams,
-        UserCount,
-    } from '@/types';
+    import type { CharacterSubProfession, UserCount } from '@/types';
 
+    import { getCharactersContext } from '../context';
+    import type { CharacterProfessionsParams } from './types';
+
+    import ProfessionSpecializationIcon from '@/shared/components/icons/ProfessionSpecializationIcon.svelte';
     import ProgressBar from '@/components/common/ProgressBar.svelte';
     import Table from './CharacterProfessionsProfessionTable.svelte';
-    import ProfessionSpecializationIcon from '@/shared/components/icons/ProfessionSpecializationIcon.svelte';
 
-    export let character: Character;
-    export let params: MultiSlugParams;
-    export let staticProfession: StaticDataProfession;
+    type Props = {
+        params: CharacterProfessionsParams;
+        staticProfession: StaticDataProfession;
+    };
+    let { params, staticProfession }: Props = $props();
 
-    let charSubProfession: CharacterSubProfession;
-    let expansion: ExpansionData;
-    let filteredCategories: Record<number, StaticDataProfessionAbility[]>;
-    let hasFirstCraft: boolean;
-    let knownRecipes: Set<number>;
-    let rootCategory: StaticDataProfessionCategory;
-    let stats: UserCount;
-    let subProfession: StaticDataSubProfession;
+    const { character } = getCharactersContext()();
 
-    $: {
-        expansion = expansionSlugMap[params.slug5];
-        const charProfession = character.professions[staticProfession.id];
-        if (!expansion || !charProfession) {
-            break $;
-        }
+    let expansion = $derived(expansionSlugMap[params.expansion]);
+    let charProfession = $derived(character.professions[staticProfession.id]);
 
-        subProfession = staticProfession.expansionSubProfession[expansion.id];
-        charSubProfession = charProfession?.subProfessions?.[subProfession.id];
+    let {
+        charSubProfession,
+        filteredCategories,
+        hasFirstCraft,
+        knownRecipes,
+        rootCategory,
+        stats,
+        subProfession,
+    } = $derived.by(() => {
+        const ret: {
+            charSubProfession?: CharacterSubProfession;
+            filteredCategories?: Record<number, StaticDataProfessionAbility[]>;
+            hasFirstCraft?: boolean;
+            knownRecipes?: Set<number>;
+            rootCategory?: StaticDataProfessionCategory;
+            stats?: UserCount;
+            subProfession?: StaticDataSubProfession;
+        } = {};
 
-        knownRecipes = charProfession?.knownRecipes;
-        filteredCategories = charProfession?.filteredCategories || {};
-        stats = charProfession?.subProfessionStats?.[subProfession.id];
+        if (expansion && charProfession) {
+            ret.subProfession = staticProfession.expansionSubProfession[expansion.id];
+            ret.charSubProfession = charProfession?.subProfessions?.[ret.subProfession.id];
 
-        rootCategory = staticProfession.expansionCategory?.[expansion.id];
-        if (rootCategory) {
-            while (rootCategory.children.length === 1) {
-                rootCategory = rootCategory.children[0];
+            ret.knownRecipes = charProfession?.knownRecipes;
+            ret.filteredCategories = charProfession?.filteredCategories || {};
+            ret.stats = charProfession?.subProfessionStats?.[ret.subProfession.id];
+
+            ret.rootCategory = staticProfession.expansionCategory?.[expansion.id];
+            if (ret.rootCategory) {
+                while (ret.rootCategory.children.length === 1) {
+                    ret.rootCategory = ret.rootCategory.children[0];
+                }
             }
+
+            ret.hasFirstCraft = ret.rootCategory.children.some((child) =>
+                child.abilities.some((ability) => !!ability.firstCraftQuestId)
+            );
         }
 
-        hasFirstCraft = rootCategory.children.some((child) =>
-            child.abilities.some((ability) => !!ability.firstCraftQuestId)
-        );
-    }
+        return ret;
+    });
 
     const getProgressClass = (current: number, max: number) => {
         if (current === 0) {

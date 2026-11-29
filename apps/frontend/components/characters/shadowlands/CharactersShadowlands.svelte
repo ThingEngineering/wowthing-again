@@ -7,25 +7,28 @@
     import { garrisonTrees } from '@/data/garrison';
     import getPercentClass from '@/utils/get-percent-class';
     import { leftPad } from '@/utils/formatting';
-    import type { Character, MultiSlugParams } from '@/types';
+
+    import { getCharactersContext } from '../context';
+    import type { CharacterShadowlandsParams } from './types';
 
     import Covenant from './CharactersShadowlandsCovenant.svelte';
     import GarrisonTree from '../garrison-tree/CharactersGarrisonTree.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let character: Character;
-    export let params: MultiSlugParams;
+    let { params }: { params: CharacterShadowlandsParams } = $props();
 
-    let baseUrl: string;
-    $: {
-        baseUrl = `/characters/${params.slug1}/${params.slug2}/shadowlands`;
+    const { baseUrl, character } = getCharactersContext()();
 
-        if (covenantSlugMap[params.slug4] === undefined && params.slug4 !== 'cypher-research') {
+    $effect(() => {
+        if (
+            covenantSlugMap[params.covenant] === undefined &&
+            params.covenant !== 'cypher-research'
+        ) {
             replace(
-                `${baseUrl}/${covenantMap[character.shadowlands?.covenantId || covenantOrder[0]].slug}`
+                `${baseUrl}/shadowlands/${covenantMap[character.shadowlands?.covenantId || covenantOrder[0]].slug}`
             );
         }
-    }
+    });
 </script>
 
 <style lang="scss">
@@ -41,13 +44,9 @@
 </style>
 
 <nav class="subnav">
-    {#each covenantOrder as covenantId}
+    {#each covenantOrder as covenantId (covenantId)}
         {@const renown = character.shadowlands?.covenants?.[covenantId]?.renown ?? 0}
-        <a
-            href="#/characters/{params.slug1}/{params.slug2}/{params.slug3}/{covenantMap[covenantId]
-                .slug}"
-            use:active
-        >
+        <a href="#{baseUrl}/shadowlands/{covenantMap[covenantId].slug}" use:active>
             <WowthingImage name={covenantMap[covenantId].icon} size={20} border={0} />
             {covenantMap[covenantId].name}
             <pre class={getPercentClass((renown / Constants.maxRenown) * 100)}>{@html leftPad(
@@ -57,11 +56,7 @@
         </a>
     {/each}
 
-    <a
-        class="pad-left"
-        href="#/characters/{params.slug1}/{params.slug2}/{params.slug3}/cypher-research"
-        use:active
-    >
+    <a class="pad-left" href="#{baseUrl}/shadowlands/cypher-research" use:active>
         <WowthingImage name="currency/1979" size={20} border={0} />
         Cypher Research
     </a>
@@ -69,10 +64,10 @@
     <div class="end"></div>
 </nav>
 
-{#if params.slug4}
-    {#if params.slug4 === 'cypher-research'}
-        <GarrisonTree tree={garrisonTrees.cypherResearch} {character} />
+{#if params.covenant}
+    {#if params.covenant === 'cypher-research'}
+        <GarrisonTree tree={garrisonTrees.cypherResearch} />
     {:else}
-        <Covenant covenantId={covenantSlugMap[params.slug4].id} {character} />
+        <Covenant covenantId={covenantSlugMap[params.covenant].id} />
     {/if}
 {/if}

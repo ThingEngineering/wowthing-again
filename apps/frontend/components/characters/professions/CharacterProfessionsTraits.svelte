@@ -5,18 +5,22 @@
         StaticDataProfession,
         StaticDataSubProfession,
     } from '@/shared/stores/static/types';
-    import type { CharacterProps, ParamsSlugsProps } from '@/types/props';
+
+    import { getCharactersContext } from '../context';
+    import type { CharacterProfessionsParams } from './types';
 
     import Node from './CharacterProfessionsTraitsNode.svelte';
     import ProgressBar from '@/components/common/ProgressBar.svelte';
 
-    type Props = CharacterProps &
-        ParamsSlugsProps & {
-            staticProfession: StaticDataProfession;
-        };
-    let { character, params, staticProfession }: Props = $props();
+    type Props = {
+        params: CharacterProfessionsParams;
+        staticProfession: StaticDataProfession;
+    };
+    let { params, staticProfession }: Props = $props();
 
-    let expansion = $derived(expansionSlugMap[params.slug5]);
+    const { character } = getCharactersContext()();
+
+    let expansion = $derived(expansionSlugMap[params.expansion]);
 
     let [charTraits, subProfession]: [Record<number, number>, StaticDataSubProfession] =
         $derived.by(() => {

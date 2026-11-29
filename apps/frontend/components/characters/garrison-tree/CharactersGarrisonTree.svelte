@@ -1,12 +1,14 @@
 <script lang="ts">
     import type { GarrisonTree } from '@/types';
-    import type { CharacterProps } from '@/types/props';
+    import { getCharactersContext } from '../context';
 
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    type Props = CharacterProps & { tree: GarrisonTree };
-    let { character, tree }: Props = $props();
+    type Props = { tree: GarrisonTree };
+    let { tree }: Props = $props();
+
+    const { character } = getCharactersContext()();
 
     let status = $derived(character.garrisonTrees?.[tree.id]);
 </script>

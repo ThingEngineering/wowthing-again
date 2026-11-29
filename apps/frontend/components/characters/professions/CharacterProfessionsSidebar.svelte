@@ -5,16 +5,20 @@
     import { settingsState } from '@/shared/state/settings.svelte';
     import type { SidebarItem } from '@/shared/components/sub-sidebar/types';
     import type { StaticDataProfession } from '@/shared/stores/static/types';
-    import type { CharacterProps, ParamsSlugsProps } from '@/types/props';
+
+    import { getCharactersContext } from '../context';
+    import type { CharacterProfessionsParams } from './types';
 
     import Sidebar from '@/shared/components/sub-sidebar/SubSidebar.svelte';
 
-    type Props = CharacterProps &
-        ParamsSlugsProps & {
-            staticProfession: StaticDataProfession;
-            after?: Snippet;
-        };
-    let { character, params, staticProfession, after }: Props = $props();
+    type Props = {
+        params: CharacterProfessionsParams;
+        staticProfession: StaticDataProfession;
+        after?: Snippet;
+    };
+    let { params, staticProfession, after }: Props = $props();
+
+    const { baseUrl, character } = getCharactersContext()();
 
     let sidebarItems: SidebarItem[] = $derived(
         settingsState.expansions.map((expansion) => {
@@ -49,9 +53,9 @@
     };
 </script>
 
-{#key `character-professions-sidebar--${params.slug5}`}
+{#key `character-professions-sidebar--${params.profession}`}
     <Sidebar
-        baseUrl={`/characters/${params.slug1}/${params.slug2}/${params.slug3}/${params.slug4}`}
+        baseUrl={`${baseUrl}/professions/${params.profession}`}
         id="character-professions-sidebar"
         items={sidebarItems}
         width="14rem"
