@@ -22,6 +22,62 @@ export const petBreedMap: Record<number, string> = {
     22: 'H/B',
 };
 
+export const achievementIdToDailyQuestIds: Record<number, number[]> = {
+    // Eastern Kingdoms
+    61040: [
+        31693, // Julia Stevens
+        31780, // Old MacDonald
+        31781, // Lindsay
+        31850, // Eric Davidson
+        31852, // Steven Lisbane
+        31851, // Bill Buckler
+        31910, // David Kosse
+        31911, // Deiza Plaguehorn
+        31912, // Kortas Darkhammer
+        31914, // Durin Darkhammer
+        31913, // Everessa
+        31916, // Lydia Accoste
+    ],
+    // Kalimdor
+    61051: [
+        31818, // Zunta
+        31819, // Dagra the Fierce
+        31854, // Analynn
+        31862, // Zonya the Sadist
+        31872, // Merda Stronghoof
+        31871, // Traitor Gluk
+        31908, // Elena Flutterfly
+        31904, // Cassandra Kaboom
+        31905, // Grazzle the Great
+        31907, // Zoltan
+        31906, // Kela Grimtotem
+        31909, // Stone Cold Trixxy
+    ],
+    // Outland
+    62460: [
+        31922, // Nicki Tinytech
+        31924, // Narrok
+        31926, // Bloodknight Antari
+        31925, // Morulu The Elder
+        31923, // Ras'an
+    ],
+    // Northrend
+    60956: [
+        31931, // Beegle Blastfuse
+        31933, // Okrut Dragonwaste
+        31935, // Major Payne
+        31932, // Nearly Headless Jacob
+        31934, // Gutretch
+    ],
+    // Cataclysm
+    62461: [
+        31972, // Brok
+        31973, // Bordin Steadyfist
+        31974, // Goz Banefury
+        31971, // Obalis
+    ],
+};
+
 export const criteriaIdToWorldQuestId: Record<number, number> = {
     // Legion
     32465: 42442, // Amalia
