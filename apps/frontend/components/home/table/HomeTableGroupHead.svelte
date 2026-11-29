@@ -149,9 +149,7 @@
         {:else if field === 'gear'}
             <td>Gear</td>
         {:else if field === 'gold'}
-            {#if !isPublic}
-                <RowGold {gold} showSortable={true} {getSortState} {setSortState} />
-            {/if}
+            <RowGold {gold} showSortable={true} {getSortState} {setSortState} />
         {:else if field === 'goldWorldQuests'}
             <td>
                 <WowthingImage name="currency/0" size={16} />

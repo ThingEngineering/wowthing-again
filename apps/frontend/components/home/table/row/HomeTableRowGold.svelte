@@ -10,7 +10,7 @@
 
     let {
         character,
-        gold: initialGold,
+        gold: initialGold = 0,
         showSortable = false,
         getSortState,
         setSortState,

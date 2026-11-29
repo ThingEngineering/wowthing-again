@@ -1,6 +1,7 @@
 <script lang="ts">
-    import { criteriaIdToWorldQuestId } from '@/data/battle-pets';
+    import { achievementIdToDailyQuestIds, criteriaIdToWorldQuestId } from '@/data/battle-pets';
     import { battlePetOrder, BattlePetType } from '@/enums/battle-pet-type';
+    import { iconLibrary, uiIcons } from '@/shared/icons';
     import { timeState } from '@/shared/state/time.svelte';
     import { dynamicDataStore } from '@/user-home/stores/dynamicData.svelte';
     import { userState } from '@/user-home/state/user';
@@ -8,6 +9,7 @@
 
     import BattlePetTypeIcon from '@/shared/components/icons/BattlePetTypeIcon.svelte';
     import CollectibleCount from '../CollectibleCount.svelte';
+    import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import YesNoIcon from '@/shared/components/icons/YesNoIcon.svelte';
 
@@ -19,10 +21,21 @@
             .filter((worldQuest) => worldQuest.expires > timeState.time)
             .map((worldQuest) => worldQuest.questId)
     );
+    let dailyQuestIds = $derived(
+        achievementIdToDailyQuestIds[familyBattleData.familyBattle.achievementId]
+    );
+
+    const isDailyQuestCompleted = (questId: number) =>
+        userState.general.activeCharacters
+            .filter((char) => char.dailyReset > timeState.time)
+            .some((char) =>
+                userState.quests.characterById.get(char.id)?.hasQuestById?.has(questId)
+            );
 </script>
 
 <style lang="scss">
     .name {
+        --image-margin-top: -4px;
         --width: 20rem;
 
         max-width: var(--width);
@@ -70,14 +83,27 @@
         </tr>
     </thead>
     <tbody>
-        {#each familyBattleData.rows as row (row.name)}
-            {@const questId = criteriaIdToWorldQuestId[row.criteriaId]}
+        {#each familyBattleData.rows as row, rowIndex (row.name)}
+            {@const dailyQuestId = dailyQuestIds?.[rowIndex]}
+            {@const dailyQuestCompleted = !!dailyQuestId && isDailyQuestCompleted(dailyQuestId)}
+            {@const worldQuestId = criteriaIdToWorldQuestId[row.criteriaId]}
             <tr
-                class:faded={!!questId && !allWorldQuests.includes(questId)}
+                class:faded={dailyQuestCompleted ||
+                    (!!worldQuestId && !allWorldQuests.includes(worldQuestId))}
                 data-criteria-id={row.criteriaId}
             >
-                <td class="name text-overflow">{row.name}</td>
-                {#each row.userHas as userHas, columnIndex}
+                <td class="name text-overflow">
+                    {#if dailyQuestId}
+                        <IconifyWrapper
+                            cls="daily-quest"
+                            icon={dailyQuestCompleted
+                                ? uiIcons.yes
+                                : iconLibrary.mdiExclamationThick}
+                        />
+                    {/if}
+                    {row.name}
+                </td>
+                {#each row.userHas as userHas, columnIndex (columnIndex)}
                     <td
                         class="icon"
                         data-tooltip="{row.name} - {BattlePetType[battlePetOrder[columnIndex]]}"
