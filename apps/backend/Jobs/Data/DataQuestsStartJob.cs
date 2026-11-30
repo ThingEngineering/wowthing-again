@@ -26,14 +26,6 @@ WITH quest_ids AS (
     SELECT  wq.id
     FROM    wow_quest wq
     WHERE   wq.last_api_check < {oneMonthAgo}
-            AND NOT EXISTS (
-                SELECT  1
-                FROM    language_string ls
-                WHERE   ls.language = {Language.enUS}
-                        AND ls.type = {StringType.WowQuestName}
-                        AND ls.id = wq.id
-                        AND ls.string != '~PLACEHOLDER~'
-            )
     ORDER BY wq.id
     FOR UPDATE SKIP LOCKED
     LIMIT   1000

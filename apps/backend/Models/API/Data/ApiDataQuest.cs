@@ -3,10 +3,16 @@
 public class ApiDataQuest
 {
     public int Id { get; set; }
-    public string Title { get; set; }
+    public Dictionary<string, string> Title { get; set; }
 
-    public ApiObnoxiousObject Area { get; set; }
-    public ApiObnoxiousObject Category { get; set; }
+    [JsonPropertyName("is_daily")]
+    public bool IsDaily { get; set; }
+
+    [JsonPropertyName("is_weekly")]
+    public bool IsWeekly { get; set; }
+
+    public ApiObnoxiousObjectLocalized Area { get; set; }
+    public ApiObnoxiousObjectLocalized Category { get; set; }
     public ApiDataQuestRequirements Requirements { get; set; }
 }
 

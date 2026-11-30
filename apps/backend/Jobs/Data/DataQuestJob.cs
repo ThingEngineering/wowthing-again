@@ -1,4 +1,5 @@
 ﻿using System.Net.Http;
+using Wowthing.Backend.Data;
 using Wowthing.Backend.Models.API;
 using Wowthing.Backend.Models.API.Data;
 using Wowthing.Lib.Enums;
@@ -13,26 +14,6 @@ public class DataQuestJob : JobBase
     private WowRegion _region;
 
     private const string ApiPath = "data/wow/quest/{0}";
-
-    private static readonly Dictionary<WowRegion, Language[]> RegionLanguages = new()
-    {
-        { WowRegion.US, [Language.enUS] },
-    };
-
-    private static readonly Dictionary<Language, string> LanguageToLocale = new()
-    {
-        { Language.deDE, "de_DE" },
-        { Language.enUS, "en_US" },
-        { Language.esES, "es_ES" },
-        { Language.esMX, "es_MX" },
-        { Language.itIT, "it_IT" },
-        { Language.frFR, "fr_FR" },
-        { Language.koKR, "ko_KR" },
-        { Language.ptBR, "pt_BR" },
-        { Language.ruRU, "ru_RU" },
-        { Language.zhCN, "zh_CN" },
-        { Language.zhTW, "zh_TW" },
-    };
 
     public override void Setup(string[] data)
     {
@@ -50,17 +31,41 @@ public class DataQuestJob : JobBase
             return;
         }
 
-        var languages = RegionLanguages[_region];
+        // Fetch API data
+        var uri = GenerateUri(
+            WowRegion.US,
+            ApiNamespace.Static,
+            string.Format(ApiPath, _questId),
+            skipLocale: true
+        );
+
+        ApiDataQuest resultData;
+        try
+        {
+            var result = await GetUriAsJsonAsync<ApiDataQuest>(uri, useLastModified: false, timer: new JankTimer());
+            resultData = result.Data;
+        }
+        catch (HttpRequestException e)
+        {
+            Logger.Error("HTTP {error}", e.Message);
+            return;
+        }
+
         var languageMap = await Context.LanguageString
-            .Where(ls => languages.Contains(ls.Language) &&
-                        ls.Type == StringType.WowQuestName &&
+            .Where(ls => ls.Type == StringType.WowQuestName &&
                          ls.Id == _questId)
             .ToDictionaryAsync(ls => ls.Language);
 
-        // Fetch API data
-        foreach (var language in languages)
+        foreach ((string locale, string localizedTitle) in resultData.Title)
         {
-            string locale = LanguageToLocale[language];
+            if (!LocaleData.LocaleToLanguage.TryGetValue(locale, out var language))
+            {
+                if (locale != "en_GB")
+                {
+                    Logger.Warning("Unknown locale {Locale}", locale);
+                }
+                continue;
+            }
 
             if (!languageMap.TryGetValue(language, out var languageString))
             {
@@ -73,49 +78,20 @@ public class DataQuestJob : JobBase
                 Context.Add(languageString);
             }
 
-            var uri = GenerateUri(
-                WowRegion.US,
-                ApiNamespace.Static,
-                string.Format(ApiPath, _questId),
-                locale
-            );
-
-            ApiDataQuest resultData;
-            try
+            if (languageString.String != localizedTitle)
             {
-                var result = await GetUriAsJsonAsync<ApiDataQuest>(uri, timer: new JankTimer());
-                if (result.NotModified)
-                {
-                    LogNotModified();
-                    continue;
-                }
-
-                resultData = result.Data;
-            }
-            catch (HttpRequestException e)
-            {
-                Logger.Error("{locale} HTTP {error}", locale, e.Message);
-
-                if (e.Message == "404")
-                {
-                    languageString.String = "~NOTFOUND~";
-                    break;
-                }
-
-                continue;
+                languageString.String = localizedTitle;
             }
 
-            if (languageString.String != resultData.Title)
-            {
-                languageString.String = resultData.Title;
-            }
+            dbQuest.IsDaily = resultData.IsDaily;
+            dbQuest.IsWeekly = resultData.IsWeekly;
 
             dbQuest.AreaId = resultData.Area?.Id ?? 0;
             dbQuest.CategoryId = resultData.Category?.Id ?? 0;
             dbQuest.MinimumLevel = resultData.Requirements?.MinCharacterLevel ?? 0;
             dbQuest.MaximumLevel = resultData.Requirements?.MaxCharacterLevel ?? 0;
-        }
 
-        await Context.SaveChangesAsync(CancellationToken);
+            await Context.SaveChangesAsync(CancellationToken);
+        }
     }
 }
