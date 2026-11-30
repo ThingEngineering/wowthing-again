@@ -328,11 +328,22 @@ WHERE   pgi.inhparent = 'wow_auction'::regclass
                 var itemHash = db.StringGetAsync("cache:item-enUS:hash");
                 var journalHash = db.StringGetAsync("cache:journal-enUS:hash");
                 var manualHash = db.StringGetAsync("cache:manual-enUS:hash");
+                var questHash = db.StringGetAsync("cache:quest-enUS:hash");
                 var staticHash = db.StringGetAsync("cache:static-enUS:hash");
                 var bebopItemHash = db.StringGetAsync("cache:item-bebop-enUS:hash");
 
-                await Task.WhenAll(achievementHash, appearanceHash, auctionHash, dbHash, itemHash, journalHash,
-                    manualHash, staticHash, bebopItemHash);
+                await Task.WhenAll(
+                    achievementHash,
+                    appearanceHash,
+                    auctionHash,
+                    dbHash,
+                    itemHash,
+                    journalHash,
+                    manualHash,
+                    questHash,
+                    staticHash,
+                    bebopItemHash
+                );
 
                 return new Dictionary<string, string>
                 {
@@ -343,6 +354,7 @@ WHERE   pgi.inhparent = 'wow_auction'::regclass
                     { "Item", itemHash.Result },
                     { "Journal", journalHash.Result },
                     { "Manual", manualHash.Result },
+                    { "Quest",  questHash.Result },
                     { "Static", staticHash.Result },
                     { "BebopItem", bebopItemHash.Result },
                 };
