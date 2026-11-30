@@ -105,12 +105,27 @@ public abstract class JobBase : IJob, IDisposable
         return query;
     }
 
-    protected static Uri GenerateUri(WowRegion region, ApiNamespace lamespace, string path, string locale = null)
+    protected static Uri GenerateUri(
+        WowRegion region,
+        ApiNamespace lamespace,
+        string path,
+        string locale = null,
+        bool skipLocale = false
+    )
     {
         var builder = new UriBuilder(string.Format(ApiUrl, RegionToString[region], path));
         var query = HttpUtility.ParseQueryString(builder.Query);
-        query["locale"] = !string.IsNullOrEmpty(locale) ? locale : RegionToLocale[region];
         query["namespace"] = $"{ NamespaceToString[lamespace] }-{ RegionToString[region] }";
+
+        if (!string.IsNullOrEmpty(locale))
+        {
+            query["locale"] = locale;
+        }
+        else if (!skipLocale)
+        {
+            query["locale"] = RegionToLocale[region];
+        }
+
         builder.Query = query.ToString()!;
         return builder.Uri;
     }

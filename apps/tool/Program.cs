@@ -12,6 +12,7 @@ return await Parser.Default.ParseArguments<
         ItemsOptions,
         JournalOptions,
         ManualOptions,
+        QuestsOptions,
         StaticOptions
     >(args)
     .MapResult(
@@ -24,6 +25,7 @@ return await Parser.Default.ParseArguments<
         (ItemsOptions _) => RunItemsTool(),
         (JournalOptions _) => RunJournalTool(),
         (ManualOptions _) => RunManualTool(),
+        (QuestsOptions _) => RunQuestsTool(),
         (StaticOptions _) => RunStaticTool(),
         _ => Task.FromResult(1));
 
@@ -39,6 +41,7 @@ async Task<int> RunAll()
     await RunItemsTool();
     await RunJournalTool();
     await RunManualTool();
+    await RunQuestsTool();
     await RunStaticTool();
 
     return 0;
@@ -100,6 +103,13 @@ async Task<int> RunManualTool()
     return 0;
 }
 
+async Task<int> RunQuestsTool()
+{
+    var tool = new QuestsTool();
+    await tool.Run();
+    return 0;
+}
+
 async Task<int> RunStaticTool()
 {
     var tool = new StaticTool();
@@ -135,6 +145,9 @@ namespace Wowthing.Tool
 
     [Verb("manual", HelpText = "Generate manual data")]
     class ManualOptions { }
+
+    [Verb("quests", HelpText = "Generate quests data")]
+    class QuestsOptions { }
 
     [Verb("static", HelpText = "Generate static data")]
     class StaticOptions { }

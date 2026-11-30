@@ -16,6 +16,7 @@ public class UserViewModel
     public readonly string ItemHash;
     public readonly string JournalHash;
     public readonly string ManualHash;
+    public readonly string QuestHash;
     public readonly string StaticHash;
     public readonly string BebopItemHash;
 
@@ -41,6 +42,7 @@ public class UserViewModel
         ItemHash = hashes["Item"];
         JournalHash = hashes["Journal"];
         ManualHash = hashes["Manual"];
+        QuestHash = hashes["Quest"];
         StaticHash = hashes["Static"];
         BebopItemHash = hashes["BebopItem"];
     }

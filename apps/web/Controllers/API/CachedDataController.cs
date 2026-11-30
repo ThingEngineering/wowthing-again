@@ -26,10 +26,11 @@ public class CachedDataController : Controller
         "item",
         "journal",
         "manual",
+        "quest",
         "static",
     };
 
-    [HttpGet("api/{type:regex(^(achievement|appearance|auction|db|item|journal|manual|static)$)}-{languageCode:length(4)}.{hash:length(32)}.json")]
+    [HttpGet("api/{type:regex(^(achievement|appearance|auction|db|item|journal|manual|quest|static)$)}-{languageCode:length(4)}.{hash:length(32)}.json")]
     [ResponseCache(Duration = 365 * 24 * 60 * 60, VaryByHeader = "Origin")]
     public async Task<IActionResult> CachedJson([FromRoute] string type, [FromRoute] string languageCode, [FromRoute] string hash)
     {

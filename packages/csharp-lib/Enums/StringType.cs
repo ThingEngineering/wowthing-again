@@ -38,6 +38,8 @@ public enum StringType : short
     WowDecorCategoryName = 34,
     WowDecorSubcategoryName = 35,
     WowDecorObjectName = 36,
+    WowQuestAreaName = 37,
+    WowQuestCategoryName = 38,
 
     // Hacky garbage
     WowJournalInstanceMapName = 1000,
