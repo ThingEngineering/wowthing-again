@@ -11,6 +11,8 @@ public class WowQuest
     public int CategoryId { get; set; }
     public short MinimumLevel { get; set; }
     public short MaximumLevel { get; set; }
+    public bool IsDaily { get; set; }
+    public bool IsWeekly { get; set; }
 
     public DateTime LastApiCheck { get; set; } = MiscConstants.DefaultDateTime;
 

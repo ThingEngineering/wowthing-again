@@ -3588,6 +3588,14 @@ namespace Wowthing.Lib.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("category_id");
 
+                    b.Property<bool>("IsDaily")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_daily");
+
+                    b.Property<bool>("IsWeekly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_weekly");
+
                     b.Property<DateTime>("LastApiCheck")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_api_check");
