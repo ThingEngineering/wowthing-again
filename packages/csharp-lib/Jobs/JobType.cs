@@ -48,6 +48,10 @@ public enum JobType : short
     DataAuctions = 1016,
     DataQuestsStart = 1021,
     DataQuest = 1022,
+    DataQuestCategoryIndex = 1023,
+    DataQuestCategory = 1024,
+    DataQuestAreaIndex = 1025,
+    DataQuestArea = 1026,
 
     MagicAggregateWorldQuests = 1100,
     MagicAggregateMiscReports = 1101,
