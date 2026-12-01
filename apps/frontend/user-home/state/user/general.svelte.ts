@@ -335,14 +335,14 @@ export class DataUserGeneral {
 
     private _charactersByConnectedRealmId() {
         return groupBy(
-            this.characters.filter((character) => character.realm),
+            this.activeCharacters.filter((character) => character.realm),
             (character) => character.realm.connectedRealmId
         );
     }
 
     private _charactersByRealmId() {
         return groupBy(
-            this.characters.filter((character) => character.realm),
+            this.activeCharacters.filter((character) => character.realm),
             (character) => character.realmId
         );
     }
