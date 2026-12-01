@@ -60,6 +60,7 @@ export const holidayIds: Record<
     [Holiday.PilgrimsBounty]: [[101]],
     [Holiday.PiratesDay]: [[21]],
     [Holiday.TrialOfStyle]: [[258]],
+    [Holiday.TurbulentTimeways]: [[430]],
     [Holiday.WinterVeil]: [[14]],
 
     [Holiday.BonusArenaSkirmish]: [[238]],
@@ -183,6 +184,11 @@ export const fancyHolidays: FancyHoliday[] = [
         holiday: Holiday.TrialOfStyle,
         shortName: 'Trial of Style',
         everything: 'trial-of-style',
+    },
+    {
+        holiday: Holiday.TurbulentTimeways,
+        shortName: 'Turb',
+        everything: 'turbulent-timeways',
     },
     {
         holiday: Holiday.WinterVeil,

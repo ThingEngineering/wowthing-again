@@ -15,6 +15,7 @@ export enum Holiday {
     PilgrimsBounty,
     PiratesDay,
     TrialOfStyle,
+    TurbulentTimeways,
     WinterVeil,
 
     BonusArenaSkirmish,
