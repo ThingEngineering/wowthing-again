@@ -154,6 +154,8 @@ class ActiveHolidays {
         this.cachedActive[holidayRegion] = activeHolidays;
         this.cachedTime[holidayRegion] = currentTime;
 
+        // console.log(activeHolidays);
+
         // console.timeEnd('activeHolidays');
         return activeHolidays;
     });

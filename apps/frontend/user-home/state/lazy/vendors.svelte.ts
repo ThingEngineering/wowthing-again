@@ -144,6 +144,9 @@ class LazyVendorsProcessor {
                 if (!vendorState.showAwakened && group.name.endsWith('Awakened')) {
                     continue;
                 }
+                if (!vendorState.showExpensiveTimewalking && group.name.includes('TW - $$$')) {
+                    continue;
+                }
 
                 const groupKey = `${catKey}--${groupIndex}`;
                 const groupStats = (stats[groupKey] = new UserCount());

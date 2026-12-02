@@ -76,6 +76,14 @@
                     >Completed Groups</CheckboxInput
                 >
             </button>
+
+            <button class="m-l">
+                <CheckboxInput
+                    name="show_expensive_timewalking"
+                    bind:value={browserState.current.vendors.showExpensiveTimewalking}
+                    >Timewalking $$$</CheckboxInput
+                >
+            </button>
         </div>
     </div>
 

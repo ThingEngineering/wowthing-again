@@ -90,6 +90,11 @@ export const everythingData: Record<string, EverythingData> = {
         tag: 'event:trial-of-style',
         vendorsKey: ['world-events', 'trial-of-style'],
     },
+    'turbulent-timeways': {
+        name: 'Turbulent Timeways',
+        tag: 'event:turbulent-timeways',
+        vendorsKey: ['timewalking', 'turbulent-timeways'],
+    },
     'winter-veil': {
         name: 'Winter Veil',
         tag: 'event:winter-veil',
