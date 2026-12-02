@@ -305,6 +305,14 @@
     </div>
 
     <div class="options-container filters-container">
+        <button>
+            <CheckboxInput
+                name="show_expensive_timewalking"
+                bind:value={browserState.current.vendors.showExpensiveTimewalking}
+                >Timewalking $$$</CheckboxInput
+            >
+        </button>
+
         <span>Sets:</span>
 
         <button>

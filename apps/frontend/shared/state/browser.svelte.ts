@@ -167,6 +167,7 @@ interface BrowserStateIdk {
         showTier: boolean;
 
         showAwakened: boolean;
+        showExpensiveTimewalking: boolean;
 
         showAlliance: boolean;
         showHorde: boolean;
@@ -339,6 +340,7 @@ const initialState: BrowserStateIdk = {
         showTier: true,
 
         showAwakened: true,
+        showExpensiveTimewalking: true,
 
         showAlliance: true,
         showHorde: true,
