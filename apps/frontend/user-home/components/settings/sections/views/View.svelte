@@ -111,6 +111,13 @@
 
         <div class="settings-block">
             <CheckboxInput
+                name="show_individual_chore_config"
+                bind:value={view.showIndividualChoreConfig}
+            >
+                Show character filter for individual chores
+            </CheckboxInput>
+
+            <CheckboxInput
                 name="show_completed_untracked_chores"
                 bind:value={view.showCompletedUntrackedChores}
             >

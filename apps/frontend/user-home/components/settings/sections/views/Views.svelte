@@ -54,6 +54,7 @@
             characterFilter: '',
             limitTaskHeaderTooltipToGroup: false,
             showCompletedUntrackedChores: false,
+            showIndividualChoreConfig: false,
             groups: ['groupBy'],
             groupBy: [],
             sortBy: [],
