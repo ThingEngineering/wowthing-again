@@ -442,6 +442,7 @@ public class ApplicationUserSettingsView
 
     public bool LimitTaskHeaderTooltipToGroup { get; set; }
     public bool ShowCompletedUntrackedChores { get; set; }
+    public bool ShowIndividualChoreConfig { get; set; }
     public string CharacterFilter { get; set; } = string.Empty;
 
     public List<string> GroupBy { get; set; } = new();

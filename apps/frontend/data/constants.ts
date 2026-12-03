@@ -25,6 +25,7 @@ export abstract class Constants {
         conquest: 1602,
         garrisonResources: 824,
         honor: 1792,
+        talebound: 3361, // Bound Silver
     };
 
     static readonly items = {

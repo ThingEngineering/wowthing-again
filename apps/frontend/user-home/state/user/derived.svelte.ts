@@ -534,7 +534,7 @@ export class DataUserDerived {
 
         // Any chore with filters is scary
         const filter =
-            settingsState.activeView.choreFilters?.[`${task.key}_${chore.key}`] ||
+            settingsState.activeView.choreFilters?.[`${task.key}|${chore.key}`] ||
             settingsState.activeView.choreFilters?.[task.key];
         if (filter && filter !== 'any') {
             const validForFilter = useCharacterFilter(

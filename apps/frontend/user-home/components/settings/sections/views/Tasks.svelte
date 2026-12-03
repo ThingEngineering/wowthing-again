@@ -4,6 +4,7 @@
     import type { SettingsChoice, SettingsView } from '@/shared/stores/settings/types';
 
     import MagicLists from '../../MagicLists.svelte';
+    import TaskChoreOptions from './TaskChoreOptions.svelte';
     import TaskOptions from './TaskOptions.svelte';
     import TextInput from '@/shared/components/forms/TextInput.svelte';
 
@@ -63,8 +64,17 @@
     </div>
 
     {#each taskList as task (task.key)}
-        {#if task.chores.length > 1 && view.homeTasks.indexOf(task.key) >= 0}
+        {#if view.homeTasks.includes(task.key)}
             <TaskOptions bind:view {task} />
+        {/if}
+
+        {#if view.showIndividualChoreConfig}
+            {#each task.chores.filter((c) => !!c) as chore (chore.key)}
+                {@const choreKey = `${task.key}|${chore.key}`}
+                {#if view.homeTasks.includes(choreKey)}
+                    <TaskChoreOptions bind:view {task} {chore} />
+                {/if}
+            {/each}
         {/if}
     {/each}
 {/if}

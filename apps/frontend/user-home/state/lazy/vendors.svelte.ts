@@ -126,6 +126,12 @@ class LazyVendorsProcessor {
 
             for (let groupIndex = 0; groupIndex < category.groups.length; groupIndex++) {
                 const group = category.groups[groupIndex];
+
+                // These need to be reset here as the loop can continue early
+                const groupKey = `${catKey}--${groupIndex}`;
+                const groupStats = (group.stats = stats[groupKey] = new UserCount());
+
+                group.sellsFiltered = [];
                 const sellsFiltered: ManualDataVendorItem[] = [];
 
                 if (
@@ -147,9 +153,6 @@ class LazyVendorsProcessor {
                 if (!vendorState.showExpensiveTimewalking && group.name.includes('TW - $$$')) {
                     continue;
                 }
-
-                const groupKey = `${catKey}--${groupIndex}`;
-                const groupStats = (stats[groupKey] = new UserCount());
 
                 const appearanceMap: Record<number, ManualDataVendorItem> = {};
 

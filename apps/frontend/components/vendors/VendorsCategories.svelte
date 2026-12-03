@@ -53,9 +53,14 @@
             retCategories = retCategories[0].children.filter((cat) => cat?.slug === params.slug3);
         }
 
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
+        const overallSeen = new Set<string>();
+
         for (const category of retCategories) {
+            // eslint-disable-next-line svelte/prefer-svelte-reactivity
             const skipItems = new Set<number>();
             retTotalCosts[category.slug] = {};
+
             for (const group of category.groups) {
                 for (const thing of group.sellsFiltered) {
                     // only count items with oppositeFactionId once for totals
@@ -70,10 +75,11 @@
                         }
                     }
 
-                    const has = (userHas[
-                        `${thing.type}|${thing.id}|${(thing.bonusIds || []).join(',')}`
-                    ] || [false])[0];
-                    if (!has) {
+                    const thingKey = `${thing.type}|${thing.id}|${(thing.bonusIds || []).join(',')}`;
+                    const has = (userHas[thingKey] || [false])[0];
+                    if (!has && !overallSeen.has(thingKey)) {
+                        overallSeen.add(thingKey);
+
                         for (const currency in thing.costs) {
                             retTotalCosts['OVERALL'][currency] =
                                 (retTotalCosts['OVERALL'][currency] || 0) + thing.costs[currency];

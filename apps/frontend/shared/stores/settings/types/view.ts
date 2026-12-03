@@ -5,6 +5,7 @@ export interface SettingsView {
     characterFilter: string;
     limitTaskHeaderTooltipToGroup: boolean;
     showCompletedUntrackedChores: boolean;
+    showIndividualChoreConfig: boolean;
 
     groups: string[];
     groupBy: string[];
