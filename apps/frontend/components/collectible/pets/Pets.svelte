@@ -18,7 +18,7 @@
         const pet = wowthingData.static.petById.get(thing);
         if (pet?.itemIds?.length > 0) {
             return Math.max(
-                ...pet.itemIds.map((itemId) => wowthingData.items.items[itemId]?.quality || 1)
+                ...pet.itemIds.map((itemId) => wowthingData.items.items.get(itemId)?.quality || 1)
             );
         }
 

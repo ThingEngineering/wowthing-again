@@ -240,7 +240,7 @@
                 <span class="item-level">{gear.equipped.itemLevel}</span>
             </WowheadLink>
         {:else}
-            {@const item = wowthingData.items.items[gear.equipped.itemId]}
+            {@const item = wowthingData.items.items.get(gear.equipped.itemId)}
             {@const failState = failStateFunc?.(item)}
             <a
                 class={failState ? 'border-fail' : `quality${gear.equipped.quality}`}

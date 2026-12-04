@@ -115,8 +115,8 @@
 
         if (openableItems.length > 0) {
             openableItems.sort((a, b) => {
-                const aItem = wowthingData.items.items[a[0]];
-                const bItem = wowthingData.items.items[b[0]];
+                const aItem = wowthingData.items.items.get(a[0]);
+                const bItem = wowthingData.items.items.get(b[0]);
                 if (!aItem || !bItem) {
                     return 0;
                 }

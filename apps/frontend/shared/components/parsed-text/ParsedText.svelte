@@ -129,7 +129,7 @@
                     const currencyId = parseInt(currencyIdString);
                     if (currencyId > 1000000) {
                         const itemId = currencyId - 1000000;
-                        const item = wowthingData.items.items[itemId];
+                        const item = wowthingData.items.items.get(itemId);
                         if (item) {
                             if (short !== undefined) {
                                 return `<span data-icon="item/${itemId}"></span> ${amount}`;
@@ -164,7 +164,7 @@
 
         // {itemWithIcon:id}
         html = html.replaceAll(/\{itemWithIcon:(\d+)\}/g, (_, itemId) => {
-            const item = wowthingData.items.items[parseInt(itemId)];
+            const item = wowthingData.items.items.get(parseInt(itemId));
             if (item) {
                 return `<span data-icon="item/${itemId}"></span> <span class="quality${item.quality}">${item.name}</span>`;
             }
@@ -172,7 +172,7 @@
 
         // {item:id}
         html = html.replaceAll(/\{item:(\d+)\}/g, (_, itemId) => {
-            const item = wowthingData.items.items[parseInt(itemId)];
+            const item = wowthingData.items.items.get(parseInt(itemId));
             if (item) {
                 // Midnight qualities are 13 and 14 for some reason, pretend they're normal
                 if (item.craftingQuality) {

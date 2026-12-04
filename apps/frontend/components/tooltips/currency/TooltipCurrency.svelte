@@ -25,7 +25,7 @@
         } else if (item) {
             return [item.name, item.imageName, item.quality];
         } else if (itemId) {
-            const itemFromId = wowthingData.items.items[itemId];
+            const itemFromId = wowthingData.items.items.get(itemId);
             return [itemFromId?.name || `Item #${itemId}`, item?.imageName, item?.quality || 1];
         } else {
             return ['Gold', 'currency/0', 1];

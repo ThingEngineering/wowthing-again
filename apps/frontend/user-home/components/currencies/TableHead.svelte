@@ -19,7 +19,7 @@
     let { currency, itemId, slug, sortingBy }: Props = $props();
 
     let cls = $derived(
-        itemId ? `quality${wowthingData.items.items[itemId]?.quality || 1}` : 'quality1'
+        itemId ? `quality${wowthingData.items.items.get(itemId)?.quality || 1}` : 'quality1'
     );
     let text = $derived(currencyText[itemId ? 1_000_000 + itemId : currency.id]);
 
@@ -62,7 +62,7 @@
         component: Tooltip,
         props: {
             currency,
-            item: wowthingData.items.items[itemId],
+            item: wowthingData.items.items.get(itemId),
             itemId,
         },
     }}

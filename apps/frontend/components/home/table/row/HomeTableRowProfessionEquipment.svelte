@@ -79,7 +79,7 @@
                 {#each { length: 3 }, index}
                     {@const equippedItem = equippedItems[index]}
                     {#if equippedItem}
-                        {@const item = wowthingData.items.items[equippedItem.itemId]}
+                        {@const item = wowthingData.items.items.get(equippedItem.itemId)}
                         <div
                             class="slot {item?.expansion !== Constants.expansion
                                 ? 'border-fail'

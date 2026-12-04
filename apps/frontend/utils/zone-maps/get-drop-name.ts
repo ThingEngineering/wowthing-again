@@ -11,7 +11,7 @@ export function getDropName(drop: ManualDataZoneMapDrop): string {
         drop.type === RewardType.Weapon ||
         drop.type === RewardType.Transmog
     ) {
-        return wowthingData.items.items[drop.id]?.name || `Unknown item #${drop.id}`;
+        return wowthingData.items.items.get(drop.id)?.name || `Unknown item #${drop.id}`;
     } else if (drop.type === RewardType.Achievement) {
         if (drop.subType > 0) {
             return (

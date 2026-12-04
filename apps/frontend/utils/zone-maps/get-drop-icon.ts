@@ -23,7 +23,7 @@ export function getDropIcon(drop: ManualDataZoneMapDrop, isCriteria: boolean): I
     } else if (drop.type === RewardType.Armor) {
         // Cloth, Leather, Mail, Plate
         if (drop.subType >= 1 && drop.subType <= 4) {
-            const item = wowthingData.items.items[drop.id];
+            const item = wowthingData.items.items.get(drop.id);
             icon = inventoryTypeIcons[item?.inventoryType];
         }
         // Misc
@@ -49,7 +49,7 @@ export function getDropIcon(drop: ManualDataZoneMapDrop, isCriteria: boolean): I
         } else if (drop.limit?.[0] === 'profession') {
             icon = professionSlugIcons[drop.limit[1]];
         } else {
-            const item = wowthingData.items.items[drop.id];
+            const item = wowthingData.items.items.get(drop.id);
             icon = inventoryTypeIcons[item?.inventoryType];
         }
     } else if (drop.type === RewardType.Reputation) {

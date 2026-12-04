@@ -119,7 +119,7 @@
                                     {auction.petLevel}
                                 </span>
                             {:else}
-                                {@const item = wowthingData.items.items[auction.itemId]}
+                                {@const item = wowthingData.items.items.get(auction.itemId)}
                                 {#if item}
                                     {@const { itemLevel, quality } = applyBonusIds(
                                         auction.bonusIds,

@@ -33,7 +33,7 @@
     );
 
     let recipes = $derived(wowthingData.static.skillLineAbilityItems[abilityId] || []);
-    let recipeItem = $derived(wowthingData.items.items[recipes[0]]);
+    let recipeItem = $derived(wowthingData.items.items.get(recipes[0]));
     let isHidden = $derived(hiddenSkillLineAbilitySpellIds.has(spellId));
     let isIgnored = $derived(wowthingData.manual.ignoredSkillLineAbilitySpellIds.has(spellId));
     let anyCharacterHas = $derived(characters.some((char) => char?.knownRecipes?.has(abilityId)));
@@ -78,14 +78,14 @@
         </td>
         <td
             class="name text-overflow {ability.itemIds[0]
-                ? `quality${wowthingData.items.items[ability.itemIds[0]].quality}`
+                ? `quality${wowthingData.items.items.get(ability.itemIds[0]).quality}`
                 : undefined}"
         >
             <WowheadLink type="spell" id={spellId}>
                 {#if ability.name}
                     {ability.name}
                 {:else}
-                    {wowthingData.items.items[ability.itemIds[0] || 0]?.name}
+                    {wowthingData.items.items.get(ability.itemIds[0] || 0)?.name}
                 {/if}
 
                 {#if ability.extraRanks.length > 0}
@@ -94,7 +94,7 @@
             </WowheadLink>
         </td>
         <td class="auctions">
-            {#if recipes && recipes.some((id) => wowthingData.items.items[id]?.bindType !== BindType.OnAcquire)}
+            {#if recipes && recipes.some((id) => wowthingData.items.items.get(id)?.bindType !== BindType.OnAcquire)}
                 <a
                     href="#/auctions/specific-item/{recipes[0]}"
                     target="_blank"

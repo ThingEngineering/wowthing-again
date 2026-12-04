@@ -319,7 +319,7 @@ export default function getProgress(
                         case ProgressDataType.Item: {
                             haveThis = data.ids.some((id) => character.getItemCount(id) > 0);
                             nameOverride[dataIndex] =
-                                wowthingData.items.items[data.ids[0]]?.name ||
+                                wowthingData.items.items.get(data.ids[0])?.name ||
                                 `Item #${data.ids[0]}`;
                             break;
                         }

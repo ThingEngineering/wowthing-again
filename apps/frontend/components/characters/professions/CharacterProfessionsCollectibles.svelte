@@ -79,9 +79,9 @@
                 return a[1].localeCompare(b[1]);
             }
 
-            return wowthingData.items.items[a[0].contents[0].id].name.localeCompare(
-                wowthingData.items.items[b[0].contents[0].id].name
-            );
+            return wowthingData.items.items
+                .get(a[0].contents[0].id)
+                .name.localeCompare(wowthingData.items.items.get(b[0].contents[0].id).name);
         });
 
         return results;
@@ -177,7 +177,7 @@
 
         {#if taskProfession.treasureQuests?.length > 0}
             <div class="collection-objects">
-                {#each sortBy( taskProfession.treasureQuests, (tq) => [tq.source, wowthingData.items.items[tq.itemId]] ) as treasureQuest (treasureQuest)}
+                {#each sortBy( taskProfession.treasureQuests, (tq) => [tq.source, wowthingData.items.items.get(tq.itemId)] ) as treasureQuest (treasureQuest)}
                     <Collectible
                         itemId={treasureQuest.itemId}
                         text={treasureQuest.source}

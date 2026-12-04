@@ -105,7 +105,7 @@
             <div
                 class="cost"
                 class:status-success={character.getItemCount(178061) >= abomination.flesh}
-                data-tooltip={`${abomination.flesh}x ${wowthingData.items.items[178061].name}`}
+                data-tooltip={`${abomination.flesh}x ${wowthingData.items.items.get(178061).name}`}
             >
                 {abomination.flesh}
                 <WowthingImage name="item/178061" size={16} border={1} />
@@ -115,7 +115,7 @@
                 <div
                     class="cost"
                     class:status-success={character.getItemCount(183744) >= abomination.parts}
-                    data-tooltip={`${abomination.parts}x ${wowthingData.items.items[183744].name}`}
+                    data-tooltip={`${abomination.parts}x ${wowthingData.items.items.get(183744).name}`}
                 >
                     {abomination.parts}
                     <WowthingImage name="item/183744" size={16} border={1} />

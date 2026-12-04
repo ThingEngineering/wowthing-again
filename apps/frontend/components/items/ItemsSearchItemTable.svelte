@@ -53,7 +53,7 @@
             <thead>
                 <tr class="item-row">
                     <th
-                        class="item quality{wowthingData.items.items[item.itemId]
+                        class="item quality{wowthingData.items.items.get(item.itemId)
                             .quality} text-overflow"
                         colspan={settingsState.useAccountTags ? 4 : 3}
                     >

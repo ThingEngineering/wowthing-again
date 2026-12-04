@@ -259,7 +259,7 @@
                             {ArmorType[drop.subType].toLowerCase()}
                             {#if drop.subType >= 1 && drop.subType <= 4}
                                 {wowthingData.static.inventoryTypeById
-                                    .get(wowthingData.items.items[drop.id]?.inventoryType)
+                                    .get(wowthingData.items.items.get(drop.id)?.inventoryType)
                                     .toLowerCase()}
                             {/if}
                         {:else if drop.type === RewardType.Weapon}
@@ -267,12 +267,12 @@
                         {:else if drop.type === RewardType.InstanceSpecial}
                             {@html drop.limit[0]}
                         {:else if drop.type === RewardType.SetSpecial}
-                            <code
-                                >{@html leftPad(dropStatus.setHave || 0, 2)} / {@html leftPad(
+                            <code>
+                                {@html leftPad(dropStatus.setHave || 0, 2)} / {@html leftPad(
                                     dropStatus.setNeed || 0,
                                     2
-                                )}</code
-                            >
+                                )}
+                            </code>
                         {:else if drop.type === RewardType.XpQuest}
                             quest
                         {:else if isCriteria}
@@ -290,15 +290,15 @@
                                                         (sub) => sub.id === parseInt(drop.limit[2])
                                                     )
                                             ]}
-                                        [<span class="status-shrug"
-                                            >{expansion.shortName.toLocaleLowerCase()}
-                                            {drop.limit[3]}</span
-                                        >]
+                                        [<span class="status-shrug">
+                                            {expansion.shortName.toLocaleLowerCase()}
+                                            {drop.limit[3]}
+                                        </span>]
                                     {:else}
-                                        [<span class="status-shrug"
-                                            >{drop.limit[2].toLocaleUpperCase()}
-                                            {drop.limit[3]}</span
-                                        >]
+                                        [<span class="status-shrug">
+                                            {drop.limit[2].toLocaleUpperCase()}
+                                            {drop.limit[3]}
+                                        </span>]
                                     {/if}
                                 {:else}
                                     [{drop.limit.slice(2).join(', ')}]

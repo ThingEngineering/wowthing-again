@@ -45,7 +45,7 @@ export function isRecipeKnown(
             let recipeAlliance = false;
             let recipeHorde = false;
             for (const itemId of abilityInfo.itemIds) {
-                const item = wowthingData.items.items[itemId];
+                const item = wowthingData.items.items.get(itemId);
                 if (item?.allianceOnly) {
                     recipeAlliance = true;
                 } else if (item?.hordeOnly) {
@@ -73,7 +73,7 @@ export function isRecipeKnown(
 
         // TODO: fix this TBC hack to handle Aldor/Scryer split properly
         for (const itemId of abilityInfo.itemIds) {
-            const item = wowthingData.items.items[itemId];
+            const item = wowthingData.items.items.get(itemId);
             if (item?.expansion === 1) {
                 return collectorIds.slice(1).some((collectorId) => {
                     const collectorData = isKnownRecipeData[collectorId];

@@ -88,7 +88,7 @@ export function getCurrencyData(
             ret.tooltip += `<br><br>${extraTooltip}`;
         }
     } else {
-        const item = wowthingData.items.items[itemId];
+        const item = wowthingData.items.items.get(itemId);
         const name = item?.name || `Item #${itemId}`;
 
         if (character) {

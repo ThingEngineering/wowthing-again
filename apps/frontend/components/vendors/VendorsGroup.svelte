@@ -71,7 +71,7 @@
 
                     thingData.bonusIds = bonusIds;
                     thingData.quality =
-                        thing.quality || wowthingData.items.items[thing.id]?.quality || 0;
+                        thing.quality || wowthingData.items.items.get(thing.id)?.quality || 0;
 
                     if (thing.type === RewardType.Mount) {
                         thingData.linkType = 'spell';
@@ -99,7 +99,7 @@
                             thingData.classId = 0;
                         }
 
-                        const item = wowthingData.items.items[thingData.linkId];
+                        const item = wowthingData.items.items.get(thingData.linkId);
                         if (!item) {
                             console.warn('Invalid item', group.name, thingData.linkId);
                             continue;

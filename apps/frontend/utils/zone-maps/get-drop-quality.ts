@@ -11,7 +11,7 @@ export function getDropQuality(drop: ManualDataZoneMapDrop): number {
         drop.type === RewardType.Weapon ||
         drop.type === RewardType.Transmog
     ) {
-        return wowthingData.items.items[drop.id]?.quality || 1;
+        return wowthingData.items.items.get(drop.id)?.quality || 1;
     } else if (drop.type === RewardType.Mount) {
         return 4;
     } else if (drop.type === RewardType.Pet) {

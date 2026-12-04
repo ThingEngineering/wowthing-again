@@ -87,7 +87,7 @@
         );
         return sortBy(filteredAbilities, (ability) => {
             const hasItems = !!wowthingData.static.skillLineAbilityItems[ability.id];
-            const item = wowthingData.items.items[ability.itemIds[0] || 0];
+            const item = wowthingData.items.items.get(ability.itemIds[0] || 0);
             return [
                 hasItems ? 0 : 1,
                 ability.itemIds[0] ? 9 - item.quality : 9,
@@ -163,13 +163,15 @@
                 <Checkbox
                     name="include_trainer_recipes"
                     bind:value={browserState.current.professions.recipesIncludeTrainer}
-                    >Include discovered/trainer recipes</Checkbox
                 >
+                    Include discovered/trainer recipes
+                </Checkbox>
                 <Checkbox
                     name="only_collectors"
                     bind:value={browserState.current.professions.recipesOnlyCollectors}
-                    >Only collectors</Checkbox
                 >
+                    Only collectors
+                </Checkbox>
             </th>
             {#each characters as character}
                 {#if character}

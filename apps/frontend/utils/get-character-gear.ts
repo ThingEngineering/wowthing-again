@@ -88,7 +88,7 @@ export default function getCharacterGear(character: Character): CharacterGear[] 
             if (state.highlightEnchants) {
                 let enchants: number[];
                 if (inventorySlot === InventorySlot.OffHand) {
-                    equippedItem ||= wowthingData.items.items[gear.equipped.itemId];
+                    equippedItem ||= wowthingData.items.items.get(gear.equipped.itemId);
                     if (
                         equippedItem.classId === ItemClass.Weapon &&
                         equippedItem.subclassId !== WeaponSubclass.HeldInOffHand &&
@@ -123,7 +123,7 @@ export default function getCharacterGear(character: Character): CharacterGear[] 
             }
 
             if (state.highlightGems) {
-                equippedItem ||= wowthingData.items.items[gear.equipped.itemId];
+                equippedItem ||= wowthingData.items.items.get(gear.equipped.itemId);
                 let gemCount = equippedItem?.socketTypes?.length || 0;
                 for (const bonusId of gear.equipped.bonusIds) {
                     if (wowthingData.items.itemBonusSocket.has(bonusId)) {

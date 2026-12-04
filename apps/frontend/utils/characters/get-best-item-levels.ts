@@ -27,7 +27,7 @@ export function getBestItemLevels(character: Character): BestItemLevels {
         const primaryStats = primaryStatToStats[specialization.primaryStat];
 
         for (const locationItem of character.itemsByLocation[ItemLocation.Bags]) {
-            const item = wowthingData.items.items[locationItem.itemId];
+            const item = wowthingData.items.items.get(locationItem.itemId);
             if (!item) {
                 continue;
             }
@@ -52,7 +52,7 @@ export function getBestItemLevels(character: Character): BestItemLevels {
                 continue;
             }
 
-            const item = wowthingData.items.items[equippedItem.itemId];
+            const item = wowthingData.items.items.get(equippedItem.itemId);
             if (!item) {
                 continue;
             }

@@ -42,7 +42,7 @@
         if (groupKey.startsWith('item:')) {
             const parts = groupKey.split(':');
             const itemId = parseInt(parts[1]);
-            const item = wowthingData.items.items[itemId];
+            const item = wowthingData.items.items.get(itemId);
 
             if (item.allianceOnly) {
                 ret.faction = Faction.Alliance;
@@ -62,7 +62,7 @@
             const parts = groupKey.split(':');
             const sourceParts = parts[1].split('_');
             const itemId = parseInt(sourceParts[0]);
-            const item = wowthingData.items.items[itemId];
+            const item = wowthingData.items.items.get(itemId);
 
             if (item.allianceOnly) {
                 ret.faction = Faction.Alliance;

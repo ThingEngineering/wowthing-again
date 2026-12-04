@@ -33,11 +33,11 @@
         <td class="item text-overflow" colspan={settingsState.useAccountTags ? 2 : 1}>
             {@render bindType(characterItem.bindType, characterItem.bound)}
             <a
-                class="quality{item.quality || wowthingData.items.items[itemId].quality || 0}"
+                class="quality{item.quality || wowthingData.items.items.get(itemId).quality || 0}"
                 href={getItemUrlSearch(itemId, item)}
             >
                 <WowthingImage name="item/{itemId}" size={20} border={1} />
-                {wowthingData.items.items[itemId]?.name || `Item #${itemId}`}
+                {wowthingData.items.items.get(itemId)?.name || `Item #${itemId}`}
             </a>
         </td>
 
@@ -59,7 +59,7 @@
         <td class="item-level">
             {characterItem?.itemLevel ||
                 guildBankItem?.itemLevel ||
-                wowthingData.items.items[itemId].itemLevel ||
+                wowthingData.items.items.get(itemId).itemLevel ||
                 0}
         </td>
     </tr>

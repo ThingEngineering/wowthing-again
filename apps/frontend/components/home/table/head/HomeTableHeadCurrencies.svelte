@@ -31,13 +31,13 @@
             component: Tooltip,
             propsFunc: () => ({
                 currency: wowthingData.static.currencyById.get(currencyId),
-                item: wowthingData.items.items[currencyId - 1000000],
+                item: wowthingData.items.items.get(currencyId - 1000000),
             }),
         }}
     >
         {#if currencyId > 1000000}
             {@const itemId = currencyId - 1000000}
-            {@const item = wowthingData.items.items[itemId]}
+            {@const item = wowthingData.items.items.get(itemId)}
             <WowthingImage
                 name={currencyIconOverride[itemId] || `item/${itemId}`}
                 size={16}

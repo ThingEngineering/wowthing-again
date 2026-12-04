@@ -124,7 +124,7 @@ class UserState {
             for (const [itemId, modifier] of items) {
                 // if (userData.hasSource.has(`${itemId}_${modifier}`)) {
                 if (hasAppearanceBySource.has(itemId * 1000 + modifier)) {
-                    const item = wowthingData.items.items[itemId];
+                    const item = wowthingData.items.items.get(itemId);
                     mask |= item.classMask;
                 }
             }

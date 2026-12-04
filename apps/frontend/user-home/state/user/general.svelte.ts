@@ -472,7 +472,7 @@ export class DataUserGeneral {
                 (ret.byId[itemId] ||= []).push([null, items]);
 
                 for (const warbankItem of items) {
-                    const item = wowthingData.items.items[warbankItem.itemId];
+                    const item = wowthingData.items.items.get(warbankItem.itemId);
                     if (Object.values(item?.appearances || {}).length === 0) {
                         continue;
                     }

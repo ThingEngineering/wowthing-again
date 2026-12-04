@@ -21,10 +21,10 @@
 
 {#each settingsState.activeView.homeItems as itemId (itemId)}
     {@const itemIdString = itemId.toString()}
-    {@const item = wowthingData.items.items[itemId]}
+    {@const item = wowthingData.items.items.get(itemId)}
     <td
         class="sortable sorted-{getSortState(itemIdString)} quality{item?.quality || 1}-border"
-        data-tooltip={wowthingData.items.items[itemId].name}
+        data-tooltip={wowthingData.items.items.get(itemId).name}
         onclick={() => setSortState(itemIdString)}
     >
         <WowthingImage name="item/{itemId}" size={16} border={2} />

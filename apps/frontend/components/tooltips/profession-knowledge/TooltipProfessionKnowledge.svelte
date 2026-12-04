@@ -85,7 +85,7 @@
                     </td>
 
                     {#if actualItemId > 0}
-                        {@const item = wowthingData.items.items[actualItemId]}
+                        {@const item = wowthingData.items.items.get(actualItemId)}
                         <td class="name quality{item.quality} text-overflow">
                             {item.name}
                         </td>
@@ -108,8 +108,10 @@
                             <td
                                 class="source"
                                 class:status-fail={renown > characterRenown}
-                                class:status-success={renown <= characterRenown}>R {renown}</td
+                                class:status-success={renown <= characterRenown}
                             >
+                                R {renown}
+                            </td>
                         {/if}
                     {/if}
                 </tr>

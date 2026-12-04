@@ -49,7 +49,7 @@ export function doTransmog(): LazyTransmog {
         // }
 
         const itemId = maybeItemId % 10_000_000;
-        const item = wowthingData.items.items[itemId];
+        const item = wowthingData.items.items.get(itemId);
         if (!item) {
             return;
         }
@@ -208,7 +208,7 @@ export function doTransmog(): LazyTransmog {
                                     itemId -= 10_000_000;
                                 }
 
-                                const item = wowthingData.items.items[itemId];
+                                const item = wowthingData.items.items.get(itemId);
                                 if (!item) {
                                     continue;
                                 }

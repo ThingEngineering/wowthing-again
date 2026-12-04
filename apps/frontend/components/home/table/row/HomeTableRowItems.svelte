@@ -24,7 +24,7 @@
     {@const count = character.getItemCount(itemId)}
     <td
         class:faded={count === 0}
-        data-tooltip={`${count}x ${wowthingData.items.items[itemId].name}`}
+        data-tooltip={`${count}x ${wowthingData.items.items.get(itemId).name}`}
     >
         {toNiceNumber(count)}
     </td>

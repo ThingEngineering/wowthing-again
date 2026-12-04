@@ -27,7 +27,7 @@
                             order.skillLineAbilityId
                         ))
             ) || [],
-            (order) => `${order.expirationTime}:${wowthingData.items.items[order.itemId]?.name}`
+            (order) => `${order.expirationTime}:${wowthingData.items.items.get(order.itemId)?.name}`
         )
     );
 </script>

@@ -73,7 +73,7 @@ export function doConvertible(): LazyConvertible {
     );
 
     const warbankItems: [WarbankItem, ItemDataItem][] = (userState.general.warbankItems || []).map(
-        (warbankItem) => [warbankItem, wowthingData.items.items[warbankItem.itemId]]
+        (warbankItem) => [warbankItem, wowthingData.items.items.get(warbankItem.itemId)]
     );
     const warbankByType = groupBy(
         warbankItems.filter(([, item]) => item?.inventoryType > 0),
@@ -119,7 +119,7 @@ export function doConvertible(): LazyConvertible {
 
         for (const setItemId of wowthingData.items.itemConversionEntries[convertibleCategory.id] ||
             []) {
-            const setItem = wowthingData.items.items[setItemId];
+            const setItem = wowthingData.items.items.get(setItemId);
 
             let classId = maskToClass[setItem.classMask];
             // 8191 = all classes, for some reason pre-TWW cloaks got set to this
@@ -159,7 +159,7 @@ export function doConvertible(): LazyConvertible {
                     ].flatMap((array) =>
                         array.filter(
                             (item) =>
-                                ((wowthingData.items.items[item.itemId]?.classMask || 0) &
+                                ((wowthingData.items.items.get(item.itemId)?.classMask || 0) &
                                     setItem.classMask) ===
                                     setItem.classMask &&
                                 (item.itemId === setItemId ||
@@ -190,7 +190,7 @@ export function doConvertible(): LazyConvertible {
                     const maxItemLevel = character.highestItemLevel?.[setItemRedundancySlot] || 0;
 
                     for (const charItem of charItems) {
-                        const item = wowthingData.items.items[charItem.itemId];
+                        const item = wowthingData.items.items.get(charItem.itemId);
                         const charItemInventoryType = fixedInventoryType(item.inventoryType);
                         if (charItemInventoryType !== setItemInventoryType) {
                             continue;

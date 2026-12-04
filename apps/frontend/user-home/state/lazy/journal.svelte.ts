@@ -182,7 +182,7 @@ export function doJournal(): LazyJournal {
                             let oppositeKey: string;
 
                             if (item.type === RewardType.Item) {
-                                const actualItem = wowthingData.items.items[item.id];
+                                const actualItem = wowthingData.items.items.get(item.id);
 
                                 // Check for source first, we're done if they have it
                                 appearanceKey = `${item.id}_${appearance.modifierId}`;
@@ -410,8 +410,8 @@ export function doJournal(): LazyJournal {
                             }
                         }
 
-                        const aItem = wowthingData.items.items[a.id];
-                        const bItem = wowthingData.items.items[b.id];
+                        const aItem = wowthingData.items.items.get(a.id);
+                        const bItem = wowthingData.items.items.get(b.id);
                         if (!aItem && !bItem) {
                             return 0;
                         } else if (aItem && !bItem) {

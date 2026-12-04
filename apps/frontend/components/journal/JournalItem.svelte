@@ -38,7 +38,7 @@
             ? PlayableClass[PlayableClassMask[item.classMask] as keyof typeof PlayableClass]
             : 0
     );
-    let dataItem = $derived(wowthingData.items.items[item.id]);
+    let dataItem = $derived(wowthingData.items.items.get(item.id));
 
     const getQuality = function (appearance: JournalDataEncounterItemAppearance): number {
         // Mythic Keystone/Mythic difficulties should probably set the quality to epic?

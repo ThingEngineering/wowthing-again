@@ -125,7 +125,7 @@
 >
     {#if intersected}
         {@const teachesTransmog = wowthingData.items.teachesTransmog[thing.item.id]}
-        {@const item = wowthingData.items.items[thing.item.id]}
+        {@const item = wowthingData.items.items.get(thing.item.id)}
         {@const classes = getClassesFromMask(item?.classMask || 0)}
         {@const requiredProfession = wowthingData.static.requiredProfessionByItemId.get(
             thing.item.id

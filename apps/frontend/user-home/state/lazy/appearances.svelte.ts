@@ -97,7 +97,7 @@ function buildAppearanceData(): Record<string, AppearanceDataSet[]> {
 
     const byAppearanceId: Record<string, Record<number, [number, number, number][]>> = {};
     const keyCache: Record<number, Record<number, Record<number, Record<number, string>>>> = {};
-    for (const item of Object.values(wowthingData.items.items)) {
+    for (const item of wowthingData.items.items.values()) {
         if (!item.appearances || byExpansion[item.expansion] === undefined) {
             continue;
         }

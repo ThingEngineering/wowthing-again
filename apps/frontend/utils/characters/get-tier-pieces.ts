@@ -16,7 +16,7 @@ export function getTierPieces(
         for (const itemSetId of itemSetIds) {
             const itemSet = wowthingData.items.itemSets[itemSetId];
             for (const itemId of itemSet.itemIds) {
-                const item = wowthingData.items.items[itemId];
+                const item = wowthingData.items.items.get(itemId);
                 const inventoryType =
                     item.inventoryType === InventoryType.Chest2
                         ? InventoryType.Chest

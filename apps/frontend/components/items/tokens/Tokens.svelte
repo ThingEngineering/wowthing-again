@@ -111,8 +111,8 @@
                 const aParts = a.split('|').map((s) => parseInt(s));
                 const bParts = b.split('|').map((s) => parseInt(s));
 
-                const aItem = wowthingData.items.items[aParts[0]];
-                const bItem = wowthingData.items.items[bParts[0]];
+                const aItem = wowthingData.items.items.get(aParts[0]);
+                const bItem = wowthingData.items.items.get(bParts[0]);
 
                 if (aItem.name !== bItem.name) {
                     return aItem.name.localeCompare(bItem.name);

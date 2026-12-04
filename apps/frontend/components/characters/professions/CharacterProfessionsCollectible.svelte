@@ -25,7 +25,7 @@
 </style>
 
 <div
-    class="quality{quality || wowthingData.items.items[itemId]?.quality || 1}"
+    class="quality{quality || wowthingData.items.items.get(itemId)?.quality || 1}"
     class:disabled
     class:missing={userHas}
 >

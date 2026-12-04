@@ -31,7 +31,7 @@ export function getCurrencyCosts(
         if (skipCostOrder !== true && index >= 0) {
             sortKey = leftPad(index, 6, '0');
         } else if (currencyData[0] === 'item') {
-            const item = wowthingData.items.items[currencyData[1]];
+            const item = wowthingData.items.items.get(currencyData[1]);
             sortKey = [
                 '999999',
                 leftPad(999_999_999 - currencyData[4], 9, '0'),

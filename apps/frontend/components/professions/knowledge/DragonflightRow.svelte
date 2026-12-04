@@ -77,7 +77,7 @@
 
                     for (const bookQuest of orderBy(
                         bookQuests,
-                        (bq) => wowthingData.items.items[bq.itemId].name
+                        (bq) => wowthingData.items.items.get(bq.itemId).name
                     )) {
                         const bookData = {
                             have: userState.quests.characterById

@@ -9,7 +9,7 @@ export function getItemTypeAndSubtype(id: number, initialType: RewardType): [Rew
     let type = initialType;
     let subType = 0;
 
-    const item = wowthingData.items.items[id];
+    const item = wowthingData.items.items.get(id);
     if (item) {
         if (item.classId === ItemClass.Armor) {
             if (
