@@ -39,16 +39,8 @@ public class RedisItemDataConverter : JsonConverter<RedisItemData>
             writer.WriteStartArray();
             foreach (var appearance in item.Appearances.OrderBy(ima => ima.Order))
             {
-                writer.WriteStartArray();
                 writer.WriteNumberValue(appearance.AppearanceId);
-                writer.WriteNumberValue((int)appearance.SourceType);
-
-                if (appearance.Modifier > 0)
-                {
-                    writer.WriteNumberValue(appearance.Modifier);
-                }
-
-                writer.WriteEndArray();
+                writer.WriteNumberValue(appearance.Modifier);
             }
             writer.WriteEndArray();
         }

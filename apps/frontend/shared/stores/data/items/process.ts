@@ -46,10 +46,10 @@ export function processItemsData(rawData: RawItems): DataItems {
 
         data.items.set(obj.id, obj);
 
-        for (const appearanceData of itemArray[13] || []) {
-            if (appearanceData[0] > 0) {
-                const appItems = (data.appearanceToItems[appearanceData[0]] ||= []);
-                appItems.push([itemId, appearanceData[2] || 0]);
+        if (itemArray[13]?.length > 0) {
+            for (let i = 0; i < itemArray[13].length; i += 2) {
+                const appItems = (data.appearanceToItems[itemArray[13][i]] ||= []);
+                appItems.push([itemId, itemArray[13][i + 1]]);
             }
         }
 
