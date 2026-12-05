@@ -158,7 +158,7 @@ class LazyVendorsProcessor {
 
                 for (const groupItem of group.sells) {
                     // item.sortedCosts ||= getCurrencyCosts(item.costs);
-                    const sharedItem = wowthingData.items.items[groupItem.id];
+                    const sharedItem = wowthingData.items.items.get(groupItem.id);
                     const groupItemClassMask = groupItem.classMask || sharedItem?.classMask || 0;
 
                     if (groupItemClassMask > 0 && (groupItemClassMask & classMask) === 0) {
@@ -181,7 +181,7 @@ class LazyVendorsProcessor {
                         let allClassMask = true;
                         let allWeapon = true;
                         transmogSet.items.forEach(([itemId]) => {
-                            const item = wowthingData.items.items[itemId];
+                            const item = wowthingData.items.items.get(itemId);
                             if (!item) {
                                 return;
                             }
@@ -505,7 +505,7 @@ class LazyVendorsProcessor {
 
                         // BonusIDs, whee
                         const appearanceKeys = Object.keys(
-                            wowthingData.items.items[item.id]?.appearances || {}
+                            wowthingData.items.items.get(item.id)?.appearances || {}
                         ).map((n) => parseInt(n));
 
                         item.appearanceModifier = getBonusIdModifier(item.bonusIds || []);

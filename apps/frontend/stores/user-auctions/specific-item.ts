@@ -63,7 +63,7 @@ export class UserAuctionSpecificItemDataStore {
                 for (const [thingId, auctions] of Object.entries(parsedData)) {
                     const id = parseInt(thingId);
 
-                    const item = wowthingData.items.items[id];
+                    const item = wowthingData.items.items.get(id);
                     if (!item) {
                         continue;
                     }

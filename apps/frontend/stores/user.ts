@@ -173,7 +173,7 @@ export class UserDataStore extends WritableFancyStore<UserData> {
             temp.itemsById[itemId] = items;
 
             for (const warbankItem of items) {
-                const item = wowthingData.items.items[warbankItem.itemId];
+                const item = wowthingData.items.items.get(warbankItem.itemId);
                 if (Object.values(item?.appearances || {}).length === 0) {
                     continue;
                 }
@@ -315,7 +315,7 @@ export class UserDataStore extends WritableFancyStore<UserData> {
             for (const [itemId, modifier] of items) {
                 // if (userData.hasSource.has(`${itemId}_${modifier}`)) {
                 if (userData.hasSourceV2.get(modifier).has(itemId)) {
-                    const item = wowthingData.items.items[itemId];
+                    const item = wowthingData.items.items.get(itemId);
                     mask |= item.classMask;
                 }
             }
@@ -472,7 +472,7 @@ export class UserDataStore extends WritableFancyStore<UserData> {
         character.itemsByAppearanceSource = {};
         for (const characterItems of Object.values(character.itemsByLocation)) {
             for (const characterItem of characterItems) {
-                const item = wowthingData.items.items[characterItem.itemId];
+                const item = wowthingData.items.items.get(characterItem.itemId);
                 if (Object.values(item?.appearances || {}).length === 0) {
                     continue;
                 }
@@ -492,7 +492,7 @@ export class UserDataStore extends WritableFancyStore<UserData> {
         for (const guildItem of guild.items) {
             (guild.itemsById[guildItem.itemId] ||= []).push(guildItem);
 
-            const item = wowthingData.items.items[guildItem.itemId];
+            const item = wowthingData.items.items.get(guildItem.itemId);
             if (Object.values(item?.appearances || {}).length === 0) {
                 continue;
             }

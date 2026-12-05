@@ -9,8 +9,6 @@ export class ItemDataItem {
     public limitCategory?: number;
     public oppositeFactionId?: number;
 
-    private appearanceArrays?: ItemDataItemAppearanceArray[];
-
     constructor(
         public id: number,
         public name: string,
@@ -34,10 +32,8 @@ export class ItemDataItem {
         public bindType: BindType,
         public unique: number,
         public socketTypes: number[],
-        appearanceArrays?: ItemDataItemAppearanceArray[]
-    ) {
-        this.appearanceArrays = appearanceArrays || [];
-    }
+        private appearanceArrays?: number[]
+    ) {}
 
     get imageName(): string {
         return `item/${this.id}`;
@@ -47,11 +43,16 @@ export class ItemDataItem {
     get appearances(): Record<number, ItemDataItemAppearance> {
         if (this._appearances === undefined) {
             this._appearances = {};
-            for (const appearanceArray of this.appearanceArrays) {
-                const appearance = new ItemDataItemAppearance(...appearanceArray);
-                this._appearances[appearance.modifier] = appearance;
+            if (this.appearanceArrays?.length > 0) {
+                for (let i = 0; i < this.appearanceArrays.length; i += 2) {
+                    const appearance = new ItemDataItemAppearance(
+                        this.appearanceArrays[i],
+                        this.appearanceArrays[i + 1]
+                    );
+                    this._appearances[appearance.modifier] = appearance;
+                }
+                this.appearanceArrays = null;
             }
-            this.appearanceArrays = null;
         }
         return this._appearances;
     }
@@ -105,17 +106,13 @@ export type ItemDataItemArray = [
     bindType: BindType,
     unique: number,
     socketTypes: number[],
-    appearanceArrays?: ItemDataItemAppearanceArray[],
+    appearances?: number[],
 ];
 
 export class ItemDataItemAppearance {
-    public modifier: number;
     constructor(
         public appearanceId: number,
-        public sourceType: number,
-        modifier?: number
-    ) {
-        this.modifier = modifier || 0;
-    }
+        public modifier: number
+    ) {}
 }
 export type ItemDataItemAppearanceArray = ConstructorParameters<typeof ItemDataItemAppearance>;

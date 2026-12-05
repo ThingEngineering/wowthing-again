@@ -15,7 +15,7 @@
         currencyId < 1_000_000 ? wowthingData.static.currencyById.get(currencyId) : null
     );
     let item = $derived(
-        currencyId > 1_000_000 ? wowthingData.items.items[currencyId - 1_000_000] : null
+        currencyId > 1_000_000 ? wowthingData.items.items.get(currencyId - 1_000_000) : null
     );
 
     let tooltip = $derived(useTooltip ? currency?.name || item?.name : undefined);

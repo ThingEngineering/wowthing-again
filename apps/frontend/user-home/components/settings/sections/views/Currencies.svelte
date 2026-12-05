@@ -81,7 +81,7 @@
                 }
 
                 for (const itemId of currencyItems[actualCategoryId] || []) {
-                    const item = wowthingData.items.items[itemId];
+                    const item = wowthingData.items.items.get(itemId);
                     if (item) {
                         currencies.push({
                             id: (itemId + 1000000).toString(),

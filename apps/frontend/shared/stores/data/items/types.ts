@@ -64,7 +64,7 @@ export class DataItems {
     public teachesTransmog: RawItems['teachesTransmog'];
 
     public appearanceToItems: Record<number, [number, number][]> = {};
-    public items: Record<number, ItemDataItem> = {};
+    public items: Map<number, ItemDataItem> = new Map();
     public itemBonuses: Record<number, DataItemBonus> = {};
     public itemBonusAvoidance: Set<number> = new Set();
     public itemBonusCurrentSeason: Set<number> = new Set();

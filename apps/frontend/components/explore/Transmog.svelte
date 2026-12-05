@@ -28,7 +28,7 @@
     let learnedFromItems = $derived(
         (
             wowthingData.items.transmogSetToItems[browserState.current.explore.transmogSetId] || []
-        ).map((itemId) => wowthingData.items.items[itemId])
+        ).map((itemId) => wowthingData.items.items.get(itemId))
     );
 
     let slots = $derived.by(() => {
@@ -36,7 +36,7 @@
         if (transmogSet) {
             for (const [itemId] of transmogSet.items) {
                 const isPrimary = itemId > 10_000_000;
-                const item = wowthingData.items.items[itemId % 10_000_000];
+                const item = wowthingData.items.items.get(itemId % 10_000_000);
                 if (!item) {
                     console.warn('Invalid item', itemId);
                     continue;

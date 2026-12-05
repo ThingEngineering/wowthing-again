@@ -56,14 +56,14 @@
                 <div class="currencies">
                     <div
                         class="currency"
-                        data-tooltip={`${character.getItemCount(178061)}x ${wowthingData.items.items[178061].name}`}
+                        data-tooltip={`${character.getItemCount(178061)}x ${wowthingData.items.items.get(178061).name}`}
                     >
                         {character.getItemCount(178061)}
                         <WowthingImage name="item/178061" size={16} border={1} />
                     </div>
                     <div
                         class="currency"
-                        data-tooltip={`${character.getItemCount(183744)}x ${wowthingData.items.items[183744].name}`}
+                        data-tooltip={`${character.getItemCount(183744)}x ${wowthingData.items.items.get(183744).name}`}
                     >
                         {character.getItemCount(183744)}
                         <WowthingImage name="item/183744" size={16} border={1} />

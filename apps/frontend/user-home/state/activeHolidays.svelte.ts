@@ -164,10 +164,9 @@ class ActiveHolidays {
 export const activeHolidays = new ActiveHolidays();
 
 function changeToRegion(region: Region, value: DateTime<boolean>) {
-    if (region === Region.US) {
-        return value;
-    } else if (region === Region.EU) {
-        return value.setZone('Europe/Paris', { keepLocalTime: true });
+    // 1am US time -> 1am <region>> time -> back to system time :|
+    if (region === Region.EU) {
+        return value.setZone('Europe/Paris', { keepLocalTime: true }).toLocal();
     } else {
         // TODO: Region.KR, Region.TW
         return value;

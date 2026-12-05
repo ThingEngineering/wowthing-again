@@ -59,7 +59,7 @@
                         wowthingData.static.toyByItemId.get(reward.id);
                     name = toy ? toy.name : `Toy #${reward.id}`;
                 } else if (reward.type === RewardType.Transmog) {
-                    const item = wowthingData.items.items[reward.id];
+                    const item = wowthingData.items.items.get(reward.id);
                     have = userState.general.hasAppearanceById.has(
                         item?.appearances[0]?.appearanceId || 0
                     );

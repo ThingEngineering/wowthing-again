@@ -49,7 +49,7 @@ export function getProfessionEquipment(
         for (let slot = 20; slot <= 25; slot++) {
             const equippedItem = character.equippedItems[slot];
             if (equippedItem) {
-                const item = wowthingData.items.items[equippedItem.itemId];
+                const item = wowthingData.items.items.get(equippedItem.itemId);
                 if (ProfessionSubclass[item.subclassId].toLowerCase() === professionSlug) {
                     if (item.limitCategory && limitCategoryToSlot[item.limitCategory]) {
                         equippedItems[limitCategoryToSlot[item.limitCategory]] = equippedItem;

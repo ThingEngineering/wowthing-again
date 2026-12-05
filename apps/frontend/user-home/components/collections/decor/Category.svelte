@@ -22,7 +22,7 @@
         return sortBy(
             uniqBy(objects, (object) => object.itemId),
             (object) => {
-                const item = wowthingData.items.items[object.itemId];
+                const item = wowthingData.items.items.get(object.itemId);
                 if (!item) {
                     return 'z';
                 }
@@ -45,8 +45,9 @@
             <CheckboxInput
                 name="highlight_missing"
                 bind:value={browserState.current.decor.highlightMissing}
-                >Highlight missing</CheckboxInput
             >
+                Highlight missing
+            </CheckboxInput>
         </button>
 
         <span>Show:</span>
@@ -54,15 +55,19 @@
         <button>
             <CheckboxInput
                 name="show_collected"
-                bind:value={browserState.current.decor.showCollected}>Collected</CheckboxInput
+                bind:value={browserState.current.decor.showCollected}
             >
+                Collected
+            </CheckboxInput>
         </button>
 
         <button>
             <CheckboxInput
                 name="show_uncollected"
-                bind:value={browserState.current.decor.showUncollected}>Missing</CheckboxInput
+                bind:value={browserState.current.decor.showUncollected}
             >
+                Missing
+            </CheckboxInput>
         </button>
     </div>
 

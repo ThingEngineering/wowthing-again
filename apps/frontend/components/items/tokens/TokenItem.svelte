@@ -36,14 +36,14 @@
         const parts = itemIdAndModifier.split('|');
         return [parseInt(parts[0]), parseInt(parts[1]), parts[2].replaceAll(',', ':')];
     });
-    let item = $derived(wowthingData.items.items[itemId]);
+    let item = $derived(wowthingData.items.items.get(itemId));
     let expandsTo = $derived(wowthingData.journal.itemExpansion[itemId]);
     let haveItems = $derived(userState.general.itemsById[itemId]);
     let haveCount = $derived(haveItems.reduce((a, b) => a + b[1].length, 0));
 
     let expandsData: [number, ItemDataItem, boolean, AppearanceModifier][] = $derived.by(() =>
         expandsTo.map((expandedItemId) => {
-            const expandedItem = wowthingData.items.items[expandedItemId];
+            const expandedItem = wowthingData.items.items.get(expandedItemId);
 
             let modifier = baseModifier || AppearanceModifier.Normal;
             if (item.difficultyLookingForRaid) {
@@ -91,7 +91,7 @@
     function getSpecIds(itemId: number): number[] {
         if (showItemIcon) {
             const specIds: number[] = [];
-            const item = wowthingData.items.items[itemId];
+            const item = wowthingData.items.items.get(itemId);
             if (item?.classMask > 0) {
                 for (const playableClass of getClassesFromMask(item.classMask)) {
                     const characterClass =

@@ -97,9 +97,9 @@
                     });
 
                     things.sort((a, b) =>
-                        wowthingData.items.items[a.contents[0].id].name.localeCompare(
-                            wowthingData.items.items[b.contents[0].id].name
-                        )
+                        wowthingData.items.items
+                            .get(a.contents[0].id)
+                            .name.localeCompare(wowthingData.items.items.get(b.contents[0].id).name)
                     );
 
                     for (const thing of things) {

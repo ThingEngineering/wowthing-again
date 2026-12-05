@@ -14,7 +14,7 @@ export function initializeContainsItems<T extends ContainsItems>(
     for (const userItem of userItems) {
         (itemsById[userItem.itemId] ||= []).push(userItem);
 
-        const item = wowthingData.items.items[userItem.itemId];
+        const item = wowthingData.items.items.get(userItem.itemId);
         if (!item) {
             continue;
         }

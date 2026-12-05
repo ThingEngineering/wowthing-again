@@ -311,7 +311,7 @@
                             $auctionState.limitToCheapestRealm ? 1 : 5
                         )}
                         {@const itemId = auctions[0].itemId}
-                        {@const item = wowthingData.items.items[itemId]}
+                        {@const item = wowthingData.items.items.get(itemId)}
                         {@const modifier = getModifier(item, auctions[0].bonusIds || [])}
                         {@const [needAppearance, needSource] = getHaveClass(result, item)}
                         <table class="table table-striped" class:faded={result.hasItems.length > 0}>

@@ -58,7 +58,7 @@
     </thead>
     <tbody>
         {#each rewards as [reward, calculated]}
-            {@const item = wowthingData.items.items[reward.itemId]}
+            {@const item = wowthingData.items.items.get(reward.itemId)}
             <tr>
                 <td class="icon">
                     <IconifyWrapper icon={inventoryTypeIcons[item.inventoryType]} />

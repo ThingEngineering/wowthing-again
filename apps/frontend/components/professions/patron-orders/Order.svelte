@@ -143,11 +143,12 @@
             <CraftedQualityIcon quality={patronOrder.minQuality} />
         </div>
         <div
-            class="item text-overflow quality{wowthingData.items.items[patronOrder.itemId].quality}"
+            class="item text-overflow quality{wowthingData.items.items.get(patronOrder.itemId)
+                .quality}"
         >
             <WowheadLink type="spell" id={ability.spellId}>
                 <WowthingImage name="item/{patronOrder.itemId}" size={20} border={1} />
-                {wowthingData.items.items[patronOrder.itemId].name}
+                {wowthingData.items.items.get(patronOrder.itemId).name}
             </WowheadLink>
         </div>
         <div class="gold border-left" class:status-warn={notLearned} data-tooltip="Gold reward">
@@ -159,7 +160,7 @@
                 {@const quality =
                     reward.itemId < 5000
                         ? 4
-                        : wowthingData.items.items[reward.itemId]?.quality || 1}
+                        : wowthingData.items.items.get(reward.itemId)?.quality || 1}
                 <div class="reward">
                     <WowheadLink type={linkType} id={reward.itemId}>
                         {reward.count}

@@ -162,7 +162,7 @@ export class DbDataThing {
             for (const content of this.contents) {
                 let classMask = 0;
                 if (personalLoot) {
-                    classMask = wowthingData.items.items[content.id]?.classMask || 0;
+                    classMask = wowthingData.items.items.get(content.id)?.classMask || 0;
                 }
 
                 const [type, subType] = getItemTypeAndSubtype(

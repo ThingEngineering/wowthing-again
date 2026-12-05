@@ -69,14 +69,14 @@ export default function userHasDrop(
                 const appearanceItemsAndModifiers =
                     wowthingData.items.appearanceToItems[appearanceId];
                 for (const [itemId] of appearanceItemsAndModifiers) {
-                    const appearanceItem = wowthingData.items.items[itemId];
+                    const appearanceItem = wowthingData.items.items.get(itemId);
                     const invType = fixedInventoryType(appearanceItem.inventoryType);
                     bySlot[invType] ||= userState.general.hasAppearanceById.has(appearanceId);
                 }
             }
             return Object.values(bySlot).every((hasSlot) => !!hasSlot);
         } else {
-            const item = wowthingData.items.items[id];
+            const item = wowthingData.items.items.get(id);
             if (!item) {
                 return false;
             }

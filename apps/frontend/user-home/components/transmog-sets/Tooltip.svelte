@@ -37,7 +37,7 @@
             ? wowthingData.static.transmogSetById.get(set.transmogSetId).name
             : set.name;
         if (!name && set.itemsV2?.length === 1) {
-            name = wowthingData.items.items[set.itemsV2[0]?.[0]]?.name;
+            name = wowthingData.items.items.get(set.itemsV2[0]?.[0])?.name;
         }
         return name;
     });
@@ -155,9 +155,9 @@
             {/each}
             {#if showShift && !shiftPressed}
                 <tr>
-                    <td colspan="100"
-                        >Hold Shift to see all {have < total ? 'missing' : ''} items!</td
-                    >
+                    <td colspan="100">
+                        Hold Shift to see all {have < total ? 'missing' : ''} items!
+                    </td>
                 </tr>
             {/if}
         </tbody>

@@ -14,7 +14,7 @@
     let { currencyId, itemId, children, onclick }: Props = $props();
 
     let currency = $derived(wowthingData.static.currencyById.get(currencyId));
-    let item = $derived(wowthingData.items.items[itemId]);
+    let item = $derived(wowthingData.items.items.get(itemId));
 
     let url = $derived.by(() => {
         let retUrl = `https://${settingsState.wowheadBaseUrl}/`;

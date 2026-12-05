@@ -65,7 +65,7 @@
         <td class="guild-name text-overflow" colspan={settingsState.useAccountTags ? 2 : 1}>
             {@render bindType(warbankItem.bindType, warbankItem.bound)}
             <a
-                class="quality{item.quality || wowthingData.items.items[itemId].quality || 0}"
+                class="quality{item.quality || wowthingData.items.items.get(itemId).quality || 0}"
                 href={getItemUrlSearch(itemId, item)}
             >
                 Account Bank
@@ -82,7 +82,7 @@
     {:else}
         <td class="guild-name text-overflow" colspan={settingsState.useAccountTags ? 2 : 1}>
             <a
-                class="quality{item.quality || wowthingData.items.items[itemId].quality || 0}"
+                class="quality{item.quality || wowthingData.items.items.get(itemId).quality || 0}"
                 href={getItemUrlSearch(itemId, item)}
             >
                 {guild?.name || 'Unknown Guild'}
@@ -93,7 +93,7 @@
     <td class="realm text-overflow" data-tooltip={realmName}>
         {realmName}
     </td>
-    <td class="location quality{item.quality || wowthingData.items.items[itemId].quality || 0}">
+    <td class="location quality{item.quality || wowthingData.items.items.get(itemId).quality || 0}">
         {#if characterItem}
             {ItemLocation[characterItem.location]}
         {:else}
@@ -106,7 +106,7 @@
     <td class="item-level">
         {characterItem?.itemLevel ||
             guildBankItem?.itemLevel ||
-            wowthingData.items.items[itemId].itemLevel ||
+            wowthingData.items.items.get(itemId).itemLevel ||
             0}
     </td>
 </tr>

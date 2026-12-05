@@ -15,7 +15,8 @@
     let name = $derived.by(() => {
         if (thingData.thing.type === DbThingType.Item) {
             return (
-                wowthingData.items.items[thingData.thing.id]?.name || `Item #${thingData.thing.id}`
+                wowthingData.items.items.get(thingData.thing.id)?.name ||
+                `Item #${thingData.thing.id}`
             );
         } else {
             return thingData.thing.name;

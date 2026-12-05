@@ -76,7 +76,7 @@ export class UserAuctionMissingTransmogDataStore {
                         continue;
                     }
 
-                    const item = wowthingData.items.items[auctions[0].itemId];
+                    const item = wowthingData.items.items.get(auctions[0].itemId);
                     if (!item) {
                         continue;
                     }
@@ -107,7 +107,7 @@ export class UserAuctionMissingTransmogDataStore {
         const nameLower = auctionState.missingTransmogNameSearch.toLocaleLowerCase();
         const realmLower = auctionState.missingTransmogRealmSearch.toLocaleLowerCase();
         things = things.filter((thing) => {
-            const item = wowthingData.items.items[thing.auctions[0].itemId];
+            const item = wowthingData.items.items.get(thing.auctions[0].itemId);
             if (classMask && item.classMask && (item.classMask & classMask) === 0) {
                 return false;
             }

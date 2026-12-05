@@ -42,12 +42,14 @@ export function processItemsData(rawData: RawItems): DataItems {
             inventoryType,
             ...itemArray
         );
-        data.items[obj.id] = obj;
+        // data.items.get(obj.id) = obj;
 
-        for (const appearanceData of itemArray[13] || []) {
-            if (appearanceData[0] > 0) {
-                const appItems = (data.appearanceToItems[appearanceData[0]] ||= []);
-                appItems.push([itemId, appearanceData[2] || 0]);
+        data.items.set(obj.id, obj);
+
+        if (itemArray[13]?.length > 0) {
+            for (let i = 0; i < itemArray[13].length; i += 2) {
+                const appItems = (data.appearanceToItems[itemArray[13][i]] ||= []);
+                appItems.push([itemId, itemArray[13][i + 1]]);
             }
         }
 
@@ -60,14 +62,14 @@ export function processItemsData(rawData: RawItems): DataItems {
     for (const [craftingQuality, itemIds] of Object.entries(rawData.craftingQualities)) {
         const quality = parseInt(craftingQuality);
         for (const itemId of itemIds) {
-            data.items[itemId].craftingQuality = quality;
+            data.items.get(itemId).craftingQuality = quality;
         }
     }
 
     for (const [limitCategory, itemIds] of Object.entries(rawData.limitCategoryItems)) {
         const category = parseInt(limitCategory);
         for (const itemId of itemIds) {
-            data.items[itemId].limitCategory = category;
+            data.items.get(itemId).limitCategory = category;
         }
     }
 
@@ -75,8 +77,8 @@ export function processItemsData(rawData: RawItems): DataItems {
     for (let i = 0; i < rawData.oppositeFactionIds.length; i += 2) {
         const itemId1 = rawData.oppositeFactionIds[i];
         const itemId2 = rawData.oppositeFactionIds[i + 1];
-        const item1 = data.items[itemId1];
-        const item2 = data.items[itemId2];
+        const item1 = data.items.get(itemId1);
+        const item2 = data.items.get(itemId2);
         if (item1 && item2) {
             item1.oppositeFactionId = itemId2;
             item2.oppositeFactionId = itemId1;
@@ -173,7 +175,7 @@ export function processItemsData(rawData: RawItems): DataItems {
         const itemSet = data.itemSets[itemSetId];
 
         for (const itemId of itemSet.itemIds) {
-            const item = data.items[itemId];
+            const item = data.items.get(itemId);
             data.currentTier[item.id] = item.inventoryType;
         }
     }
@@ -182,7 +184,7 @@ export function processItemsData(rawData: RawItems): DataItems {
     for (const itemSetId of previousTier) {
         const itemSet = data.itemSets[itemSetId];
         for (const itemId of itemSet.itemIds) {
-            const item = data.items[itemId];
+            const item = data.items.get(itemId);
             data.previousTier[item.id] = item.inventoryType;
         }
     }

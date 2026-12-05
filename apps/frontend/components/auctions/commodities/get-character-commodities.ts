@@ -46,7 +46,7 @@ export function getCharacterCommodities(
                     continue;
                 }
 
-                const item = wowthingData.items.items[characterItem.itemId];
+                const item = wowthingData.items.items.get(characterItem.itemId);
                 if (!item) {
                     continue;
                 }

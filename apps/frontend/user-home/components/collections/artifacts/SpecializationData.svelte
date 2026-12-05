@@ -15,7 +15,7 @@
     let { artifactItemId, classId, specializationId }: Props = $props();
 
     let artifact = $derived(wowthingData.static.artifactBySpecializationId.get(specializationId));
-    let item = $derived(wowthingData.items.items[artifactItemId]);
+    let item = $derived(wowthingData.items.items.get(artifactItemId));
 
     function unlockProgress(
         setIndex: number,

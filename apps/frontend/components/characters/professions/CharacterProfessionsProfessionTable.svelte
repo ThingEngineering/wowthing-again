@@ -167,7 +167,7 @@
             {#each abilities as [ability, userHas, spellId, currentRank, totalRanks, requiredAbility] (ability.id)}
                 {@const name =
                     ability.name ||
-                    wowthingData.items.items[ability.itemIds[0]]?.name ||
+                    wowthingData.items.items.get(ability.itemIds[0])?.name ||
                     `Spell #${spellId}`}
                 {@const hasAllRanks = !hasRanks || currentRank >= totalRanks}
                 <tr data-ability-id={ability.id}>

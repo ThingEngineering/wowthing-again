@@ -70,9 +70,9 @@
                         />
                     </td>
                     {#if daily}
-                        <td class="name quality{daily.quality}"
-                            >{daily.getName(character.faction)}</td
-                        >
+                        <td class="name quality{daily.quality}">
+                            {daily.getName(character.faction)}
+                        </td>
                     {:else}
                         <td class="name">Unknown quest</td>
                     {/if}
@@ -90,10 +90,12 @@
                             {:else if rewards.itemId > 0}
                                 <WowthingImage name="item/{rewards.itemId}" size={20} border={1} />
 
-                                {@const itemName = wowthingData.items.items[rewards.itemId]?.name}
-                                <span class="quality{rewards.quality}"
-                                    >{itemName || `Item ${rewards.itemId}`}</span
-                                >
+                                {@const itemName = wowthingData.items.items.get(
+                                    rewards.itemId
+                                )?.name}
+                                <span class="quality{rewards.quality}">
+                                    {itemName || `Item ${rewards.itemId}`}
+                                </span>
 
                                 {#if rewards.quantity > 1}
                                     x {rewards.quantity}

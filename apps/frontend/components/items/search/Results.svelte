@@ -8,7 +8,7 @@
     Searching...
 {:else if searchState.results !== null}
     {#each searchState.results as [location, entityId, userItem]}
-        {@const item = wowthingData.items.items[userItem.itemId]}
+        {@const item = wowthingData.items.items.get(userItem.itemId)}
         <div>
             <div>
                 {ItemLocation[location]}

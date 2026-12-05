@@ -332,7 +332,7 @@ class LazyZoneMapsProcessor {
                         //             );
                         //         } else {
                         //             const itemAppearances =
-                        //                 wowthingData.items.items[drop.id]?.appearances || {};
+                        //                 wowthingData.items.items.get(drop.id)?.appearances || {};
 
                         //             let modifier = 0;
                         //             // If there's no default appearanceId, check for there only being one possibility

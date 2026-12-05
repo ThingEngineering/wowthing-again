@@ -56,7 +56,7 @@
             ret.linkId = originalId;
         } else if (lookupType === LookupType.Transmog) {
             ret.linkId = lookupId;
-            const item = wowthingData.items.items[lookupId];
+            const item = wowthingData.items.items.get(lookupId);
             if (item?.classId === ItemClass.Armor) {
                 if (item.subclassId === ArmorType.Cloth) {
                     ret.armorType = ArmorType.Cloth;
@@ -76,7 +76,7 @@
             ret.linkQuality =
                 quality >= 0
                     ? quality
-                    : wowthingData.items.items[ret.linkId]?.quality || ItemQuality.Poor;
+                    : wowthingData.items.items.get(ret.linkId)?.quality || ItemQuality.Poor;
         }
 
         return ret;

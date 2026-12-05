@@ -85,7 +85,7 @@ export class UserAuctionMissingRecipeDataStore {
                 for (const [thingId, auctions] of Object.entries(parsedData)) {
                     const id = parseInt(thingId);
 
-                    const item = wowthingData.items.items[id];
+                    const item = wowthingData.items.items.get(id);
                     if (!item) {
                         continue;
                     }
@@ -110,7 +110,7 @@ export class UserAuctionMissingRecipeDataStore {
         const nameLower = auctionState.missingRecipeNameSearch.toLocaleLowerCase();
         const realmLower = auctionState.missingRecipeRealmSearch.toLocaleLowerCase();
         things = things.filter((thing) => {
-            const item = wowthingData.items.items[thing.auctions[0].itemId];
+            const item = wowthingData.items.items.get(thing.auctions[0].itemId);
 
             const meetsDontHave = auctionState.showDontHave || thing.hasItems.length > 0;
             const meetsHave = auctionState.showHave || thing.hasItems.length === 0;

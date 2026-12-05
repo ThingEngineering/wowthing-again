@@ -19,7 +19,7 @@
             const isUnavailable = group.name.startsWith('Unavailable - ');
 
             for (const groupItem of group.items) {
-                const item = wowthingData.items.items[groupItem.itemId];
+                const item = wowthingData.items.items.get(groupItem.itemId);
                 const costs =
                     item.classId === ItemClass.Armor ||
                     item.subclassId === WeaponSubclass.HeldInOffHand ||

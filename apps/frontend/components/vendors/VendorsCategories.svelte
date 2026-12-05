@@ -69,7 +69,7 @@
                             continue;
                         }
 
-                        const thingItem = wowthingData.items.items[thing.id];
+                        const thingItem = wowthingData.items.items.get(thing.id);
                         if (thingItem?.oppositeFactionId) {
                             skipItems.add(thingItem.oppositeFactionId);
                         }

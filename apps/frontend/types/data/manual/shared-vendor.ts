@@ -94,7 +94,7 @@ export class ManualDataSharedVendor {
                         item.appearanceIds?.[0] > 0
                             ? item.appearanceIds
                             : [
-                                  wowthingData.items.items[item.id]?.appearances?.[0]
+                                  wowthingData.items.items.get(item.id)?.appearances?.[0]
                                       ?.appearanceId || 0,
                               ];
                     appearanceIds.push(itemAppearanceIds);
@@ -127,7 +127,10 @@ export class ManualDataSharedVendor {
                 const appearanceIds =
                     item.appearanceIds?.[0] > 0
                         ? item.appearanceIds
-                        : [wowthingData.items.items[item.id]?.appearances?.[0]?.appearanceId || 0];
+                        : [
+                              wowthingData.items.items.get(item.id)?.appearances?.[0]
+                                  ?.appearanceId || 0,
+                          ];
 
                 if (
                     appearanceIds.every((appearanceId) => appearanceId === 0 || !seen[appearanceId])

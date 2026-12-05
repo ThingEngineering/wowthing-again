@@ -25,7 +25,7 @@
             for (const [, haveSource, itemId] of items) {
                 // const have = completionist ? haveSource : haveAppearance;
                 const have = haveSource;
-                const item = wowthingData.items.items[itemId];
+                const item = wowthingData.items.items.get(itemId);
                 if (!byName[item.name]) {
                     byName[item.name] = [have, item];
                     nameOrder.push(item.name);
@@ -48,7 +48,7 @@
         } else {
             ret = items.map(([, haveSource, itemId, modifier]) => [
                 haveSource,
-                wowthingData.items.items[itemId],
+                wowthingData.items.items.get(itemId),
                 modifier,
             ]);
         }

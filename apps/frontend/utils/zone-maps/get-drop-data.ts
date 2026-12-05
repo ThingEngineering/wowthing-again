@@ -25,7 +25,7 @@ export function getDropData(drop: ManualDataZoneMapDrop): DropData {
         drop.type === RewardType.Weapon ||
         drop.type === RewardType.Transmog
     ) {
-        const item = wowthingData.items.items[drop.id];
+        const item = wowthingData.items.items.get(drop.id);
         ret.linkId = drop.id;
         ret.linkType = 'item';
         ret.name = item?.name || `Unknown item #${drop.id}`;
@@ -35,7 +35,7 @@ export function getDropData(drop: ManualDataZoneMapDrop): DropData {
         ret.linkId = mount?.itemIds?.at(-1) || 0;
         ret.linkType = 'item';
         ret.name = mount?.name || `Unknown mount #${drop.id}`;
-        ret.quality = wowthingData.items.items[ret.linkId]?.quality || ItemQuality.Epic;
+        ret.quality = wowthingData.items.items.get(ret.linkId)?.quality || ItemQuality.Epic;
     } else if (drop.type === RewardType.Pet) {
         const pet = wowthingData.static.petById.get(drop.id);
         ret.linkId = pet?.creatureId || 0;
@@ -47,7 +47,7 @@ export function getDropData(drop: ManualDataZoneMapDrop): DropData {
         ret.linkId = drop.id;
         ret.linkType = 'item';
         ret.name = toy?.name || `Unknown toy #${drop.id}`;
-        ret.quality = wowthingData.items.items[drop.id]?.quality || ItemQuality.Rare;
+        ret.quality = wowthingData.items.items.get(drop.id)?.quality || ItemQuality.Rare;
     }
 
     return ret;

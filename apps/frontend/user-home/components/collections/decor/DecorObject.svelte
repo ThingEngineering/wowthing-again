@@ -10,7 +10,7 @@
 
     let { decorObject }: { decorObject: StaticDataDecorObject } = $props();
 
-    let decorItem = $derived(wowthingData.items.items[decorObject.itemId]);
+    let decorItem = $derived(wowthingData.items.items.get(decorObject.itemId));
     let quality = $derived(decorItem?.quality || 1);
     let counts = $derived(userState.general.decor?.[decorObject.id] || [0, 0]);
     let total = $derived(counts.reduce((a, b) => a + b, 0));

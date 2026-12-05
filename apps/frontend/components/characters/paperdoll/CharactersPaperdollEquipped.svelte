@@ -20,7 +20,7 @@
     const { character, inventorySlot, leftSide }: Props = $props();
 
     let equippedItem = $derived(character.equippedItems[inventorySlot]);
-    let item = $derived(wowthingData.items.items[equippedItem?.itemId]);
+    let item = $derived(wowthingData.items.items.get(equippedItem?.itemId));
 
     let embellishments = $derived(
         (equippedItem?.bonusIds || [])
@@ -187,7 +187,7 @@
                 {@const enchantId = equippedItem.enchantmentIds[0]}
                 <span class="gems">
                     {#each gemIds as gemId}
-                        {@const gemItem = wowthingData.items.items[gemId]}
+                        {@const gemItem = wowthingData.items.items.get(gemId)}
                         <span class="gem quality{gemItem?.quality}">
                             <WowheadLink id={gemId} type="item">
                                 <WowthingImage name="item/{gemId}" size={20} />
