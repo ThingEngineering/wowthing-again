@@ -6,28 +6,29 @@
     import { userStore } from '@/stores';
     import { getVaultQualityByItemLevel } from '@/utils/mythic-plus';
     import { getDungeonLevel } from '@/utils/mythic-plus/get-dungeon-level';
-    import type { Character, CharacterMythicPlusAddonRun, CharacterWeeklyProgress } from '@/types';
+    import type { CharacterMythicPlusAddonRun } from '@/types';
+    import type { CharacterProps } from '@/types/props';
 
     import Rewards from '../vault-world/Rewards.svelte';
     import Run from './TooltipVaultMythicPlusRun.svelte';
 
-    export let character: Character;
+    let { character }: CharacterProps = $props();
 
-    let improve: [string, number][];
-    let progress: CharacterWeeklyProgress[];
-    let runs: CharacterMythicPlusAddonRun[];
-    $: {
-        progress = character.weekly?.vault?.dungeonProgress;
+    let progress = $derived(character.weekly?.vault?.dungeonProgress);
 
+    let runs = $derived.by(() => {
         const currentPeriod = userStore.getCurrentPeriodForCharacter($timeStore, character);
-        runs = sortBy(
+        return sortBy(
             character.mythicPlusWeeks?.[currentPeriod.endTime.toUnixInteger()] || [],
             (run: CharacterMythicPlusAddonRun) => -run.level
         );
+    });
 
+    let improve = $derived.by(() => {
         const firstLevel = getDungeonLevel(progress[0]);
         const betterOptions = dungeonVaultItemLevel.filter(([level]) => level > firstLevel);
-        improve = [];
+
+        let ret: [string, number][] = [];
         for (let i = betterOptions.length - 1; i >= 0; i--) {
             const [keyLevel] = betterOptions[i];
             let keyRange = keyLevel.toString();
@@ -43,12 +44,13 @@
                 keyRange = 'H';
             }
 
-            improve.push([keyRange, betterOptions[i][1]]);
-            if (improve.length === 3) {
+            ret.push([keyRange, betterOptions[i][1]]);
+            if (ret.length === 3) {
                 break;
             }
         }
-    }
+        return ret;
+    });
 </script>
 
 <style lang="scss">
@@ -83,9 +85,9 @@
                             <td class="level-range">
                                 {levelRange}
                             </td>
-                            <td class="quality{getVaultQualityByItemLevel(itemLevel)}"
-                                >{itemLevel}</td
-                            >
+                            <td class="quality{getVaultQualityByItemLevel(itemLevel)}">
+                                {itemLevel}
+                            </td>
                         </tr>
                     {/each}
                 </tbody>

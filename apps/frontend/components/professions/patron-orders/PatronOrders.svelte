@@ -1,7 +1,5 @@
 <script lang="ts">
     import sortBy from 'lodash/sortBy';
-    import xor from 'lodash/xor';
-    import { afterUpdate } from 'svelte';
 
     import { isCraftingProfession } from '@/data/professions';
     import { wowthingData } from '@/shared/stores/data';
@@ -12,7 +10,7 @@
     import Sidebar from './Sidebar.svelte';
     import Table from './Table.svelte';
 
-    export let slug: string;
+    let { slug }: { slug: string } = $props();
 
     const sortedProfessions = sortBy(
         Array.from(wowthingData.static.professionById.values()).filter(
@@ -21,9 +19,8 @@
         (prof) => [prof.type, prof.name]
     );
 
-    let itemIds: number[];
-    let regionIds: number[];
-    $: {
+    let [itemIds, regionIds] = $derived.by(() => {
+        // eslint-disable-next-line svelte/prefer-svelte-reactivity
         const uniqueItemIds: Set<number> = new Set();
         for (const character of userState.general.visibleCharacters) {
             if (
@@ -54,17 +51,19 @@
         }
 
         const sortedItemIds = sortBy(Array.from(uniqueItemIds), (id) => id);
-        if (itemIds === undefined || xor(itemIds, sortedItemIds).length > 0) {
-            itemIds = sortedItemIds;
-        }
+        // if (itemIds === undefined || xor(itemIds, sortedItemIds).length > 0) {
+        //     itemIds = sortedItemIds;
+        // }
 
         const sortedRegionIds = sortBy(userState.general.allRegions, (region) => region);
-        if (regionIds === undefined || xor(regionIds, sortedRegionIds).length > 0) {
-            regionIds = sortedRegionIds;
-        }
-    }
+        // if (regionIds === undefined || xor(regionIds, sortedRegionIds).length > 0) {
+        //     regionIds = sortedRegionIds;
+        // }
 
-    afterUpdate(() => getSavedRoute('professions/patron-orders', slug));
+        return [sortedItemIds, sortedRegionIds];
+    });
+
+    $effect(() => getSavedRoute('professions/patron-orders', slug));
 </script>
 
 <Sidebar {sortedProfessions} />
