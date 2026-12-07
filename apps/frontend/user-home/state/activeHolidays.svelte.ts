@@ -133,6 +133,7 @@ class ActiveHolidays {
                     if (emissaryHoliday) {
                         activeHolidays[emissaryHoliday] = {
                             holiday: null,
+                            startDateIndex: -1,
                             startDate: emissaryQuest.expiresAt.minus({ days: 3 }),
                             endDate: emissaryQuest.expiresAt,
                             soon: false,
