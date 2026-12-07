@@ -23,6 +23,8 @@ interface BrowserStateIdk {
         showUncollected: boolean;
     };
     everything: {
+        holidayDescription: string;
+        holidayName: string;
         showCollected: boolean;
         showCompletedGroups: boolean;
         showTransfers: boolean;
@@ -197,6 +199,8 @@ const initialState: BrowserStateIdk = {
         showUncollected: true,
     },
     everything: {
+        holidayDescription: '',
+        holidayName: '',
         showCollected: true,
         showCompletedGroups: true,
         showTransfers: true,

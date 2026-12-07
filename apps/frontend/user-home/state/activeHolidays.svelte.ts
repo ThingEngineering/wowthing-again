@@ -15,6 +15,7 @@ import type { StaticDataHoliday } from '@/shared/stores/static/types';
 
 export type ActiveHoliday = {
     holiday: StaticDataHoliday;
+    startDateIndex: number;
     startDate: DateTime;
     endDate: DateTime;
     soon?: boolean;
@@ -62,7 +63,12 @@ class ActiveHolidays {
                 //     continue;
                 // }
 
-                for (const initialStartDate of holiday.startDates) {
+                for (
+                    let startDateIndex = 0;
+                    startDateIndex < holiday.startDates.length;
+                    startDateIndex++
+                ) {
+                    const initialStartDate = holiday.startDates[startDateIndex];
                     const startDate = changeToRegion(region, initialStartDate);
 
                     // Repeats, duration0 is duration and duration1 is time between
@@ -80,6 +86,7 @@ class ActiveHolidays {
                             if (endDate > currentTime) {
                                 const holidayData = {
                                     holiday,
+                                    startDateIndex,
                                     startDate: actualStartDate,
                                     endDate,
                                 };
@@ -101,6 +108,7 @@ class ActiveHolidays {
                         if (actualStartDate < fakeStartTime && endDate > currentTime) {
                             const holidayData = {
                                 holiday,
+                                startDateIndex,
                                 startDate: actualStartDate,
                                 endDate,
                                 soon: actualStartDate > currentTime,
@@ -162,10 +170,10 @@ class ActiveHolidays {
 
 export const activeHolidays = new ActiveHolidays();
 
-function changeToRegion(region: Region, value: DateTime<boolean>) {
+export function changeToRegion(region: Region, value: DateTime<boolean>) {
     // 1am US time -> 1am <region>> time -> back to system time :|
     if (region === Region.EU) {
-        return value.setZone('Europe/Paris', { keepLocalTime: true }).toLocal();
+        return value.setZone('Europe/Paris', { keepLocalTime: true });
     } else {
         // TODO: Region.KR, Region.TW
         return value;
