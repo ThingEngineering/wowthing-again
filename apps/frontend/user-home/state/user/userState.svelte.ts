@@ -98,7 +98,7 @@ class UserState {
 
     public activeViewTasks = $derived.by(() => logErrors(this._activeViewTasks));
     private _activeViewTasks = () => {
-        console.time('derived activeViewTasks');
+        // console.time('derived activeViewTasks');
         const ret: Record<number, Record<string, CharacterTask>> = {};
         for (const character of userState.general.activeCharacters) {
             ret[character.id] = this.derived.doActiveViewTasks(
@@ -107,7 +107,7 @@ class UserState {
                 userState.quests.characterById.get(character.id)
             );
         }
-        console.timeEnd('derived activeViewTasks');
+        // console.timeEnd('derived activeViewTasks');
         return ret;
     };
 

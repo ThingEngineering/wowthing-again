@@ -171,7 +171,6 @@ export function homeSort(char: Character, sortingBy: string): string {
         }
         return leftPad(10_000 - value, 5, '0');
     } else if (sortingBy.startsWith('tasks:')) {
-        console.log(sortingBy);
         const fullTaskName = sortingBy.split(':').splice(1).join(':');
         const [, choreName] = fullTaskName.split('|', 2);
         const charTask = userState.activeViewTasks[char.id]?.[fullTaskName];
