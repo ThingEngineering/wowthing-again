@@ -36,7 +36,13 @@
 
 {#snippet timeInfo(dateTime: DateTime)}
     {@const diff = dateTime.diff(timeState.time).toMillis()}
-    <td class="time">{dateTime.toLocaleString(DateTime.DATETIME_MED)}</td>
+    <td class="time">
+        {dateTime.toISODate()}
+        {dateTime.toISOTime({
+            suppressMilliseconds: true,
+            suppressSeconds: true,
+        })}
+    </td>
     <td class="diff">
         {#if diff > 0}
             in {toNiceDuration(diff, { useNbsp: false })}
