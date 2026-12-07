@@ -2,26 +2,26 @@
     import find from 'lodash/find';
 
     import { soulbindSockets } from '@/data/icons';
-    import type { Character, CharacterShadowlandsSoulbind } from '@/types';
     import type { StaticDataSoulbind } from '@/shared/stores/static/types';
+    import type { CharacterProps } from '@/types/props';
 
     import IconifyWrapper from '@/shared/components/images/IconifyWrapper.svelte';
     import SpellLink from '@/shared/components/links/SpellLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let character: Character;
-    export let covenantId: number;
-    export let soulbind: StaticDataSoulbind;
+    type Props = CharacterProps & {
+        covenantId: number;
+        soulbind: StaticDataSoulbind;
+    };
+    let { character, covenantId, soulbind }: Props = $props();
 
-    let characterSoulbind: CharacterShadowlandsSoulbind;
-    let selectedTalent: number[][];
-    $: {
-        characterSoulbind = find(
+    let characterSoulbind = $derived(
+        find(
             character.shadowlands?.covenants?.[covenantId]?.soulbinds || [],
             (sb) => sb.id === soulbind.id
-        );
-        selectedTalent = characterSoulbind?.tree ?? [];
-    }
+        )
+    );
+    let selectedTalent: number[][] = $derived(characterSoulbind?.tree ?? []);
 
     const itemLevel: number[] = [0, 145, 158, 171, 184, 200, 213, 226, 239, 252];
 </script>

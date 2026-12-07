@@ -4,6 +4,7 @@
     import Achievements from './Achievements.svelte';
     import BonusIDs from './BonusIDs.svelte';
     import Chett from './Chett.svelte';
+    import Holidays from './Holidays.svelte';
     import Icons from './Icons.svelte';
     import ModifierTrees from './ModifierTrees.svelte';
     import Quests from './Quests.svelte';
@@ -13,6 +14,7 @@
         '/achievements': Achievements,
         '/bonus-ids': BonusIDs,
         '/chett': Chett,
+        '/holidays': Holidays,
         '/icons': Icons,
         '/modifier-trees': ModifierTrees,
         '/quests': Quests,

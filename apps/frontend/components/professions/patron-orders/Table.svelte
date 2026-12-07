@@ -19,7 +19,7 @@
 
     let filterFunc: (char: Character) => boolean = $derived.by(() =>
         profession
-            ? (char) =>
+            ? (char: Character) =>
                   profession &&
                   !!char.professions?.[profession.id] &&
                   char.patronOrders?.[profession.id] !== undefined &&

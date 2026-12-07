@@ -1,20 +1,19 @@
 <script lang="ts">
     import { crittershapes, shapeTooltip, soulshapes } from '@/data/covenant';
     import { settingsState } from '@/shared/state/settings.svelte';
-    import { UserCount, type Character } from '@/types';
+    import { UserCount } from '@/types';
     import { userState } from '@/user-home/state/user';
+    import type { CharacterProps } from '@/types/props';
 
     import Count from '@/components/collectible/CollectibleCount.svelte';
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let character: Character;
+    let { character }: CharacterProps = $props();
 
-    let allShapes: [questId: number, icon: string, has: boolean][][];
-    let stats: UserCount;
-    $: {
-        allShapes = [];
-        stats = new UserCount();
+    let [allShapes, stats] = $derived.by(() => {
+        let retShapes: [questId: number, icon: string, has: boolean][][] = [];
+        let retStats = new UserCount();
 
         for (const shapesArray of [soulshapes, crittershapes]) {
             const temp: [questId: number, icon: string, has: boolean][] = [];
@@ -23,15 +22,17 @@
                     .get(character.id)
                     ?.hasQuestById?.has(questId);
                 if (has) {
-                    stats.have++;
+                    retStats.have++;
                 }
-                stats.total++;
+                retStats.total++;
 
                 temp.push([questId, icon, has]);
             }
-            allShapes.push(temp);
+            retShapes.push(temp);
         }
-    }
+
+        return [retShapes, retStats];
+    });
 </script>
 
 <style lang="scss">
@@ -74,9 +75,9 @@
     <h3>
         Soulshapes
         <Count counts={stats} />
-        <a href="https://{settingsState.wowheadBaseUrl}/guides/soulshapes-night-fae-covenant"
-            >Guide</a
-        >
+        <a href="https://{settingsState.wowheadBaseUrl}/guides/soulshapes-night-fae-covenant">
+            Guide
+        </a>
     </h3>
     <div class="collection-section">
         {#each allShapes as shapes (shapes)}

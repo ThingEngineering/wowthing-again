@@ -5,68 +5,68 @@
     import { timeStore } from '@/shared/stores/time';
     import { toNiceDuration, toNiceNumber } from '@/utils/formatting';
     import type { StaticDataProfessionAbility } from '@/shared/stores/static/types';
-    import type { Character, CharacterPatronOrder } from '@/types/character';
+    import type { CharacterPatronOrder } from '@/types/character';
+    import type { CharacterProps } from '@/types/props';
 
     import type { CommodityData } from './auction-store';
 
     import CraftedQualityIcon from '@/shared/components/icons/CraftedQualityIcon.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
+    import { timeState } from '@/shared/state/time.svelte';
 
-    export let character: Character;
-    export let commodities: CommodityData = undefined;
-    export let patronOrder: CharacterPatronOrder = undefined;
+    type Props = CharacterProps & {
+        commodities?: CommodityData;
+        patronOrder?: CharacterPatronOrder;
+    };
+    let { character, commodities, patronOrder }: Props = $props();
 
-    let ability: StaticDataProfessionAbility;
-    let craftingPrice: number;
-    let notLearned: boolean;
-    let providedReagents: Record<number, number>;
-    let timeRemaining: number;
-    $: {
-        craftingPrice = 0;
+    let abilityInfo = $derived(
+        wowthingData.static.professionAbilityByAbilityId.get(patronOrder.skillLineAbilityId)
+    );
+    let ability = $derived(abilityInfo.ability);
+    let notLearned = $derived(
+        !character.professions?.[abilityInfo.professionId]?.knownRecipes?.has(
+            patronOrder.skillLineAbilityId
+        )
+    );
+    let providedReagents: Record<number, number> = $derived(
+        Object.fromEntries(patronOrder.reagents.map((reagent) => [reagent.itemId, reagent.count]))
+    );
+    let timeRemaining = $derived(
+        DateTime.fromSeconds(patronOrder.expirationTime, { zone: 'utc' })
+            .diff(timeState.time)
+            .toMillis()
+    );
 
-        if (patronOrder) {
-            const abilityInfo = wowthingData.static.professionAbilityByAbilityId.get(
-                patronOrder.skillLineAbilityId
-            );
-            ability = abilityInfo.ability;
+    let craftingPrice = $derived.by(() => {
+        let ret = 0;
 
-            notLearned = !character.professions?.[abilityInfo.professionId]?.knownRecipes?.has(
-                patronOrder.skillLineAbilityId
-            );
-            providedReagents = Object.fromEntries(
-                patronOrder.reagents.map((reagent) => [reagent.itemId, reagent.count])
-            );
-            timeRemaining = DateTime.fromSeconds(patronOrder.expirationTime, { zone: 'utc' })
-                .diff($timeStore)
-                .toMillis();
-
-            for (const reagent of ability.categoryReagents) {
-                const itemIds =
-                    wowthingData.static.reagentCategoriesById.get(reagent.categoryIds[0]) || [];
-                if (itemIds.some((itemId) => providedReagents[itemId] !== undefined)) {
-                    continue;
-                }
-
-                const minPrice = Math.min(
-                    ...itemIds.map(
-                        (itemId) =>
-                            commodities.regions?.[character.realm.region]?.[itemId] || 999999999
-                    )
-                );
-                craftingPrice += reagent.count * minPrice;
+        for (const reagent of ability.categoryReagents) {
+            const itemIds =
+                wowthingData.static.reagentCategoriesById.get(reagent.categoryIds[0]) || [];
+            if (itemIds.some((itemId) => providedReagents[itemId] !== undefined)) {
+                continue;
             }
 
-            for (const [count, itemId] of ability.itemReagents) {
-                if (providedReagents[itemId] !== undefined) {
-                    continue;
-                }
-
-                craftingPrice +=
-                    count * (commodities.regions?.[character.realm.region]?.[itemId] || 999999999);
-            }
+            const minPrice = Math.min(
+                ...itemIds.map(
+                    (itemId) => commodities.regions?.[character.realm.region]?.[itemId] || 999999999
+                )
+            );
+            ret += reagent.count * minPrice;
         }
-    }
+
+        for (const [count, itemId] of ability.itemReagents) {
+            if (providedReagents[itemId] !== undefined) {
+                continue;
+            }
+
+            ret += count * (commodities.regions?.[character.realm.region]?.[itemId] || 999999999);
+        }
+
+        return ret;
+    });
 </script>
 
 <style lang="scss">

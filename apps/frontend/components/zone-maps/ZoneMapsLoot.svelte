@@ -16,11 +16,11 @@
     import ParsedText from '@/shared/components/parsed-text/ParsedText.svelte';
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
 
-    export let loots: [ManualDataZoneMapFarm, number[]][];
+    let { loots }: { loots: [ManualDataZoneMapFarm, number[]][] } = $props();
 
-    let allLoots: [ManualDataZoneMapFarm[], number[]][];
-    $: {
-        allLoots = [];
+    let allLoots = $derived.by(() => {
+        const ret: [ManualDataZoneMapFarm[], number[]][] = [];
+
         const farmsById = keyBy(
             loots.map(([farm]) => farm),
             (farm) => farm.id
@@ -65,7 +65,7 @@
                 }
             }
 
-            allLoots.push([farmIds.map((id) => farmsById[id]), dropIndexes]);
+            ret.push([farmIds.map((id) => farmsById[id]), dropIndexes]);
         }
 
         for (const [farm, dropIndexes] of orderBy(
@@ -82,10 +82,12 @@
             }
 
             if (usableDropIndexes.length > 0) {
-                allLoots.push([[farm], usableDropIndexes]);
+                ret.push([[farm], usableDropIndexes]);
             }
         }
-    }
+
+        return ret;
+    });
 </script>
 
 <style lang="scss">

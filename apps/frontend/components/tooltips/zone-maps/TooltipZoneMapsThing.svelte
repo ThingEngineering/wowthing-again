@@ -29,26 +29,27 @@
     import ParsedText from '@/shared/components/parsed-text/ParsedText.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let drops: ManualDataZoneMapDrop[];
-    export let farm: ManualDataZoneMapFarm;
-    export let map: ManualDataZoneMapCategory;
-    export let status: FarmStatus;
-    export let worldQuestAvailable: number;
+    type Props = {
+        drops: ManualDataZoneMapDrop[];
+        farm: ManualDataZoneMapFarm;
+        map: ManualDataZoneMapCategory;
+        status: FarmStatus;
+        worldQuestAvailable: number;
+    };
+    let { drops, farm, map, status, worldQuestAvailable }: Props = $props();
 
-    let sortedDrops: [ManualDataZoneMapDrop, DropStatus][];
-    let statistic: number;
-    $: {
+    let sortedDrops = $derived.by(() => {
         const sigh: [ManualDataZoneMapDrop, DropStatus][] = [];
         for (let dropIndex = 0; dropIndex < (drops || []).length; dropIndex++) {
             sigh.push([drops[dropIndex], status.drops[dropIndex]]);
         }
 
-        sortedDrops = sortBy(sigh, (s) => [!s[1].need, !s[1].validCharacters]);
+        return sortBy(sigh, (s) => [!s[1].need, !s[1].validCharacters]);
+    });
 
-        if (farm.statisticId > 0) {
-            statistic = userState.achievements.statisticById.get(farm.statisticId) || 0;
-        }
-    }
+    let statistic = $derived(
+        farm.statisticId > 0 ? userState.achievements.statisticById.get(farm.statisticId) || 0 : 0
+    );
 
     const showCharacters = (
         drop: ManualDataZoneMapDrop,

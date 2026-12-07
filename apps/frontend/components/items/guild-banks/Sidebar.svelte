@@ -9,8 +9,7 @@
 
     type GuildBankSidebarItem = SidebarItem & { count: number };
 
-    let sidebarItems: GuildBankSidebarItem[];
-    $: {
+    let sidebarItems = $derived.by(() => {
         const guildData: { characterCount: number; guild: Guild; maxTab: number }[] = [];
 
         const charactersByGuildId = groupBy(
@@ -42,10 +41,10 @@
             return a.guild.name.localeCompare(b.guild.name);
         });
 
-        sidebarItems = [];
+        const ret: GuildBankSidebarItem[] = [];
         for (const { characterCount, guild, maxTab } of guildData) {
             const name = `${maxTab === 0 ? ':starEmpty:' : ':starFull:'} ${guild.realm.name} &ndash; ${guild.name}`;
-            sidebarItems.push({
+            ret.push({
                 id: guild.id,
                 name,
                 slug: `${guild.realm.slug}--${guild.slug}`,
@@ -53,7 +52,9 @@
                 count: characterCount,
             });
         }
-    }
+
+        return ret;
+    });
 </script>
 
 <Sidebar

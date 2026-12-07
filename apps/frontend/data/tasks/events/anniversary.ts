@@ -97,6 +97,7 @@ export const eventAnniversary: Task = {
             minimumLevel: 30,
             sumObjectives: true,
             questReset: DbResetType.Weekly,
+            questResetForced: true,
             questIds: [
                 47254, // The Originals
                 60215, // Timely Gate Crashers

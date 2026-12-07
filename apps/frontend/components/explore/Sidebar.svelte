@@ -13,6 +13,10 @@
             slug: 'bonus-ids',
         },
         {
+            name: 'Holidays',
+            slug: 'holidays',
+        },
+        {
             name: 'Icons',
             slug: 'icons',
         },
