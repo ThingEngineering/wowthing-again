@@ -115,14 +115,10 @@
                 isHome &&
                 sortedBy &&
                 (sortedBy.includes(':') || settingsState.activeView.homeFields.includes(sortedBy))
-                    ? getCharacterSortFunc((char) => homeSort(char, sortedBy))
+                    ? getCharacterSortFunc((char) => homeSort(char, sortedBy, reversed))
                     : sortFunc;
 
             const sorted = sortBy(grouped[key], keySort);
-            if (reversed) {
-                sorted.reverse();
-            }
-
             pairs.push([key, sorted]);
         }
 
@@ -204,16 +200,19 @@
                                                 If that didn't work, reset WoWthing's permissions on
                                                 Battle.net: go to your <a
                                                     href="https://account.battle.net/connections#connected-accounts"
-                                                    >Battle.net Connections page</a
-                                                >, find "WoWthing Live" and click
+                                                >
+                                                    Battle.net Connections page
+                                                </a>, find "WoWthing Live" and click
                                                 <code>X REMOVE</code>. Then log out and back in on
                                                 this site. DO NOT UNTICK THE BOX WHEN BATTLE.NET
                                                 ASKS!
                                             </li>
                                             <li>
                                                 If that still didn't work, drop by <a
-                                                    href="https://discord.gg/4UkTT5y">the Discord</a
-                                                > and ask for help.
+                                                    href="https://discord.gg/4UkTT5y"
+                                                >
+                                                    the Discord
+                                                </a> and ask for help.
                                             </li>
                                         </ul>
                                     {/if}
