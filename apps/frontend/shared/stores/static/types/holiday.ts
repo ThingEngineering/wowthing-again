@@ -16,7 +16,10 @@ export class StaticDataHoliday {
         public durations: number[],
         startDates: number[]
     ) {
-        this.startDates = startDates.map((unixTime) => DateTime.fromSeconds(unixTime));
+        // the timestamps are UTC and need to be re-interpreted as Blizzard Time™️
+        this.startDates = startDates.map((unixTime) =>
+            DateTime.fromSeconds(unixTime, { zone: 'utc' }).setZone('UTC-7')
+        );
     }
 }
 export type StaticDataHolidayArray = ConstructorParameters<typeof StaticDataHoliday>;
