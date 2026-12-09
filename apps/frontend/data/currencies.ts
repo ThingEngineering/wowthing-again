@@ -31,14 +31,25 @@ export const categoryChildren: Record<number, StaticDataCurrencyCategory[]> = {
             slug: 'decor',
         },
         {
-            id: 100101,
-            name: 'Pet Battles',
-            slug: 'pet-battles',
-        },
-        {
             id: 100102,
             name: 'World Events',
             slug: 'world-events',
+        },
+        null,
+        {
+            id: 100110,
+            name: 'Pets',
+            slug: 'pets',
+        },
+        {
+            id: 100111,
+            name: 'Pets - Level',
+            slug: 'pets-level',
+        },
+        {
+            id: 100112,
+            name: 'Pets - Quality',
+            slug: 'pets-quality',
         },
     ],
 
@@ -480,25 +491,20 @@ export const currencyItems: Record<number, number[]> = {
     // Miscellaneous
     // 1: [],
     // Miscellaneous > Pet Battles
-    100101: [
+    100110: [
         86143, // Battle Pet Bandage
         98112, // Lesser Pet Treat
         98114, // Pet Treat
         163036, // Polished Pet Charm
         null,
-        92741, // Flawless Battle-Stone
-        98715, // Marked Flawless Battle-Stone
-        92679, // Flawless Aquatic Battle-Stone
-        92675, // Flawless Beast Battle-Stone
-        92676, // Flawless Critter Battle-Stone
-        92683, // Flawless Dragonkin Battle-Stone
-        92665, // Flawless Elemental Battle-Stone
-        92677, // Flawless Flying Battle-Stone
-        92682, // Flawless Humanoid Battle-Stone
-        92678, // Flawless Magic Battle-Stone
-        92680, // Flawless Mechanical Battle-Stone
-        92681, // Flawless Undead Battle-Stone
-        null,
+        101529, // Celestial Coin (CT)
+        174360, // Shadowy Gem (BRD)
+        151191, // Old Bottle Cap (DM)
+        165835, // Pristine Gizmo (GN)
+        169665, // Cleansed Remains (ST)
+    ],
+    // Miscellaneous > Pets - Level
+    100111: [
         122457, // Ultimate Battle-Training Stone
         127755, // Fel-Touched Battle-Training Stone
         116424, // Aquatic Battle-Training Stone
@@ -511,6 +517,21 @@ export const currencyItems: Record<number, number[]> = {
         116422, // Magic Battle-Training Stone
         116417, // Mechanical Battle-Training Stone
         116423, // Undead Battle-Training Stone
+    ],
+    // Miscellanous > Pets - Quality
+    100112: [
+        92741, // Flawless Battle-Stone
+        98715, // Marked Flawless Battle-Stone
+        92679, // Flawless Aquatic Battle-Stone
+        92675, // Flawless Beast Battle-Stone
+        92676, // Flawless Critter Battle-Stone
+        92683, // Flawless Dragonkin Battle-Stone
+        92665, // Flawless Elemental Battle-Stone
+        92677, // Flawless Flying Battle-Stone
+        92682, // Flawless Humanoid Battle-Stone
+        92678, // Flawless Magic Battle-Stone
+        92680, // Flawless Mechanical Battle-Stone
+        92681, // Flawless Undead Battle-Stone
     ],
     // Miscellaneous > World Events
     100102: [
