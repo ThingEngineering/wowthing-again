@@ -116,6 +116,7 @@ interface BrowserStateIdk {
         showCharacterAs: 'level' | 'name';
         showCovenant: boolean;
         showEmptyRows: boolean;
+        showMaxLevels: boolean;
         xAxis: string[];
         yAxis: string[];
     };
@@ -292,6 +293,7 @@ const initialState: BrowserStateIdk = {
         showCharacterAs: 'level',
         showCovenant: false,
         showEmptyRows: false,
+        showMaxLevels: true,
         xAxis: [],
         yAxis: [],
     },
