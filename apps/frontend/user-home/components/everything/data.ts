@@ -93,6 +93,7 @@ export const everythingData: Record<string, EverythingData> = {
     'turbulent-timeways': {
         name: 'Turbulent Timeways',
         tag: 'event:turbulent-timeways',
+        achievementsKey: ['turbulent-timeways-hidden'],
         vendorsKey: ['timewalking', 'turbulent-timeways'],
     },
     'winter-veil': {

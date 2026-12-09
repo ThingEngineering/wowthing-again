@@ -792,4 +792,9 @@ export const extraCategories: ExtraAchievementCategory[] = [
         ],
         children: [],
     },
+    {
+        slug: 'turbulent-timeways',
+        achievementIds: [64207],
+        children: [],
+    },
 ];
