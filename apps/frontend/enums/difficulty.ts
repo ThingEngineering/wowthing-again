@@ -18,5 +18,6 @@ export enum Difficulty {
     DungeonTimewalking = 24,
     RaidTimewalking = 33,
     RaidMythicFlex = 233,
+    RaidLorewalking = 241,
     RaidWorld = 250,
 }
