@@ -19,26 +19,53 @@ import type { Character } from '@/types';
 
 const MAX_TIME = 2 ** 31 * 1000;
 
-export function homeSort(char: Character, sortingBy: string): string {
+const reverseMap = Object.fromEntries(
+    ['abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789'].flatMap((s) => {
+        const forward = s.split('');
+        const backward = forward.slice(0);
+        backward.reverse();
+
+        const result = [];
+        for (let i = 0; i < forward.length; i++) {
+            result.push([forward[i], backward[i]]);
+        }
+        return result;
+    })
+);
+
+export function homeSort(char: Character, sortingBy: string, isReversed: boolean): string {
+    const result = internalHomeSort(char, sortingBy);
+    return isReversed
+        ? result
+              .split('')
+              .map((c) => reverseMap[c] || c)
+              .join('')
+        : result;
+}
+
+function internalHomeSort(char: Character, sortingBy: string): string {
+    const padValue = (places: number, max: number, value: number) =>
+        leftPad(max - Math.floor(value), places, '0');
+
     if (sortingBy === 'gold') {
-        return leftPad(10_000_000 - char.gold, 8, '0');
+        return padValue(8, 10_000_000, char.gold);
     } else if (sortingBy === 'bagSpace') {
-        return leftPad(1000 - char.bagSlotsFree, 4, '0');
+        return padValue(4, 1_000, char.bagSlotsFree);
     } else if (sortingBy === 'bestItemLevel') {
-        return leftPad(
-            10000 -
-                Math.floor(parseFloat(char.bestItemLevels?.[char.activeSpecId]?.[0] || '0.0') * 10),
+        return padValue(
             5,
-            '0'
+            10_000,
+            Math.floor(parseFloat(char.bestItemLevels?.[char.activeSpecId]?.[0] || '0.0') * 10)
         );
     } else if (sortingBy === 'itemLevel') {
-        return leftPad(
-            10000 - Math.floor(parseFloat(char.calculatedItemLevel || '0.0') * 10),
+        return padValue(
             5,
-            '0'
+            10_000,
+
+            Math.floor(parseFloat(char.calculatedItemLevel || '0.0') * 10)
         );
     } else if (sortingBy === 'lastSeenAddon') {
-        return leftPad(MAX_TIME - (char.lastSeenAddon?.toMillis() || 0), 13, '0');
+        return padValue(13, MAX_TIME, char.lastSeenAddon?.toMillis() || 0);
     } else if (sortingBy === 'currentLocation') {
         // adding two spaces makes it sort before " > blah"
         return char.currentLocation + '  ' || 'ZZZZZ';
@@ -50,7 +77,7 @@ export function homeSort(char: Character, sortingBy: string): string {
             const resetTime = getNextWeeklyReset(char.weekly.keystoneScannedAt, char.realm.region);
             if (resetTime > timeState.slowTime) {
                 return (
-                    leftPad(100 - (char.weekly?.keystoneLevel || 0), 3, '0') +
+                    padValue(3, 100, char.weekly?.keystoneLevel || 0) +
                     (dungeonMap[char.weekly?.keystoneDungeon]?.abbreviation || 'ZZ')
                 );
             }
@@ -60,26 +87,26 @@ export function homeSort(char: Character, sortingBy: string): string {
     } else if (sortingBy === 'mythicPlusScore') {
         const season = Constants.mythicPlusSeason;
         const rating = char.mythicPlusSeasonScores?.[season] || char.raiderIo?.[season]?.all || 0;
-        return leftPad(Math.floor(100000 - rating * 10), 6, '0');
+        return padValue(6, 100_000, rating * 10);
     } else if (sortingBy === 'professionCooldowns') {
         const cooldownData = get(lazyStore).characters[char.id].professionCooldowns;
-        return leftPad(
-            100 - (cooldownData.total > 0 ? (cooldownData.have / cooldownData.total) * 100 : -1),
+        return padValue(
             3,
-            '0'
+            100,
+            cooldownData.total > 0 ? (cooldownData.have / cooldownData.total) * 100 : -1
         );
         // } else if (sortBy === 'professionWorkOrders') {
         //     const orderData = lazyStore.characters[char.id].professionWorkOrders;
-        //     return leftPad(10 - (orderData.total > 0 ? orderData.have : -1), 3, '0');
+        //     return padValue(3, 10, (orderData.total > 0 ? orderData.have : -1));
     } else if (sortingBy === 'restedExperience') {
         if (char.level === Constants.characterMaxLevel) {
             return '999';
         } else {
             const [rested] = getCharacterRested(timeState.time, char);
-            return leftPad(999 - parseInt(rested), 3, '0');
+            return padValue(3, 999, parseInt(rested));
         }
     } else if (sortingBy === 'statsSpeed') {
-        return leftPad(99999 - char.movementSpeed.total * 100, 5, '0');
+        return padValue(5, 99999, char.movementSpeed.total * 100);
     } else if (sortingBy === 'vaultMythicPlus') {
         if (char.weekly?.vault?.generatedRewards) {
             return '000|000|000';
@@ -94,9 +121,9 @@ export function homeSort(char: Character, sortingBy: string): string {
             getVaultItemLevel(getDungeonLevel(progress?.[2]))[0] || progress?.[2]?.progress || 0,
         ];
         return [
-            leftPad(900 - levels[0], 3, '0'),
-            leftPad(900 - levels[1], 3, '0'),
-            leftPad(900 - levels[2], 3, '0'),
+            padValue(3, 900, levels[0]),
+            padValue(3, 900, levels[1]),
+            padValue(3, 900, levels[2]),
         ].join('|');
     } else if (sortingBy === 'vaultRaid') {
         if (char.weekly?.vault?.generatedRewards) {
@@ -107,9 +134,9 @@ export function homeSort(char: Character, sortingBy: string): string {
 
         const progress = char.isMaxLevel ? char.weekly?.vault?.raidProgress : [];
         return [
-            leftPad(900 - getRaidVaultItemLevel(progress?.[0])[0], 3, '0'),
-            leftPad(900 - getRaidVaultItemLevel(progress?.[1])[0], 3, '0'),
-            leftPad(900 - getRaidVaultItemLevel(progress?.[2])[0], 3, '0'),
+            padValue(3, 900, getRaidVaultItemLevel(progress?.[0])[0]),
+            padValue(3, 900, getRaidVaultItemLevel(progress?.[1])[0]),
+            padValue(3, 900, getRaidVaultItemLevel(progress?.[2])[0]),
         ].join('|');
     } else if (sortingBy === 'vaultWorld') {
         if (char.weekly?.vault?.generatedRewards) {
@@ -125,9 +152,9 @@ export function homeSort(char: Character, sortingBy: string): string {
             getWorldTier(progress?.[2]?.level)[0] || progress?.[2]?.progress || 0,
         ];
         return [
-            leftPad(900 - levels[0], 3, '0'),
-            leftPad(900 - levels[1], 3, '0'),
-            leftPad(900 - levels[2], 3, '0'),
+            padValue(3, 900, levels[0]),
+            padValue(3, 900, levels[1]),
+            padValue(3, 900, levels[2]),
         ].join('|');
     } else if (sortingBy.startsWith('currencies:')) {
         const currencyId = parseInt(sortingBy.split(':')[1]);
@@ -135,17 +162,17 @@ export function homeSort(char: Character, sortingBy: string): string {
             currencyId > 1_000_000
                 ? char.getItemCount(currencyId - 1_000_000)
                 : char.currencies?.[currencyId]?.quantity || 0;
-        return leftPad(100_000_000 - value, 9, '0');
+        return padValue(9, 100_000_000, value);
     } else if (sortingBy.startsWith('items:')) {
         const itemId = parseInt(sortingBy.split(':')[1]);
-        return leftPad(1000000 - char.getItemCount(itemId), 7, '0');
+        return padValue(7, 1_000_000, char.getItemCount(itemId));
     } else if (sortingBy.startsWith('lockouts:')) {
         const lockoutKey = sortingBy.split(':')[1];
         const lockout = char.lockouts?.[lockoutKey];
         if (lockout?.locked === true) {
             return [
-                leftPad(100 - lockout.defeatedBosses, 3, '0'),
-                leftPad(100 - lockout.maxBosses, 3, '0'),
+                padValue(3, 100, lockout.defeatedBosses),
+                padValue(3, 100, lockout.maxBosses),
             ].join('|');
         } else {
             return '999|999';
@@ -169,7 +196,7 @@ export function homeSort(char: Character, sortingBy: string): string {
                 }
             }
         }
-        return leftPad(10_000 - value, 5, '0');
+        return padValue(5, 10_000, value);
     } else if (sortingBy.startsWith('tasks:')) {
         const fullTaskName = sortingBy.split(':').splice(1).join(':');
         const [, choreName] = fullTaskName.split('|', 2);
@@ -192,6 +219,6 @@ export function homeSort(char: Character, sortingBy: string): string {
             }
         }
 
-        return leftPad(1000000 - value, 7, '0');
+        return padValue(7, 1000000, value);
     }
 }

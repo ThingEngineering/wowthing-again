@@ -15,4 +15,10 @@
     ) as SidebarItem[];
 </script>
 
-<Sidebar alwaysExpand={true} baseUrl="/currencies" items={categories} width="12rem" />
+<Sidebar
+    baseUrl="/currencies"
+    items={categories}
+    width="12rem"
+    alwaysExpand={true}
+    scrollable={true}
+/>

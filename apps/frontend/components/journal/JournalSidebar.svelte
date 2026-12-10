@@ -2,12 +2,12 @@
     import { wowthingData } from '@/shared/stores/data';
     import { lazyState } from '@/user-home/state/lazy';
     import type { SidebarItem } from '@/shared/components/sub-sidebar/types';
+    import { settingsState } from '@/shared/state/settings.svelte';
     import type { JournalDataTier } from '@/types/data';
 
     import ProgressBar from '@/components/common/ProgressBar.svelte';
     import Settings from '@/components/common/SidebarCollectingSettings.svelte';
     import Sidebar from '@/shared/components/sub-sidebar/SubSidebar.svelte';
-    import { settingsState } from '@/shared/state/settings.svelte';
     import getPercentClass from '@/utils/get-percent-class';
 
     let categories = $derived.by(

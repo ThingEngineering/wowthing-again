@@ -66,6 +66,14 @@ export function processAchievementsData(rawData: RawAchievements): DataAchieveme
                 achievementIds: [],
                 children: [],
             };
+        } else if (extraCategory.slug === 'turbulent-timeways') {
+            slugCat = {
+                id: 1_000_003,
+                name: 'Turbulent Timeways',
+                slug: 'turbulent-timeways-hidden',
+                achievementIds: [],
+                children: [],
+            };
         } else {
             slugCat = reputations?.children.find((child) => child.slug === extraCategory.slug);
         }

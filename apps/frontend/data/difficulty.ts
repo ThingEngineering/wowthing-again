@@ -84,6 +84,7 @@ export const difficulties: DifficultyData[] = [
     new DifficultyData(Difficulty.RaidEvent, 'Event?', 'E', InstanceType.Raid, 40, 40),
     new DifficultyData(Difficulty.RaidTimewalking, 'Timewalking', 'T', InstanceType.Raid, 10, 30),
     new DifficultyData(Difficulty.RaidMythicFlex, 'Mythic Flex', 'MF', InstanceType.Raid, 15, 25),
+    new DifficultyData(Difficulty.RaidLorewalking, 'Lorewalking', 'LW', InstanceType.Raid, 10, 10),
     new DifficultyData(Difficulty.RaidWorld, 'World', 'W', InstanceType.Raid, 5, 40),
 ];
 

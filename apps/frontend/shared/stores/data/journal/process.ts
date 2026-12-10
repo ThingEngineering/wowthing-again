@@ -45,66 +45,64 @@ export function processJournalData(rawData: RawJournal): DataJournal {
 
         let order = (tierIndex + 1) * 100;
         for (const instance of tier.instances.filter((instance) => instance !== null)) {
-            if (instance.encountersRaw !== null) {
-                data.instanceById[instance.id] = instance;
+            if (instance.encountersRaw === null) {
+                continue;
+            }
 
-                instance.order = order--;
+            data.instanceById[instance.id] = instance;
 
-                instance.encounters = instance.encountersRaw.map(
-                    (encounterArray) => new JournalDataEncounter(...encounterArray)
-                );
-                instance.encountersRaw = null;
+            instance.order = order--;
 
-                // Zul'Gurub hack to fix difficulties
-                if (instance.id === 76) {
-                    for (const encounter of instance.encounters) {
-                        for (const group of encounter.groups) {
-                            for (const item of group.items) {
-                                for (const appearance of item.appearances) {
-                                    if (xor([3, 4, 5, 6], appearance.difficulties).length === 0) {
-                                        appearance.difficulties.length = 0;
-                                        appearance.difficulties.push(1, 2);
-                                    }
+            instance.encounters = instance.encountersRaw.map(
+                (encounterArray) => new JournalDataEncounter(...encounterArray)
+            );
+            instance.encountersRaw = null;
+
+            // Zul'Gurub hack to fix difficulties
+            if (instance.id === 76) {
+                for (const encounter of instance.encounters) {
+                    for (const group of encounter.groups) {
+                        for (const item of group.items) {
+                            for (const appearance of item.appearances) {
+                                if (xor([3, 4, 5, 6], appearance.difficulties).length === 0) {
+                                    appearance.difficulties.length = 0;
+                                    appearance.difficulties.push(1, 2);
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                const difficulties = uniq(
-                    instance.encounters
-                        .map((encounter) =>
-                            encounter.groups.map((group) =>
-                                group.items.map((item) =>
-                                    item.appearances.map((appearance) => appearance.difficulties)
-                                )
+            const difficulties = uniq(
+                instance.encounters
+                    .map((encounter) =>
+                        encounter.groups.map((group) =>
+                            group.items.map((item) =>
+                                item.appearances.map((appearance) => appearance.difficulties)
                             )
                         )
-                        .flat(Infinity)
-                );
+                    )
+                    .flat(Infinity)
+            );
 
-                const withoutRaid = without(difficulties, ...raidDifficulties);
+            const withoutRaid = without(difficulties, ...raidDifficulties);
 
-                if (worldBossInstanceIds.indexOf(instance.id) >= 0) {
-                    const wbInstance = {
-                        ...instance,
-                        name: tier.name,
-                        slug: tier.slug,
-                    };
-                    extraTiers[2].instances.push(wbInstance);
-                    instance.isRaid = true;
-                } else if (withoutRaid.length === 0) {
-                    extraTiers[1].subTiers[extraTiers[1].subTiers.length - 1].instances.push(
-                        instance
-                    );
-                    instance.isRaid = true;
-                } else {
-                    // Possibly not all dungeons but close enough
-                    extraTiers[0].subTiers[extraTiers[0].subTiers.length - 1].instances.push(
-                        instance
-                    );
-                    instance.isRaid = false;
-                }
+            if (worldBossInstanceIds.indexOf(instance.id) >= 0) {
+                const wbInstance = {
+                    ...instance,
+                    name: tier.name,
+                    slug: tier.slug,
+                };
+                extraTiers[2].instances.push(wbInstance);
+                instance.isRaid = true;
+            } else if (withoutRaid.length === 0) {
+                extraTiers[1].subTiers[extraTiers[1].subTiers.length - 1].instances.push(instance);
+                instance.isRaid = true;
+            } else {
+                // Possibly not all dungeons but close enough
+                extraTiers[0].subTiers[extraTiers[0].subTiers.length - 1].instances.push(instance);
+                instance.isRaid = false;
             }
         }
     }

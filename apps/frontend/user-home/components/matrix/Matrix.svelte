@@ -33,7 +33,10 @@
     let yKeys: string[];
     $: {
         const characters = userState.general.visibleCharacters.filter(
-            (char) => char.level >= browserState.current.matrix.minLevel
+            (char) =>
+                char.level >= browserState.current.matrix.minLevel &&
+                (char.level < Constants.characterMaxLevel ||
+                    browserState.current.matrix.showMaxLevels)
         );
 
         const realmMap: Record<number, StaticDataRealm> = {};
@@ -360,8 +363,10 @@
                         (browserState.current.matrix.xAxis.indexOf(value) === -1 &&
                             browserState.current.matrix.xAxis.length >= 2)}
                     {value}
-                    bind:bindGroup={browserState.current.matrix.xAxis}>{label}</GroupedCheckbox
+                    bind:bindGroup={browserState.current.matrix.xAxis}
                 >
+                    {label}
+                </GroupedCheckbox>
             {/each}
         </div>
 
@@ -375,8 +380,10 @@
                         (browserState.current.matrix.yAxis.indexOf(value) === -1 &&
                             browserState.current.matrix.yAxis.length >= 3)}
                     {value}
-                    bind:bindGroup={browserState.current.matrix.yAxis}>{label}</GroupedCheckbox
+                    bind:bindGroup={browserState.current.matrix.yAxis}
                 >
+                    {label}
+                </GroupedCheckbox>
             {/each}
         </div>
 
@@ -409,6 +416,15 @@
                 bind:value={browserState.current.matrix.showEmptyRows}
             >
                 Show empty rows
+            </CheckboxInput>
+        </div>
+
+        <div class="options-container background-box">
+            <CheckboxInput
+                name="show_max_levels"
+                bind:value={browserState.current.matrix.showMaxLevels}
+            >
+                Show max levels
             </CheckboxInput>
         </div>
     </div>
