@@ -1,5 +1,5 @@
 <script lang="ts" generics="TItem extends SidebarItem">
-    import { link, replace, router } from 'svelte-spa-router';
+    import { replace, router } from 'svelte-spa-router';
     import active from 'svelte-spa-router/active';
 
     import { iconStrings } from '@/data/icons';
@@ -190,12 +190,13 @@
 {#if item}
     {#key url}
         <a
-            href={url}
+            href={`#${url}`}
             style="--minusWidth: {minusWidth}"
             style:--subtree-depth={parentItems.length}
             class:noVisitRoot={actualNoVisitRoot}
             data-info={data}
-            use:link
+            // uses `addEventListener` which breaks the expand/collapse onclick
+            // use:link
             use:active={new RegExp(activeRegex)}
             use:componentTooltip={{
                 component: Tooltip,
@@ -211,13 +212,17 @@
                     class="drop-shadow decoration"
                     class:decoration-children={anyChildren}
                     class:quality2={(item.children?.length ?? 0) === 0}
-                    class:quality3={item.children?.length > 0}>{@html decoration}</span
+                    class:quality3={item.children?.length > 0}
                 >
+                    {@html decoration}
+                </span>
             {:else if percent >= 0}
                 <span
                     class="drop-shadow decoration {getPercentClass(percent)}"
-                    class:decoration-children={anyChildren}>{Math.floor(percent).toFixed(0)} %</span
+                    class:decoration-children={anyChildren}
                 >
+                    {Math.floor(percent).toFixed(0)} %
+                </span>
             {/if}
 
             {#if item.children?.length > 0}
