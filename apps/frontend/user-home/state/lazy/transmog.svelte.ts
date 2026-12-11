@@ -1,18 +1,25 @@
+import groupBy from 'lodash/groupBy';
+
 import { weaponInventoryTypes } from '@/enums/inventory-type';
+import { ItemQuality } from '@/enums/item-quality';
 import { wowthingData } from '@/shared/stores/data';
 import { settingsState } from '@/shared/state/settings.svelte';
 import { UserCount } from '@/types/user-count';
 import { fixedInventoryType } from '@/utils/fixed-inventory-type';
+import { getNumberKeyedEntries } from '@/utils/get-number-keyed-entries';
 import getSkipClasses from '@/utils/get-skip-classes';
 import type { ManualDataTransmogCategory } from '@/types/data/manual/transmog';
 
 import { userState } from '../user';
-import { ItemQuality } from '@/enums/item-quality';
-import groupBy from 'lodash/groupBy';
-import { getNumberKeyedEntries } from '@/utils/get-number-keyed-entries';
 
 // [hasAny, [hasAppearance, hasSource, itemId, modifier, appearanceId]]
-export type TransmogSlot = [boolean, boolean, number, number, number];
+export type TransmogSlot = [
+    hasAppearance: boolean,
+    hasSource: boolean,
+    itemId: number,
+    modifier: number,
+    appearanceId: number,
+];
 // [hasAppearance, slots?]
 export type TransmogSlotData = Record<number, [boolean, TransmogSlot[]?]>;
 
