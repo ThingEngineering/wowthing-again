@@ -159,7 +159,7 @@ export class Character implements ContainsItems, HasNameAndRealm {
     public highestItemLevel: Record<number, number> = $state({});
     public knownSpells: number[] = $state([]);
     public lockouts: Record<string, CharacterLockout> = $state({});
-    public mythicPlus: CharacterMythicPlus;
+    public mythicPlus: CharacterMythicPlus = $state(null);
     public mythicPlusAddon: Record<number, CharacterMythicPlusAddon> = $state({});
     public paragons: Record<number, CharacterReputationParagon> = $state({});
     public patronOrders: Record<number, CharacterPatronOrder[]> = $state({});
@@ -168,7 +168,7 @@ export class Character implements ContainsItems, HasNameAndRealm {
     // public professionTraits: Record<number, Record<number, number>> = $state({});
     public raiderIo: Record<number, CharacterRaiderIoSeason> = $state({});
     public reputations: Record<number, number> = $state({});
-    public shadowlands: CharacterShadowlands;
+    public shadowlands: CharacterShadowlands = $state(null);
 
     init(
         id: number,
