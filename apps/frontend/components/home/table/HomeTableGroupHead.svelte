@@ -9,6 +9,7 @@
     import type { Character } from '@/types';
     import type { GroupByContext } from '@/utils/get-character-group-func';
 
+    import HeadAnima from './head/HomeTableHeadAnima.svelte';
     import HeadBagSpace from '@/components/character-table/head/BagSpace.svelte';
     import HeadCovenant from './head/HomeTableHeadCovenant.svelte';
     import HeadCurrencies from './head/HomeTableHeadCurrencies.svelte';
@@ -132,14 +133,18 @@
         {@const getSortState = getGetSortState(field)}
         {@const setSortState = getSetSortState(field)}
 
-        {#if field === 'bagSpace'}
+        {#if field === 'anima'}
+            <HeadAnima {getSortState} {setSortState} />
+        {:else if field === 'bagSpace'}
             <HeadBagSpace {getSortState} {setSortState} />
         {:else if field === 'bestItemLevel'}
             <td
                 class="sortable sorted-{getSortState()}"
                 data-tooltip="Best Item Level"
-                onclick={() => setSortState()}>Best</td
+                onclick={() => setSortState()}
             >
+                Best
+            </td>
         {:else if field === 'covenant'}
             <HeadCovenant />
         {:else if field === 'currencies'}
@@ -163,8 +168,10 @@
             <td
                 class="sortable sorted-{getSortState()}"
                 data-tooltip="Equipped Item Level"
-                onclick={() => setSortState()}>Equip</td
+                onclick={() => setSortState()}
             >
+                Equip
+            </td>
         {:else if field === 'items'}
             {#if !isPublic}
                 <HeadItems {getSortState} {setSortState} />
@@ -202,8 +209,10 @@
             <td
                 class="sortable sorted-{getSortState()}"
                 data-tooltip="Profession Cooldowns"
-                onclick={() => setSortState()}>CDs</td
+                onclick={() => setSortState()}
             >
+                CDs
+            </td>
         {:else if field === 'professionEquipment'}
             <td>Equip</td>
         {:else if field === 'professionMoxie'}
@@ -212,8 +221,10 @@
             <td
                 class="sortable sorted-{getSortState()}"
                 data-tooltip="Profession Work Orders"
-                onclick={() => setSortState()}>WOs</td
+                onclick={() => setSortState()}
             >
+                WOs
+            </td>
         {:else if field === 'professions'}
             <td>Professions</td>
         {:else if field === 'professionsV2'}
@@ -233,17 +244,17 @@
         {:else if field === 'tasks'}
             <HeadTasks characters={group} {getSortState} {setSortState} />
         {:else if field === 'vaultMythicPlus'}
-            <td class="sortable sorted-{getSortState()}" onclick={() => setSortState()}
-                >Dungeon <IconifyWrapper icon={iconLibrary.mdiSafeSquareOutline} /></td
-            >
+            <td class="sortable sorted-{getSortState()}" onclick={() => setSortState()}>
+                Dungeon <IconifyWrapper icon={iconLibrary.mdiSafeSquareOutline} />
+            </td>
         {:else if field === 'vaultRaid'}
-            <td class="sortable sorted-{getSortState()}" onclick={() => setSortState()}
-                >Raid <IconifyWrapper icon={iconLibrary.mdiSafeSquareOutline} /></td
-            >
+            <td class="sortable sorted-{getSortState()}" onclick={() => setSortState()}>
+                Raid <IconifyWrapper icon={iconLibrary.mdiSafeSquareOutline} />
+            </td>
         {:else if field === 'vaultWorld'}
-            <td class="sortable sorted-{getSortState()}" onclick={() => setSortState()}
-                >World <IconifyWrapper icon={iconLibrary.mdiSafeSquareOutline} /></td
-            >
+            <td class="sortable sorted-{getSortState()}" onclick={() => setSortState()}>
+                World <IconifyWrapper icon={iconLibrary.mdiSafeSquareOutline} />
+            </td>
         {:else if !removedHomeChoices.has(field)}
             <td>&nbsp;</td>
         {/if}

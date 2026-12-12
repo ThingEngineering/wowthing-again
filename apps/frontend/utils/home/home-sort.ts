@@ -49,6 +49,8 @@ function internalHomeSort(char: Character, sortingBy: string): string {
 
     if (sortingBy === 'gold') {
         return padValue(8, 10_000_000, char.gold);
+    } else if (sortingBy === 'anima') {
+        return padValue(7, 1_000_000, char.animaFromItems);
     } else if (sortingBy === 'bagSpace') {
         return padValue(4, 1_000, char.bagSlotsFree);
     } else if (sortingBy === 'bestItemLevel') {

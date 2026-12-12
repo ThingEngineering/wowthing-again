@@ -387,7 +387,7 @@ export class Character implements ContainsItems, HasNameAndRealm {
         initializeContainsItems(this, items);
 
         for (const [itemId, itemIdItems] of getNumberKeyedEntries(this.itemsById)) {
-            this._itemCounts[itemId] = itemIdItems.reduce((a, b) => a + b.count, 0);
+            this._itemCounts[itemId] = itemIdItems.reduce((acc, items) => acc + items.count, 0);
         }
 
         for (const equippedItem of Object.values(this.equippedItems)) {
@@ -690,6 +690,14 @@ export class Character implements ContainsItems, HasNameAndRealm {
     knowsProfessionAbility(abilityId: number): boolean {
         return this.allProfessionAbilities.has(abilityId);
     }
+
+    public animaFromItems = $derived.by(() => {
+        let value = 0;
+        for (const [itemId, anima] of getNumberKeyedEntries(wowthingData.items.givesAnima)) {
+            value += (this._itemCounts[itemId] || 0) * anima;
+        }
+        return value;
+    });
 
     public gemIds = $derived.by(() => {
         return Object.values(this.equippedItems)

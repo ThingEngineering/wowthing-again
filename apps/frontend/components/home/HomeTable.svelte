@@ -11,6 +11,7 @@
 
     import CharacterTable from '@/components/character-table/CharacterTable.svelte';
     import GroupHead from './table/HomeTableGroupHead.svelte';
+    import RowAnima from './table/row/HomeTableRowAnima.svelte';
     import RowBagSpace from '../character-table/row/BagSpace.svelte';
     import RowBestItemLevel from '@/components/character-table/row/BestItemLevel.svelte';
     import RowCovenant from './table/row/HomeTableRowCovenant.svelte';
@@ -61,6 +62,7 @@
     setHomeContext(() => ({ activeView }));
 
     const fieldComponent: Record<string, Component<CharacterProps, unknown, ''>> = {
+        anima: RowAnima,
         bagSpace: RowBagSpace,
         bestItemLevel: RowBestItemLevel,
         covenant: RowCovenant,
