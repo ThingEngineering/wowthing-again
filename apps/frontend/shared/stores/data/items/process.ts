@@ -6,6 +6,7 @@ import { ItemBonusType } from '@/enums/item-bonus-type';
 import { StatType } from '@/enums/stat-type';
 import { ItemDataItem, DataItemBonus, DataItemSet } from '@/types/data/item';
 import { DataCurve, DataItemOffsetCurve, DataItemScalingConfig } from '@/types/data/item/curve';
+import { getNumberKeyedEntries } from '@/utils/get-number-keyed-entries';
 import { DataItems, type RawItems } from './types';
 
 export function processItemsData(rawData: RawItems): DataItems {
@@ -59,17 +60,21 @@ export function processItemsData(rawData: RawItems): DataItems {
     }
     console.timeEnd('rawItems');
 
-    for (const [craftingQuality, itemIds] of Object.entries(rawData.craftingQualities)) {
-        const quality = parseInt(craftingQuality);
+    for (const [craftingQuality, itemIds] of getNumberKeyedEntries(rawData.craftingQualities)) {
         for (const itemId of itemIds) {
-            data.items.get(itemId).craftingQuality = quality;
+            data.items.get(itemId).craftingQuality = craftingQuality;
         }
     }
 
-    for (const [limitCategory, itemIds] of Object.entries(rawData.limitCategoryItems)) {
-        const category = parseInt(limitCategory);
+    for (const [anima, itemIds] of getNumberKeyedEntries(rawData.givesAnima)) {
         for (const itemId of itemIds) {
-            data.items.get(itemId).limitCategory = category;
+            data.givesAnima[itemId] = anima;
+        }
+    }
+
+    for (const [limitCategory, itemIds] of getNumberKeyedEntries(rawData.limitCategoryItems)) {
+        for (const itemId of itemIds) {
+            data.items.get(itemId).limitCategory = limitCategory;
         }
     }
 

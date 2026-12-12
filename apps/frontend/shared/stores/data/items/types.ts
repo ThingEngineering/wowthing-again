@@ -28,6 +28,7 @@ export interface RawItems {
     bonusIdToModifiedCrafting: Record<number, DataItemModifiedCrafting>;
     completesQuest: Record<number, number[]>;
     craftingQualities: Record<number, number[]>;
+    givesAnima: Record<number, number[]>;
     itemBonusListGroups: Record<number, Record<number, number[]>>;
     itemConversionEntries: Record<number, number[]>;
     itemRequiredSkills: Record<number, [number, number]>;
@@ -64,6 +65,7 @@ export class DataItems {
     public teachesTransmog: RawItems['teachesTransmog'];
 
     public appearanceToItems: Record<number, [number, number][]> = {};
+    public givesAnima: Record<number, number> = {};
     public items: Map<number, ItemDataItem> = new Map();
     public itemBonuses: Record<number, DataItemBonus> = {};
     public itemBonusAvoidance: Set<number> = new Set();

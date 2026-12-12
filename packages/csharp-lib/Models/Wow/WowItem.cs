@@ -29,6 +29,7 @@ public class WowItem
     public short RequiredSkillRank { get; set; }
     public short LimitCategory { get; set; }
     public short CraftingQuality { get; set; }
+    public short GivesAnima { get; set; }
 
     [Required]
     public short[] Sockets { get; set; } = [];

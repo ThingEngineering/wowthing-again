@@ -159,7 +159,7 @@ export class Character implements ContainsItems, HasNameAndRealm {
     public highestItemLevel: Record<number, number> = $state({});
     public knownSpells: number[] = $state([]);
     public lockouts: Record<string, CharacterLockout> = $state({});
-    public mythicPlus: CharacterMythicPlus;
+    public mythicPlus: CharacterMythicPlus = $state(null);
     public mythicPlusAddon: Record<number, CharacterMythicPlusAddon> = $state({});
     public paragons: Record<number, CharacterReputationParagon> = $state({});
     public patronOrders: Record<number, CharacterPatronOrder[]> = $state({});
@@ -168,7 +168,7 @@ export class Character implements ContainsItems, HasNameAndRealm {
     // public professionTraits: Record<number, Record<number, number>> = $state({});
     public raiderIo: Record<number, CharacterRaiderIoSeason> = $state({});
     public reputations: Record<number, number> = $state({});
-    public shadowlands: CharacterShadowlands;
+    public shadowlands: CharacterShadowlands = $state(null);
 
     init(
         id: number,
@@ -387,7 +387,7 @@ export class Character implements ContainsItems, HasNameAndRealm {
         initializeContainsItems(this, items);
 
         for (const [itemId, itemIdItems] of getNumberKeyedEntries(this.itemsById)) {
-            this._itemCounts[itemId] = itemIdItems.reduce((a, b) => a + b.count, 0);
+            this._itemCounts[itemId] = itemIdItems.reduce((acc, items) => acc + items.count, 0);
         }
 
         for (const equippedItem of Object.values(this.equippedItems)) {
@@ -690,6 +690,14 @@ export class Character implements ContainsItems, HasNameAndRealm {
     knowsProfessionAbility(abilityId: number): boolean {
         return this.allProfessionAbilities.has(abilityId);
     }
+
+    public animaFromItems = $derived.by(() => {
+        let value = 0;
+        for (const [itemId, anima] of getNumberKeyedEntries(wowthingData.items.givesAnima)) {
+            value += (this._itemCounts[itemId] || 0) * anima;
+        }
+        return value;
+    });
 
     public gemIds = $derived.by(() => {
         return Object.values(this.equippedItems)

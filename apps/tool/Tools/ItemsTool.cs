@@ -146,18 +146,24 @@ public class ItemsTool
             .ToDictionaryAsync(wib => wib.Id);
 
         var completesQuestMap = new Dictionary<int, int[]>(); // itemId -> [questIds]
+        var givesAnimaMap = new Dictionary<int, short>(); // itemId -> anima
         var requiredSkillMap = new Dictionary<int, int[]>(); // itemId -> [skillId, skillLevel]
         var teachesDecorMap = new Dictionary<int, int[]>(); // itemId -> [decorIds]
         var teachesSpellMap = new Dictionary<int, int[]>(); // itemId -> [spellIds]
         var teachesTransmogIllusionMap = new Dictionary<int, int[]>(); // itemId -> [transmogIllusionIds]
         var teachesTransmogSetMap = new Dictionary<int, int>(); // itemId -> [transmogSetIds]
-        foreach (var item in _itemMap.Values)
+        foreach (var item in _itemMap.Values.OrderBy(item => item.Id))
         {
             if (item.CompletesQuestIds.Length > 0)
             {
                 completesQuestMap[item.Id] = item.CompletesQuestIds
                     .Where(id => id != 39609 && id != 39610) // Hallow's End/Winter Veil HQTs?
                     .ToArray();
+            }
+
+            if (item.GivesAnima > 0)
+            {
+                givesAnimaMap[item.Id] = item.GivesAnima;
             }
 
             if (item.RequiredSkill > 0)
@@ -258,6 +264,16 @@ public class ItemsTool
             TeachesIllusion = teachesTransmogIllusionMap,
             TeachesSpell = teachesSpellMap,
             TeachesTransmog = teachesTransmogSetMap,
+
+            GivesAnima = givesAnimaMap
+                .GroupBy(kvp => kvp.Value)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group
+                        .Select(item => item.Key)
+                        .Order()
+                        .ToArray()
+                    ),
 
             RawCurves = await LoadCurves(),
             RawItemOffsetCurves = await LoadItemOffsetCurves(),

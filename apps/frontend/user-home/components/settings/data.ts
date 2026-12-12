@@ -11,6 +11,7 @@ export const commonChoices: SettingsChoice[] = [
 ];
 
 export const homeChoices: SettingsChoice[] = [
+    { id: 'anima', name: 'Anima Items' },
     { id: 'bagSpace', name: 'Bag Space' },
     { id: 'covenant', name: 'Covenant' },
     { id: 'currencies', name: 'Currencies' },

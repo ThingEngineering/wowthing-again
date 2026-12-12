@@ -16,6 +16,7 @@ public class RedisItems
     public Dictionary<int, RedisReagentBonus> BonusIdToModifiedCrafting { get; set; }
     public Dictionary<int, int[]> CompletesQuest { get; set; }
     public Dictionary<short, int[]> CraftingQualities { get; set; }
+    public Dictionary<short, int[]> GivesAnima { get; set; }
     public Dictionary<int, Dictionary<int, List<int>>> ItemBonusListGroups { get; set; }
     public Dictionary<short, int[]> ItemConversionEntries { get; set; }
     public Dictionary<int, int[]> ItemRequiredSkills { get; set; }

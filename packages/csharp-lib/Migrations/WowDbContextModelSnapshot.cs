@@ -3167,6 +3167,10 @@ namespace Wowthing.Lib.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("flags");
 
+                    b.Property<short>("GivesAnima")
+                        .HasColumnType("smallint")
+                        .HasColumnName("gives_anima");
+
                     b.Property<short>("InventoryType")
                         .HasColumnType("smallint")
                         .HasColumnName("inventory_type");

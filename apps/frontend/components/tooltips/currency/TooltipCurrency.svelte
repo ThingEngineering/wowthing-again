@@ -13,14 +13,17 @@
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
     type Props = {
+        animaFromItems?: boolean;
         currency?: StaticDataCurrency;
         item?: ItemDataItem;
         itemId?: number;
     };
-    let { currency, item, itemId }: Props = $props();
+    let { animaFromItems, currency, item, itemId }: Props = $props();
 
     let [currencyName, iconName, quality] = $derived.by(() => {
-        if (currency) {
+        if (animaFromItems) {
+            return ['Anima From Items', 'item/189865', 1];
+        } else if (currency) {
             return [currency.name, currency.imageName, 1];
         } else if (item) {
             return [item.name, item.imageName, item.quality];
@@ -44,13 +47,20 @@
         if (currency?.isAccountWide) {
             ret.push([null, userState.accountCurrency(currency.id)?.quantity || 0]);
         } else {
-            if (!currency && !item && !itemId) {
+            if (animaFromItems) {
+                const warbankCacheCount = (
+                    userState.general.warbankItemsByItemId[188198] || []
+                ).reduce((acc, item) => acc + item.count, 0);
+                ret.push([null, warbankCacheCount * 1000]);
+            } else if (!currency && !item && !itemId) {
                 ret.push([null, userState.general.warbankGold || 0]);
             }
 
             for (const character of userState.general.visibleCharacters) {
                 let quantity: number;
-                if (currency) {
+                if (animaFromItems) {
+                    quantity = character.animaFromItems;
+                } else if (currency) {
                     quantity = character.currencies?.[currency.id]?.quantity || 0;
                 } else if (item) {
                     quantity = character.getItemCount(item.id);

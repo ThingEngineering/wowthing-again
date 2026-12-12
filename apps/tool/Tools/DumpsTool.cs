@@ -26,6 +26,7 @@ public class DumpsTool
     private readonly JankTimer _timer = new();
 
     private readonly Dictionary<int, List<int>> _completeQuestByItemId = new();
+    private readonly Dictionary<int, short> _giveAnimaByItemId = new();
     private readonly Dictionary<int, int> _houseExteriorToItemId = new();
     private readonly Dictionary<int, List<int>> _teachDecorByItemId = new();
     private readonly Dictionary<int, List<int>> _teachSpellByItemId = new ();
@@ -1037,6 +1038,8 @@ public class DumpsTool
             dbItem.Stackable = itemSparse.Stackable;
             dbItem.Unique = (short)(itemSparse.MaxCount & 0x7FFF);
 
+            dbItem.GivesAnima = _giveAnimaByItemId.GetValueOrDefault(itemSparse.ID, (short)0);
+
             dbItem.Sockets = itemSparse.SocketTypes.Where(socketType => socketType > 0).ToArray();
 
             dbItem.TeachesDecorIds = _teachDecorByItemId.GetValueOrDefault(item.ID, []).Distinct().Order().ToArray();
@@ -1355,6 +1358,8 @@ public class DumpsTool
                     continue;
                 }
 
+                bool hasAnima = Hardcoded.AnimaSpells.TryGetValue(dumpItemEffect.SpellID, out short anima);
+
                 foreach (var spellEffect in spellEffects)
                 {
                     // if (!Enum.IsDefined(typeof(WowSpellEffectEffect), spellEffect.Effect))
@@ -1378,6 +1383,11 @@ public class DumpsTool
 
                     foreach (var itemXItemEffect in itemXItemEffects)
                     {
+                        if (hasAnima)
+                        {
+                            _giveAnimaByItemId[itemXItemEffect.ItemID] = anima;
+                        }
+
                         if (!newMap.TryGetValue(itemXItemEffect.ItemID, out var newItemEffect))
                         {
                             newItemEffect = newMap[itemXItemEffect.ItemID] = new()

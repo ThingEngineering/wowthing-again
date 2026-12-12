@@ -87,6 +87,7 @@ public class ApplicationUserSettings
     };
     private readonly HashSet<string> _validHomeFields = new()
     {
+        "anima",
         "bagSpace",
         "bestItemLevel",
         "callings",
