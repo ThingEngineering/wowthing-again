@@ -73,7 +73,12 @@
                     thingData.quality =
                         thing.quality || wowthingData.items.items.get(thing.id)?.quality || 0;
 
-                    if (thing.type === RewardType.Mount) {
+                    if (group.name === 'Decor') console.log($state.snapshot(thing));
+
+                    if (thing.type === RewardType.Decor) {
+                        thingData.linkType = 'decor';
+                        thingData.linkId = thing.id;
+                    } else if (thing.type === RewardType.Mount) {
                         thingData.linkType = 'spell';
                         thingData.linkId = wowthingData.static.mountById.get(thing.id)?.spellId;
                     } else if (thing.type === RewardType.Pet) {

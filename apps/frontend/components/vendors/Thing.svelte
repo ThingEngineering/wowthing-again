@@ -19,6 +19,7 @@
     import SpecializationIcon from '@/shared/components/icons/SpecializationIcon.svelte';
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
+    import { LookupType } from '@/enums/lookup-type';
 
     type Props = {
         intersected?: boolean;
@@ -125,7 +126,10 @@
 >
     {#if intersected}
         {@const teachesTransmog = wowthingData.items.teachesTransmog[thing.item.id]}
-        {@const item = wowthingData.items.items.get(thing.item.id)}
+        {@const item =
+            thing.lookupType === LookupType.Decor
+                ? null
+                : wowthingData.items.items.get(thing.item.id)}
         {@const classes = getClassesFromMask(item?.classMask || 0)}
         {@const requiredProfession = wowthingData.static.requiredProfessionByItemId.get(
             thing.item.id

@@ -276,6 +276,7 @@ const dbResetTypeToFarmResetType: Record<number, FarmResetType> = {
 };
 
 export const thingContentTypeToRewardType: Record<number, RewardType> = {
+    [DbThingContentType.Decor]: RewardType.Decor,
     [DbThingContentType.Item]: RewardType.Item,
     [DbThingContentType.Pet]: RewardType.Pet,
 };

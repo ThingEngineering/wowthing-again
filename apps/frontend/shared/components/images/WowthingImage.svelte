@@ -12,10 +12,11 @@
 
     let derivedName = $derived(name === 'currency/0' ? 'item/135464' : name);
     let derivedSize = $derived(size + border * 2);
+    let path = $derived(name.startsWith('decor/') ? derivedName : `${size}/${derivedName}`);
 </script>
 
 <Image
-    src="https://img.wowthing.org/{size}/{derivedName}.webp"
+    src="https://img.wowthing.org/{path}.webp"
     alt={name}
     size={derivedSize}
     {cls}

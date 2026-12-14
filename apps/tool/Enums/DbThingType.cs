@@ -10,4 +10,5 @@ public enum DbThingType
     Vendor = 6,
     Event = 7,
     Item = 8,
+    Decor = 9,
 }
