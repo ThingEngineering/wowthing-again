@@ -5,6 +5,7 @@ import { wowthingData } from '@/shared/stores/data';
 
 const rewardLookupMap: Record<number, LookupType> = {
     [RewardType.AccountQuest]: LookupType.Quest,
+    [RewardType.Decor]: LookupType.Decor,
     [RewardType.Illusion]: LookupType.Illusion,
     [RewardType.Mount]: LookupType.Mount,
     [RewardType.Pet]: LookupType.Pet,

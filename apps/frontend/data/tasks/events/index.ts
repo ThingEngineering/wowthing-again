@@ -5,6 +5,7 @@ import { eventDarkmoonFaire } from './darkmoon-faire';
 import { eventHallowsEnd } from './hallows-end';
 import { eventNoblegarden } from './noblegarden';
 import { eventTimewalking } from './timewalking';
+import { eventWinterVeil } from './winter-veil';
 
 export const eventTasks = [
     eventAnniversary,
@@ -14,4 +15,5 @@ export const eventTasks = [
     eventHallowsEnd,
     eventNoblegarden,
     eventTimewalking,
+    eventWinterVeil,
 ];
