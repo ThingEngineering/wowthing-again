@@ -92,6 +92,7 @@ export { default as gamePokecog } from '~icons/game-icons/pokecog';
 export { default as gamePresent } from '~icons/game-icons/present';
 export { default as gameRockGolem } from '~icons/game-icons/rock-golem';
 export { default as gameRolledCloth } from '~icons/game-icons/rolled-cloth';
+export { default as gameSasquatch } from '~icons/game-icons/sasquatch';
 export { default as gameScrollQuill } from '~icons/game-icons/scroll-quill';
 export { default as gameSecretBook } from '~icons/game-icons/secret-book';
 export { default as gameShield } from '~icons/game-icons/shield';
