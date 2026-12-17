@@ -17,6 +17,7 @@ export const eventTimewalking: Task = {
             minimumLevel: 10,
             requiredHolidays: timewalkingHolidays,
             questReset: DbResetType.Weekly,
+            questResetForced: true,
             questIds: (char) => {
                 if (char.level < Constants.characterMaxLevel) {
                     return [

@@ -7,12 +7,14 @@ import { twwTasks } from './10-the-war-within';
 import { midTasks } from './11-midnight';
 import { battlePetTasks } from './battle-pets';
 import { eventTasks } from './events';
+import { housingTasks } from './housing';
 import { pvpTasks } from './pvp';
 import type { Task } from '@/types/tasks';
 
 export const taskList: Task[] = [
     ...eventTasks,
     ...battlePetTasks,
+    ...housingTasks,
     ...pvpTasks,
     ...wodTasks,
     ...legionTasks,

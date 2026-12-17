@@ -22,5 +22,9 @@ export const eventWinterVeil: Task = {
                 6983, // Horde
             ],
         },
+        // 93998 - guardian of the tree
+        // 100134 - tree-fense!
+        // 93452 - [d?] retrieve crumpled present
+        // 99681 - [d?] a slightly damp gift?
     ],
 };
