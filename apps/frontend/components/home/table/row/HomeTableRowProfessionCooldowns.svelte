@@ -7,7 +7,7 @@
 
     let { character }: CharacterProps = $props();
 
-    let data = $derived($lazyStore.characters[character.id].professionCooldowns);
+    let data = $derived($lazyStore.characters[character.id]?.professionCooldowns);
 </script>
 
 <style lang="scss">
