@@ -30,6 +30,9 @@
     .y-axis {
         --max-width: 10rem;
         --width: 4rem;
+
+        padding-left: var(--padding-size);
+        text-align: left;
     }
     .characters {
         white-space: nowrap;
@@ -51,10 +54,9 @@
 <IntersectionObserver once {element} bind:intersecting={intersected}>
     <tr bind:this={element}>
         {#if intersected}
-            <td class="y-axis max-width text-overflow">
-                {#each yEntries as line}
+            <td class="y-axis max-width text-overflow" data-tooltip={yEntries.join('<br>')}>
+                {#each yEntries as line (line)}
                     <ParsedText text={line} />
-                    <!-- {line} -->
                 {/each}
             </td>
             {#each xKeys as xKey (xKey)}

@@ -32,7 +32,11 @@
     let yEntries: string[][];
     let yKeys: string[];
     $: {
-        const characters = userState.general.visibleCharacters.filter(
+        const characters = (
+            browserState.current.matrix.showIgnoredHidden
+                ? userState.general.characters
+                : userState.general.visibleCharacters
+        ).filter(
             (char) =>
                 char.level >= browserState.current.matrix.minLevel &&
                 (char.level < Constants.characterMaxLevel ||
@@ -50,7 +54,7 @@
                 `Realm #${realm.connectedRealmId}`,
             realm,
         ]);
-        //realms.sort()
+        realms.sort();
 
         const sortedX = sortBy(browserState.current.matrix.xAxis, (key) => axisOrder.indexOf(key));
         const sortedY = sortBy(browserState.current.matrix.yAxis, (key) => axisOrder.indexOf(key));
@@ -425,6 +429,15 @@
                 bind:value={browserState.current.matrix.showMaxLevels}
             >
                 Show max levels
+            </CheckboxInput>
+        </div>
+
+        <div class="options-container background-box">
+            <CheckboxInput
+                name="show_ignored_hidden"
+                bind:value={browserState.current.matrix.showIgnoredHidden}
+            >
+                Show ignored/hidden
             </CheckboxInput>
         </div>
     </div>
