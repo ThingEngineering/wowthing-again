@@ -15,7 +15,7 @@ import { sveltePreprocess } from 'svelte-preprocess';
 import autoprefixer from 'autoprefixer';
 import Icons from 'unplugin-icons/vite';
 //import pkg from './package.json'
-import tsconfig from './tsconfig.json';
+import tsconfig from './tsconfig.json' with { type: 'json' };
 
 const production = process.env.NODE_ENV === 'production';
 const config = <UserConfig>defineConfig({
@@ -105,7 +105,7 @@ const aliases = tsconfig.compilerOptions.paths as Record<string, string[]>;
 
 const newAliases: Alias[] = [];
 for (const alias in aliases) {
-    const paths = aliases[alias].map((p: string) => path.resolve(__dirname, p));
+    const paths = aliases[alias].map((p: string) => path.resolve(import.meta.dirname, p));
 
     // Our tsconfig uses glob path formats, whereas webpack just wants directories
     // We'll need to transform the glob format into a format acceptable to webpack
