@@ -18,7 +18,12 @@
 
 <div class="wowthing-tooltip">
     <h4>{character.name}</h4>
-    <h5>{character.realm.name}</h5>
+    <h5>
+        {#if character.account?.tag}
+            [{character.account.tag}]
+        {/if}
+        {character.realm.name}
+    </h5>
     <div class="info">
         <div class="faction{character.faction}">
             <RaceIcon border={2} size={32} {character} />
