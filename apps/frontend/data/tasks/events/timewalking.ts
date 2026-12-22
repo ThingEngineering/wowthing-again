@@ -76,11 +76,13 @@ export const eventTimewalking: Task = {
             name: 'Raid',
             minimumLevel: 30,
             requiredHolidays: [
+                Holiday.TimewalkingClassic,
                 Holiday.TimewalkingTbc,
                 Holiday.TimewalkingWotlk,
                 Holiday.TimewalkingCata,
             ],
             questIds: [
+                82817, // Classic [Blackrock Depths]
                 47523, // TBC [Black Temple]
                 50316, // WotLK [Ulduar]
                 57637, // Cata [Firelands]
