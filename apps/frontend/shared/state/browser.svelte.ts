@@ -113,6 +113,7 @@ interface BrowserStateIdk {
     };
     matrix: {
         minLevel: number;
+        showAllRealms: boolean;
         showCharacterAs: 'level' | 'name';
         showCovenant: boolean;
         showEmptyRows: boolean;
@@ -291,6 +292,7 @@ const initialState: BrowserStateIdk = {
     },
     matrix: {
         minLevel: 0,
+        showAllRealms: false,
         showCharacterAs: 'level',
         showCovenant: false,
         showEmptyRows: false,
