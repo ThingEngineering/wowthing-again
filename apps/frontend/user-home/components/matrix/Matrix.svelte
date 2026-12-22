@@ -14,53 +14,64 @@
     import { wowthingData } from '@/shared/stores/data';
     import { userState } from '@/user-home/state/user';
     import { cartesianProduct } from '@/utils/cartesian-product';
-    import type { StaticDataRealm } from '@/shared/stores/static/types';
     import type { Character } from '@/types';
+    import { axisOrder } from './data';
 
-    import CheckboxInput from '@/shared/components/forms/CheckboxInput.svelte';
-    import GroupedCheckbox from '@/shared/components/forms/GroupedCheckboxInput.svelte';
-    import NumberInput from '@/shared/components/forms/NumberInput.svelte';
+    import Options from './Options.svelte';
     import ParsedText from '@/shared/components/parsed-text/ParsedText.svelte';
-    import RadioGroup from '@/shared/components/forms/RadioGroup.svelte';
     import Row from './Row.svelte';
 
-    let matrix: Record<string, Character[]>;
-    let xCounts: Record<string, number>;
-    let xEntries: string[][];
-    let xKeys: string[];
-    let yCounts: Record<string, number>;
-    let yEntries: string[][];
-    let yKeys: string[];
-    $: {
-        const characters = userState.general.visibleCharacters.filter(
+    let characters = $derived(
+        (browserState.current.matrix.showIgnoredHidden
+            ? userState.general.characters
+            : userState.general.visibleCharacters
+        ).filter(
             (char) =>
                 char.level >= browserState.current.matrix.minLevel &&
                 (char.level < Constants.characterMaxLevel ||
                     browserState.current.matrix.showMaxLevels)
+        )
+    );
+
+    let realms = $derived.by(() => {
+        const connectedRealmIds = uniqBy(
+            browserState.current.matrix.showAllRealms
+                ? Array.from(wowthingData.static.connectedRealmById.keys())
+                : characters.map((char) => char.realm?.connectedRealmId).filter((id) => !!id),
+            (id) => id
         );
 
-        const realmMap: Record<number, StaticDataRealm> = {};
-        for (const character of characters) {
-            realmMap[character.realmId] = character.realm;
+        const ret: [region: string, name: string, connectedRealmId: number][] = [];
+        for (const connectedRealmId of connectedRealmIds) {
+            const connectedRealm = wowthingData.static.connectedRealmById.get(connectedRealmId);
+            if (connectedRealm) {
+                ret.push([
+                    Region[connectedRealm.region],
+                    connectedRealm.displayText,
+                    connectedRealmId,
+                ]);
+            }
         }
 
-        const realms: [string, string, StaticDataRealm][] = Object.values(realmMap).map((realm) => [
-            Region[realm.region],
-            wowthingData.static.connectedRealmById.get(realm.connectedRealmId)?.displayText ||
-                `Realm #${realm.connectedRealmId}`,
-            realm,
-        ]);
-        //realms.sort()
+        ret.sort();
+        return ret;
+    });
 
-        const sortedX = sortBy(browserState.current.matrix.xAxis, (key) => axisOrder.indexOf(key));
-        const sortedY = sortBy(browserState.current.matrix.yAxis, (key) => axisOrder.indexOf(key));
-
-        const allAxis = sortBy(
+    let sortedX = $derived(
+        sortBy(browserState.current.matrix.xAxis, (key) => axisOrder.indexOf(key))
+    );
+    let sortedY = $derived(
+        sortBy(browserState.current.matrix.yAxis, (key) => axisOrder.indexOf(key))
+    );
+    let allAxis = $derived(
+        sortBy(
             [...browserState.current.matrix.xAxis, ...browserState.current.matrix.yAxis],
             (key) => axisOrder.indexOf(key)
-        );
+        )
+    );
 
-        matrix = Object.fromEntries(
+    let matrix: Record<string, Character[]> = $derived(
+        Object.fromEntries(
             sortBy(
                 Object.entries(
                     groupBy(characters, (char) => {
@@ -102,7 +113,25 @@
                 ).map(([key, characters]) => [key, sortBy(characters, (char) => -char.level)]),
                 ([key]) => key
             )
-        );
+        )
+    );
+
+    let { xCounts, xEntries, xKeys, yCounts, yEntries, yKeys } = $derived.by(() => {
+        const ret: {
+            xCounts: Record<string, number>;
+            xEntries: string[][];
+            xKeys: string[];
+            yCounts: Record<string, number>;
+            yEntries: string[][];
+            yKeys: string[];
+        } = {
+            xCounts: {},
+            xEntries: [],
+            xKeys: [],
+            yCounts: {},
+            yEntries: [],
+            yKeys: [],
+        };
 
         // unique ID|display text?
         const combos: string[][] = [];
@@ -113,8 +142,8 @@
             if (axis.indexOf('realm') >= 0) {
                 combos.push(
                     realms.map(
-                        ([region, displayText, realm]) =>
-                            `${realm.connectedRealmId}|[${region}] ${displayText}`
+                        ([region, displayText, connectedRealmId]) =>
+                            `${connectedRealmId}|[${region}] ${displayText}`
                     )
                 );
             } else {
@@ -181,11 +210,6 @@
             }
         }
 
-        xEntries = [];
-        xKeys = [];
-        yEntries = [];
-        yKeys = [];
-
         const products = cartesianProduct(...combos);
 
         for (const product of products) {
@@ -198,26 +222,26 @@
                 const xSplit = xParts.map((s) => s.split('|'));
 
                 const xKey = xSplit.map((parts) => parts[0]).join(',');
-                if (!xKeys.some((key) => key === xKey)) {
-                    xKeys.push(xKey);
+                if (!ret.xKeys.includes(xKey)) {
+                    ret.xKeys.push(xKey);
                 }
 
                 const xEntry = xSplit.map((parts) => parts[1] || '').filter((x) => x !== '');
-                if (!xEntries.some((entry) => xor(entry, xEntry).length === 0)) {
-                    xEntries.push(xEntry);
+                if (!ret.xEntries.some((entry) => xor(entry, xEntry).length === 0)) {
+                    ret.xEntries.push(xEntry);
                 }
             }
             if (yParts.length > 0) {
                 const ySplit = yParts.map((s) => s.split('|'));
 
                 const yKey = ySplit.map((parts) => parts[0]).join(',');
-                if (!yKeys.some((key) => key === yKey)) {
-                    yKeys.push(yKey);
+                if (!ret.yKeys.includes(yKey)) {
+                    ret.yKeys.push(yKey);
                 }
 
                 const yEntry = ySplit.map((parts) => parts[1] || '').filter((y) => y !== '');
-                if (!yEntries.some((entry) => xor(entry, yEntry).length === 0)) {
-                    yEntries.push(yEntry);
+                if (!ret.yEntries.some((entry) => xor(entry, yEntry).length === 0)) {
+                    ret.yEntries.push(yEntry);
                 }
             }
         }
@@ -225,37 +249,26 @@
         // console.log('x', xKeys, xEntries)
         // console.log('y', yKeys, yEntries)
 
-        if (xEntries.length === 1 && !xEntries[0].some((x) => x !== '')) {
-            xEntries[0] = ['All'];
+        if (ret.xEntries.length === 1 && !ret.xEntries[0].some((x) => x !== '')) {
+            ret.xEntries[0] = ['All'];
             //xKeys.push('')
         }
 
-        if (yEntries.length === 1 && !yEntries[0].some((y) => y !== '')) {
-            yEntries[0] = ['All'];
+        if (ret.yEntries.length === 1 && !ret.yEntries[0].some((y) => y !== '')) {
+            ret.yEntries[0] = ['All'];
         }
 
         // Counts
-        xCounts = {};
-        yCounts = {};
-        for (const yKey of yKeys) {
-            for (const xKey of xKeys) {
+        for (const yKey of ret.yKeys) {
+            for (const xKey of ret.xKeys) {
                 const keyCharacters = getCharacters(xKey, yKey);
-                xCounts[xKey] = (xCounts[xKey] || 0) + keyCharacters.length;
-                yCounts[yKey] = (yCounts[yKey] || 0) + keyCharacters.length;
+                ret.xCounts[xKey] = (ret.xCounts[xKey] || 0) + keyCharacters.length;
+                ret.yCounts[yKey] = (ret.yCounts[yKey] || 0) + keyCharacters.length;
             }
         }
-    }
 
-    const axisOptions: [string, string][] = [
-        ['account', 'Account'],
-        ['faction', 'Faction'],
-        ['realm', 'Realm'],
-        ['class', 'Class'],
-        ['gender', 'Gender'],
-        ['race', 'Race'],
-        ['profession', 'Profession'],
-    ];
-    const axisOrder = axisOptions.map(([key]) => key);
+        return ret;
+    });
 
     // const mergeKeys = (xKey: string, yKey: string): string => {
     //     const xParts = xKey.split(',')
@@ -308,22 +321,6 @@
         flex-direction: column;
         //width: 100%;
     }
-    .options-wrapper {
-        display: flex;
-        gap: 0.5rem 1rem;
-        flex-wrap: wrap;
-        margin-bottom: 1rem;
-    }
-    .options-container {
-        margin-bottom: 0;
-        padding: 0.2rem 0.3rem;
-
-        :global(input) {
-            margin-top: 0;
-            padding-bottom: 0;
-            padding-top: 0;
-        }
-    }
     table {
         --image-border-width: 1px;
 
@@ -352,82 +349,7 @@
 </style>
 
 <div class="wrapper">
-    <div class="options-wrapper">
-        <div class="options-container background-box">
-            <span>X axis:</span>
-
-            {#each axisOptions as [value, label]}
-                <GroupedCheckbox
-                    name="x_{value}"
-                    disabled={browserState.current.matrix.yAxis.indexOf(value) >= 0 ||
-                        (browserState.current.matrix.xAxis.indexOf(value) === -1 &&
-                            browserState.current.matrix.xAxis.length >= 2)}
-                    {value}
-                    bind:bindGroup={browserState.current.matrix.xAxis}
-                >
-                    {label}
-                </GroupedCheckbox>
-            {/each}
-        </div>
-
-        <div class="options-container background-box">
-            <span>Y axis:</span>
-
-            {#each axisOptions as [value, label]}
-                <GroupedCheckbox
-                    name="y_{value}"
-                    disabled={browserState.current.matrix.xAxis.indexOf(value) >= 0 ||
-                        (browserState.current.matrix.yAxis.indexOf(value) === -1 &&
-                            browserState.current.matrix.yAxis.length >= 3)}
-                    {value}
-                    bind:bindGroup={browserState.current.matrix.yAxis}
-                >
-                    {label}
-                </GroupedCheckbox>
-            {/each}
-        </div>
-
-        <div class="options-container background-box">
-            <span>Level &gt;=</span>
-
-            <NumberInput
-                name="min_level"
-                minValue={0}
-                maxValue={Constants.characterMaxLevel}
-                bind:value={browserState.current.matrix.minLevel}
-            />
-        </div>
-
-        <div class="options-container background-box">
-            Show as:&nbsp;
-            <RadioGroup
-                name="show_character_as"
-                bind:value={browserState.current.matrix.showCharacterAs}
-                options={[
-                    ['level', 'Level'],
-                    ['name', 'Name'],
-                ]}
-            />
-        </div>
-
-        <div class="options-container background-box">
-            <CheckboxInput
-                name="show_empty_rows"
-                bind:value={browserState.current.matrix.showEmptyRows}
-            >
-                Show empty rows
-            </CheckboxInput>
-        </div>
-
-        <div class="options-container background-box">
-            <CheckboxInput
-                name="show_max_levels"
-                bind:value={browserState.current.matrix.showMaxLevels}
-            >
-                Show max levels
-            </CheckboxInput>
-        </div>
-    </div>
+    <Options />
 
     <table class="table table-striped">
         <thead>
@@ -444,7 +366,7 @@
             </tr>
         </thead>
         <tbody>
-            {#each yKeys as yKey, yIndex}
+            {#each yKeys as yKey, yIndex (yKey)}
                 {#if browserState.current.matrix.showEmptyRows || yCounts[yKey] > 0}
                     <Row
                         count={yCounts[yKey]}
@@ -457,7 +379,7 @@
             {/each}
             <tr>
                 <td></td>
-                {#each xKeys as xKey}
+                {#each xKeys as xKey (xKey)}
                     <td class="counts">{xCounts[xKey]}</td>
                 {/each}
                 <td>
