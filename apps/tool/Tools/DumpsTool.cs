@@ -136,6 +136,7 @@ public class DumpsTool
             ImportItems, // must be AFTER ItemEffects
             ImportMounts,
             ImportPets,
+            ImportQuests,
             ImportQuestLines,
             ImportRecipeItems,
             ImportReputationTiers,
@@ -1608,6 +1609,24 @@ public class DumpsTool
         }
 
         _timer.AddPoint("Pets");
+    }
+
+    private async Task ImportQuests(WowDbContext context)
+    {
+        var questV2CliTasks = await DataUtilities.LoadDumpCsvAsync<DumpQuestV2CliTask>("questv2clitask");
+
+        var questIds = new HashSet<int>(await context.WowQuest.Select(wq => wq.Id).ToArrayAsync());
+
+        // strings are covered by ImportQuestV2CliTaskStrings
+        foreach (var questV2CliTask in questV2CliTasks)
+        {
+            if (!questIds.Contains(questV2CliTask.ID))
+            {
+                context.WowQuest.Add(new WowQuest(questV2CliTask.ID));
+            }
+        }
+
+        _timer.AddPoint("Quests");
     }
 
     private async Task ImportQuestLines(WowDbContext context)
