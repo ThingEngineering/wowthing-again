@@ -118,7 +118,7 @@
 {#each professions as [profession, userHas, slots] (profession)}
     <td class="spacer"></td>
 
-    <td class="profession-icon" class:no-profession={!userHas}>
+    <td class={['profession-icon', { 'no-profession': !userHas }]}>
         <div class="icon-wrapper">
             {#if userHas}
                 <WowthingImage

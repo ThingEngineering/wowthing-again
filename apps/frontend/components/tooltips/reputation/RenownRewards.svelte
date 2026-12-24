@@ -38,12 +38,17 @@
 <table class="table table-striped b-t b-b">
     <tbody>
         {#each rewards as { level, names, toastDescriptions } (level)}
+            {const nextLevel = $derived(level === Math.floor(renownCurrent + 1))}
             <tr>
                 <td class="level">{level}</td>
                 <td
-                    class="text"
-                    class:status-success={level <= renownCurrent}
-                    class:status-shrug={level === Math.floor(renownCurrent + 1)}
+                    class={[
+                        'text',
+                        {
+                            'status-success': level <= renownCurrent,
+                            'status-shrug': nextLevel,
+                        },
+                    ]}
                 >
                     <ul>
                         {#each { length: names.length }, index}

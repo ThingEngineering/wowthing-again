@@ -53,8 +53,7 @@
 <IntersectionObserver once {element} bind:intersecting={intersected}>
     <div
         bind:this={element}
-        class="collection-object quality{quality}"
-        class:missing={showAsMissing}
+        class={[`collection-object quality${quality}`, { missing: showAsMissing }]}
         style:height={pets.length > 0 ? `${44 + 18 * pets.length}px` : null}
         data-id={origId}
     >

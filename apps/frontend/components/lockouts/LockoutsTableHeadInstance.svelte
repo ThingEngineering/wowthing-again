@@ -11,7 +11,7 @@
     type Props = {
         instanceDifficulty: InstanceDifficulty;
         striped?: boolean;
-    }
+    };
     let { instanceDifficulty, striped = false }: Props = $props();
 
     let difficulty = $derived(instanceDifficulty.difficulty);
@@ -36,7 +36,7 @@
 </style>
 
 <th
-    class:alt={striped}
+    class={{ alt: striped }}
     data-difficulty={instanceDifficulty?.difficulty?.id}
     data-instance={instanceDifficulty?.instanceId}
     onclick={onClick}

@@ -94,8 +94,7 @@
 {#if auction}
     <IntersectionObserver once {element} bind:intersecting={intersected}>
         <tr
-            class:next-selected={nextSelected}
-            class:selected
+            class={{ 'next-selected': nextSelected, selected }}
             data-group-key={auction.groupKey}
             bind:this={element}
         >

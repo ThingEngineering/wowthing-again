@@ -53,10 +53,14 @@
         <div class="flex-wrapper">
             {#each data?.cooldowns || [] as cooldown}
                 <div
-                    class="cooldown"
-                    class:faded={cooldown.have === 0}
-                    class:status-shrug={cooldown.have > 0 && cooldown.have < cooldown.max}
-                    class:status-fail={cooldown.have === cooldown.max}
+                    class={[
+                        'cooldown',
+                        {
+                            faded: cooldown.have === 0,
+                            'status-shrug': cooldown.have > 0 && cooldown.have < cooldown.max,
+                            'status-fail': cooldown.have === cooldown.max,
+                        },
+                    ]}
                 >
                     <WowthingImage
                         name={imageStrings[professionIdToSlug[cooldown.data.profession]]}

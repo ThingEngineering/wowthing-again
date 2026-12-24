@@ -120,8 +120,7 @@
 {/snippet}
 
 <div
-    class="collection-object quality{thing.quality}"
-    class:missing
+    class={[`collection-object quality${thing.quality}`, { missing }]}
     style:height={!thing.userHas ? 52 + 20 * thing.item.sortedCosts.length + 'px' : null}
 >
     {#if intersected}

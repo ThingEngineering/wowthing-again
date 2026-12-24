@@ -72,8 +72,11 @@
 
 {#if !isHidden && ((userHas && $recipesState.showCollected) || (!userHas && $recipesState.showUncollected && !isIgnored))}
     <tr
-        class:faded={(userHas && $recipesState.highlightMissing) ||
-            (!userHas && !$recipesState.highlightMissing)}
+        class={{
+            faded:
+                (userHas && $recipesState.highlightMissing) ||
+                (!userHas && !$recipesState.highlightMissing),
+        }}
     >
         <td class="status">
             <YesNoIcon state={userHas} useStatusColors={true} />

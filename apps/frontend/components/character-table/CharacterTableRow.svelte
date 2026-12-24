@@ -51,9 +51,7 @@
 <IntersectionObserver once {element} bind:intersecting={intersected}>
     <tr
         bind:this={element}
-        class="faction{character?.faction}"
-        class:faded={!accountEnabled}
-        class:last-of-group={last}
+        class={[`faction${character?.faction}`, { faded: !accountEnabled, 'last-of-group': last }]}
         data-id={character?.id}
     >
         {#if intersected}
@@ -78,9 +76,9 @@
                     {:else if field === 'characterName'}
                         <CharacterName {character} />
                     {:else if field === 'realmName'}
-                        <td class="realm text-overflow"
-                            >{character.realm?.name || 'Unknown Realm'}</td
-                        >
+                        <td class="realm text-overflow">
+                            {character.realm?.name || 'Unknown Realm'}
+                        </td>
                     {/if}
                 {/each}
             {:else}

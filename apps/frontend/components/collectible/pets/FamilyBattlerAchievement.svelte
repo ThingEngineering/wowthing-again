@@ -70,8 +70,8 @@
     <thead>
         <tr>
             <th>
-                <WowheadLink type="achievement" id={familyBattleData.familyBattle.achievementId}
-                    >{familyBattleData.name}
+                <WowheadLink type="achievement" id={familyBattleData.familyBattle.achievementId}>
+                    {familyBattleData.name}
                 </WowheadLink>
             </th>
             {#each battlePetOrder as battlePetType (battlePetType)}
@@ -88,8 +88,11 @@
             {@const dailyQuestCompleted = !!dailyQuestId && isDailyQuestCompleted(dailyQuestId)}
             {@const worldQuestId = criteriaIdToWorldQuestId[row.criteriaId]}
             <tr
-                class:faded={dailyQuestCompleted ||
-                    (!!worldQuestId && !allWorldQuests.includes(worldQuestId))}
+                class={{
+                    faded:
+                        dailyQuestCompleted ||
+                        (!!worldQuestId && !allWorldQuests.includes(worldQuestId)),
+                }}
                 data-criteria-id={row.criteriaId}
             >
                 <td class="name text-overflow">

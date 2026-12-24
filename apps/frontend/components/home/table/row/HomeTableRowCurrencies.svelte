@@ -36,11 +36,15 @@
         {@const checkAmount = weekMax ? weekAmount : amountRaw}
         {@const good = currencyGood[currencyId] || weekMax || 0}
         <td
-            class="max-width"
-            class:status-success={good && checkAmount >= good}
-            class:status-shrug={percent >= 50 && percent < 100}
-            class:status-fail={percent >= 100}
-            class:got-none={amount === '0' && percent === 0}
+            class={[
+                'max-width',
+                {
+                    'status-success': good && checkAmount >= good,
+                    'status-shrug': percent >= 50 && percent < 100,
+                    'status-fail': percent >= 100,
+                    'got-none': amount === '0' && percent === 0,
+                },
+            ]}
             data-tooltip={tooltip}
         >
             {amount}

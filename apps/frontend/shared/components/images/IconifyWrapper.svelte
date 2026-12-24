@@ -33,8 +33,7 @@
 </style>
 
 <span
-    class={cls}
-    class:drop-shadow-single={dropShadow}
+    class={[cls, { 'drop-shadow-single': dropShadow }]}
     style:--scale={derivedScale}
     data-tooltip={tooltip}
 >

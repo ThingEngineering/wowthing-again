@@ -56,8 +56,10 @@
         {#each connectedRealm.realmNames as realmName, nameIndex (realmName)}
             <span class="realm">
                 {realmName}{#if nameIndex < connectedRealm.realmNames.length - 1}<span
-                        class="realm-separator">/</span
-                    >{/if}
+                        class="realm-separator"
+                    >
+                        /
+                    </span>{/if}
             </span>
         {/each}
     </h4>
@@ -81,8 +83,10 @@
                         </td>
                     {/if}
                     <td
-                        class="gold"
-                        class:status-warn={goldPrice >= 0 && goldPrice > character.gold}
+                        class={[
+                            'gold',
+                            { 'status-warn': goldPrice >= 0 && goldPrice > character.gold },
+                        ]}
                     >
                         {character.gold.toLocaleString()} g
                     </td>

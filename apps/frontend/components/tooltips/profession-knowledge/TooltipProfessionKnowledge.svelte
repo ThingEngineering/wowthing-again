@@ -77,7 +77,7 @@
                 {@const actualItemId = itemId || quest?.itemId || 0}
                 {@const actualSource = source || quest?.source}
                 <tr>
-                    <td class="have" class:status-success={have} class:status-fail={!have}>
+                    <td class={['have', { 'status-success': have, 'status-fail': !have }]}>
                         <YesNoIcon state={have} />
                     </td>
                     <td class="profession">
@@ -94,7 +94,7 @@
                     {/if}
 
                     {#if quest?.costs?.length > 0}
-                        <td class="costs" class:faded={have}>
+                        <td class={['costs', { faded: have }]}>
                             {#each quest.costs as { amount, currencyId, itemId }}
                                 {@const text = `{priceShort:${amount}|${itemId ? itemId + 1000000 : currencyId}}`}
                                 <ParsedText {text} />
@@ -106,9 +106,13 @@
                         {@const renown = parseInt(actualSource.split(' ')[1])}
                         {#if renown}
                             <td
-                                class="source"
-                                class:status-fail={renown > characterRenown}
-                                class:status-success={renown <= characterRenown}
+                                class={[
+                                    'source',
+                                    {
+                                        'status-fail': renown > characterRenown,
+                                        'status-success': renown <= characterRenown,
+                                    },
+                                ]}
                             >
                                 R {renown}
                             </td>

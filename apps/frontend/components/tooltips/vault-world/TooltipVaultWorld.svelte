@@ -110,7 +110,9 @@
     <h5>World Vault</h5>
 
     <div class="view">
-        <table class="table-tooltip-vault table-striped" class:border-right={improve.length > 0}>
+        <table
+            class={['table-tooltip-vault table-striped', { 'border-right': improve.length > 0 }]}
+        >
             <tbody>
                 {#each { length: 3 }, i}
                     <Progress

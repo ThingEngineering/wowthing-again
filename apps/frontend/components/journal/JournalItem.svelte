@@ -147,11 +147,16 @@
 {#each item.appearances as appearance (appearance)}
     {#if (browserState.current.journal.showCollected && appearance.userHas) || (browserState.current.journal.showUncollected && !appearance.userHas)}
         {@const [diffShort, diffLong] = getDifficulties(instance, appearance)}
+        {const quality = $derived(getQuality(appearance))}
         <div
-            class="journal-item quality{getQuality(appearance)}"
-            class:missing={(!browserState.current.journal.highlightMissing &&
-                !appearance.userHas) ||
-                (browserState.current.journal.highlightMissing && appearance.userHas)}
+            class={[
+                `journal-item quality${quality}`,
+                {
+                    missing:
+                        (!browserState.current.journal.highlightMissing && !appearance.userHas) ||
+                        (browserState.current.journal.highlightMissing && appearance.userHas),
+                },
+            ]}
         >
             <a
                 href={getItemUrl({
@@ -204,8 +209,10 @@
 
             {#if [BindType.NotBound, BindType.OnEquip].includes(dataItem.bindType) && !dataItem.boundToAccount}
                 <div
-                    class="overlay buyable iconify-icon drop-shadow"
-                    class:status-success={appearance.userHas}
+                    class={[
+                        'overlay buyable iconify-icon drop-shadow',
+                        { 'status-success': appearance.userHas },
+                    ]}
                 >
                     <IconifyWrapper icon={iconLibrary.mdiBank} />
                 </div>

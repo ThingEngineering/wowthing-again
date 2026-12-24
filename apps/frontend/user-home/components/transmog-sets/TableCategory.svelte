@@ -205,8 +205,9 @@
                         <CheckboxInput
                             name="mythic_only"
                             bind:value={browserState.current.transmogSets.mythicOnly}
-                            >Mythic only</CheckboxInput
                         >
+                            Mythic only
+                        </CheckboxInput>
                     {/if}
 
                     {#if showPercent}
@@ -381,7 +382,7 @@
         {#each getFilteredSets(settingsState.value, $userStore, group, raidWithMythic) as [setShow, setName], setIndex}
             {#if setShow}
                 {@const setPercent = getPercent(groupIndex, setIndex)}
-                <tr class:faded={setName.endsWith('*')}>
+                <tr class={{ faded: setName.endsWith('*') }}>
                     <td class="percent-cell">
                         {#if showPercent && !isNaN(setPercent)}
                             <span class="drop-shadow {getPercentClass(setPercent)}">

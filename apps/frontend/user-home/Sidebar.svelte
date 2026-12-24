@@ -63,8 +63,7 @@
                         : `/${navItem.path}`}
                 >
                     <a
-                        class="text-overflow"
-                        class:wip={navItem.text.indexOf('WIP') >= 0}
+                        class={['text-overflow', { wip: navItem.text.indexOf('WIP') >= 0 }]}
                         href="#/{navItem.path}"
                     >
                         <IconifyWrapper icon={iconLibrary[navItem.icon]} dropShadow={true} />

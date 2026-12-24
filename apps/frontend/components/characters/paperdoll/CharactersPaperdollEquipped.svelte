@@ -130,7 +130,7 @@
 </style>
 
 <div class="item" style:flex-direction={leftSide ? 'row-reverse' : 'row'}>
-    <div class="item-icon" class:drop-shadow={equippedItem}>
+    <div class={['item-icon', { 'drop-shadow': equippedItem }]}>
         {#if equippedItem}
             {@const [craftedCurrent, craftedMax] = getCraftedData()}
             {@const upgradeData = getUpgradeData()}
@@ -144,10 +144,14 @@
                     )}
                     {@const percent = (upgradeData[1] / upgradeData[2]) * 100}
                     <span
-                        class="upgrade-level pill abs-center"
-                        class:status-fail={percent === 0}
-                        class:status-shrug={percent > 0 && percent < 100}
-                        class:status-success={percent === 100}
+                        class={[
+                            'upgrade-level pill abs-center',
+                            {
+                                'status-fail': percent === 0,
+                                'status-shrug': percent > 0 && percent < 100,
+                                'status-success': percent === 100,
+                            },
+                        ]}
                     >
                         {upgradeString.charAt(0)}
                         {upgradeData[1]} / {upgradeData[2]}

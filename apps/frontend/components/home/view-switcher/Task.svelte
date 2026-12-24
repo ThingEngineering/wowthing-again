@@ -20,10 +20,12 @@
 
 {#if chore}
     <div
-        class:bg-success={completed}
-        class:border-success={completed}
-        class:bg-warn={!completed}
-        class:border-warn={!completed}
+        class={{
+            'bg-success': completed,
+            'border-success': completed,
+            'bg-warn': !completed,
+            'border-warn': !completed,
+        }}
         data-tooltip={chore.name}
         data-task-key={taskKey}
     >

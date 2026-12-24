@@ -137,8 +137,10 @@
                             {#each regionHoliday.holiday.startDates as startDate, startDateIndex (startDate)}
                                 {@const modifiedStartDate = changeToRegion(region, startDate)}
                                 <div
-                                    class="time"
-                                    class:active={startDateIndex === regionHoliday.startDateIndex}
+                                    class={[
+                                        'time',
+                                        { active: startDateIndex === regionHoliday.startDateIndex },
+                                    ]}
                                 >
                                     {@render dateTime(modifiedStartDate)}
                                     <!-- {changeToRegion(region, startDate).toISO()} -->

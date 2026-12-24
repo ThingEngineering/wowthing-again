@@ -61,9 +61,7 @@
                 >
                     <WowthingImage border={1} name={`currency/${currencyId}`} size={16} />
                     <span
-                        class="amount"
-                        class:faded={crests === 0}
-                        class:status-success={crests >= 15}
+                        class={['amount', { faded: crests === 0, 'status-success': crests >= 15 }]}
                     >
                         {crests}
                     </span>

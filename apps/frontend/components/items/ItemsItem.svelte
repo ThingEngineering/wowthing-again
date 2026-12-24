@@ -230,7 +230,7 @@
     }
 </style>
 
-<td class="gear" class:no-problem={useHighlighting && !gear.highlight}>
+<td class={['gear', { 'no-problem': useHighlighting && !gear.highlight }]}>
     {#if gear.equipped !== undefined}
         {#if gear.equipped.itemId === Constants.items.petCage}
             {@const pet = wowthingData.static.petById.get(gear.equipped.context)}
@@ -276,10 +276,14 @@
                     {#if gear.missingUpgrade}
                         {@const [iconName, crestCount] = getIconName()}
                         <div
-                            class="icon"
+                            class={[
+                                'icon',
+                                {
+                                    'border-success': iconName && crestCount > 0,
+                                    faded: iconName && crestCount === 0,
+                                },
+                            ]}
                             style:--image-margin-top={iconName ? '0' : '-2px'}
-                            class:border-success={iconName && crestCount > 0}
-                            class:faded={iconName && crestCount === 0}
                         >
                             {#if iconName}
                                 <WowthingImage border={0} name={iconName} size={20} />
@@ -326,10 +330,14 @@
                     )}
                     {@const percent = (upgradeData[1] / upgradeData[2]) * 100}
                     <span
-                        class="upgrade-level pill abs-center"
-                        class:status-fail={percent === 0}
-                        class:status-shrug={percent > 0 && percent < 100}
-                        class:status-success={percent === 100}
+                        class={[
+                            'upgrade-level pill abs-center',
+                            {
+                                'status-fail': percent === 0,
+                                'status-shrug': percent > 0 && percent < 100,
+                                'status-success': percent === 100,
+                            },
+                        ]}
                     >
                         {upgradeString.charAt(0)}
                         {upgradeData[1]}/{upgradeData[2]}

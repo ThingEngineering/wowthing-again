@@ -314,7 +314,9 @@
                         {@const item = wowthingData.items.items.get(itemId)}
                         {@const modifier = getModifier(item, auctions[0].bonusIds || [])}
                         {@const [needAppearance, needSource] = getHaveClass(result, item)}
-                        <table class="table table-striped" class:faded={result.hasItems.length > 0}>
+                        <table
+                            class={['table table-striped', { faded: result.hasItems.length > 0 }]}
+                        >
                             <thead>
                                 {#if slug1 === 'missing-recipes' && $auctionState.missingRecipeProfessionId === -2}
                                     {@const skillLineId =
@@ -467,13 +469,17 @@
                                             60
                                     )}
                                     <tr
-                                        class:filter-highlight={realmSearch &&
-                                            !$auctionState.limitToCheapestRealm &&
-                                            connectedRealm.realmNames.some(
-                                                (name) =>
-                                                    name.toLocaleLowerCase().indexOf(realmSearch) >=
-                                                    0
-                                            )}
+                                        class={{
+                                            'filter-highlight':
+                                                realmSearch &&
+                                                !$auctionState.limitToCheapestRealm &&
+                                                connectedRealm.realmNames.some(
+                                                    (name) =>
+                                                        name
+                                                            .toLocaleLowerCase()
+                                                            .indexOf(realmSearch) >= 0
+                                                ),
+                                        }}
                                     >
                                         <td
                                             class="realm text-overflow"
@@ -500,12 +506,14 @@
                                             {/if}
 
                                             <span
-                                                class:auction-age-1={ageInMinutes < 20}
-                                                class:auction-age-2={ageInMinutes >= 20 &&
-                                                    ageInMinutes < 40}
-                                                class:auction-age-3={ageInMinutes >= 40 &&
-                                                    ageInMinutes < 60}
-                                                class:auction-age-4={ageInMinutes >= 60}
+                                                class={{
+                                                    'auction-age-1': ageInMinutes < 20,
+                                                    'auction-age-2':
+                                                        ageInMinutes >= 20 && ageInMinutes < 40,
+                                                    'auction-age-3':
+                                                        ageInMinutes >= 40 && ageInMinutes < 60,
+                                                    'auction-age-4': ageInMinutes >= 60,
+                                                }}
                                             >
                                                 {connectedRealmName(auction.connectedRealmId)}
                                             </span>
@@ -520,10 +528,14 @@
                                             {/if}
                                         </td>
                                         <td
-                                            class="time-left"
-                                            class:status-fail={auction.timeLeft === 0}
-                                            class:status-shrug={auction.timeLeft === 1}
-                                            class:status-success={auction.timeLeft > 1}
+                                            class={[
+                                                'time-left',
+                                                {
+                                                    'status-fail': auction.timeLeft === 0,
+                                                    'status-shrug': auction.timeLeft === 1,
+                                                    'status-success': auction.timeLeft > 1,
+                                                },
+                                            ]}
                                         >
                                             {timeLeft[auction.timeLeft]}
                                         </td>

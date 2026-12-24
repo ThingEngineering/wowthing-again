@@ -105,7 +105,7 @@
                     <td class="name">
                         <TextInput maxlength={16} name="tag-{tag.id}" bind:value={tag.name} />
                     </td>
-                    <td class="icon" class:border-right={deleting === tag.id}>
+                    <td class={['icon', { 'border-right': deleting === tag.id }]}>
                         <IconifyWrapper
                             cls="status-fail"
                             icon={uiIcons.no}
@@ -134,8 +134,8 @@
     </table>
 
     {#if currentIds.length < MAX_TAGS}
-        <button class="group-entry bg-success border b-success b-radius" onclick={newTag}
-            >New Tag</button
-        >
+        <button class="group-entry bg-success border b-success b-radius" onclick={newTag}>
+            New Tag
+        </button>
     {/if}
 </div>

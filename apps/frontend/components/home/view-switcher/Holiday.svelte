@@ -115,7 +115,7 @@
 </style>
 
 {#snippet flexWrapper()}
-    <div class="flex-wrapper" class:soon={activeHoliday.startDate > timeState.slowTime}>
+    <div class={['flex-wrapper', { soon: activeHoliday.startDate > timeState.slowTime }]}>
         <span class="farms">
             {#each farms as { farm, status } (farm)}
                 <ParsedText
@@ -139,7 +139,7 @@
 {#if fancyHoliday.everything}
     <a
         href="#/everything/{fancyHoliday.everything}"
-        class:soon={activeHoliday.startDate > timeState.slowTime}
+        class={{ soon: activeHoliday.startDate > timeState.slowTime }}
         use:componentTooltip={{
             component: HolidayTooltip,
             propsFunc: () => ({

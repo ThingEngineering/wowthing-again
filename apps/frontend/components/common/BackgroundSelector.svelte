@@ -51,8 +51,7 @@
 <div class="backgrounds">
     {#each backgrounds as background (background.id)}
         <button
-            class="background border"
-            class:selected={selected === background.id}
+            class={['background border', { selected: selected === background.id }]}
             data-id={background.id}
             data-tooltip={background.description}
             on:click={onClick}
@@ -67,8 +66,7 @@
 
     {#if showDefault}
         <button
-            class="background border"
-            class:selected={selected === -1}
+            class={['background border', { selected: selected === -1 }]}
             data-id={-1}
             on:click={onClick}
         >

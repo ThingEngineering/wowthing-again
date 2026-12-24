@@ -54,8 +54,10 @@
             {@const remaining = progress.threshold - progress.progress}
             {#each progressRuns as [level, map], sighIndex}
                 <div
-                    class="map-level"
-                    class:quality1={!highlightLast || sighIndex !== runCount - 1}
+                    class={[
+                        'map-level',
+                        { quality1: !highlightLast || sighIndex !== runCount - 1 },
+                    ]}
                 >
                     {#if level && map}
                         <code>[{level}]</code>

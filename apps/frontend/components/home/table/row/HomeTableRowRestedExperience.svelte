@@ -20,7 +20,7 @@
 </style>
 
 {#if show}
-    <td class:center={rested === '???'} data-tooltip="Rested XP">
+    <td class={{ center: rested === '???' }} data-tooltip="Rested XP">
         {rested || ''}
     </td>
 {/if}

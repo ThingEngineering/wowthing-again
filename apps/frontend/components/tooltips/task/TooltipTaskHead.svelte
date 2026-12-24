@@ -106,7 +106,7 @@
                 {@const disabled = disabledChores.indexOf(taskChore.key) >= 0}
                 {@const questStatuses = choreStats[taskChore.key]}
                 {#if questStatuses && Object.values(questStatuses).reduce((a, b) => a + b, 0) > 0 && (!disabled || questStatuses[1] > 0 || questStatuses[2] > 0)}
-                    <tr class:faded={disabled}>
+                    <tr class={{ faded: disabled }}>
                         <td class="value">
                             <ParsedText text={taskChore.name} />
                         </td>

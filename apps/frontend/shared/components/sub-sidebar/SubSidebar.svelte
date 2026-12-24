@@ -79,8 +79,7 @@
 </style>
 
 <div
-    class:scrollable
-    class:sticky={!scrollable}
+    class={{ scrollable, sticky: !scrollable }}
     style="--less-height: {lessHeight}; --width: {width}; --scrollbar-width: {scrollbarWidth}px"
 >
     {@render before?.()}

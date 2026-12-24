@@ -89,7 +89,7 @@
     }
 </style>
 
-<td class:triple={professions.length === 3}>
+<td class={{ triple: professions.length === 3 }}>
     {#if professions.length > 0}
         <div class="flex-wrapper">
             {#each professions as [profession, charProfession, current]}
@@ -115,10 +115,13 @@
                             border={1}
                         />
                         <span
-                            class:status-fail={!current || currentSkill === 0}
-                            class:status-success={current &&
-                                currentSkill > 0 &&
-                                currentSkill >= charProfession.skillMax}
+                            class={{
+                                'status-fail': !current || currentSkill === 0,
+                                'status-success':
+                                    current &&
+                                    currentSkill > 0 &&
+                                    currentSkill >= charProfession.skillMax,
+                            }}
                         >
                             {currentSkill || '---'}
                         </span>

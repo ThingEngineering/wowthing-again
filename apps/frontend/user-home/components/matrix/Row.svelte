@@ -61,12 +61,17 @@
             </td>
             {#each xKeys as xKey (xKey)}
                 {@const keyCharacters = getCharacters(xKey, yKey)}
+                {const anyMaxLevel = $derived(
+                    keyCharacters.some((char) => char.level === Constants.characterMaxLevel)
+                )}
                 <td
-                    class="characters as-{browserState.current.matrix.showCharacterAs}"
-                    class:bg-success={keyCharacters.some(
-                        (char) => char.level === Constants.characterMaxLevel
-                    )}
-                    class:bg-fail={keyCharacters.length === 0}
+                    class={[
+                        `characters as-${browserState.current.matrix.showCharacterAs}`,
+                        {
+                            'bg-success': anyMaxLevel,
+                            'bg-fail': keyCharacters.length === 0,
+                        },
+                    ]}
                 >
                     {#each keyCharacters as character (character.id)}
                         <div

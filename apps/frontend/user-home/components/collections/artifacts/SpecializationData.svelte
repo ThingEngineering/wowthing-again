@@ -96,7 +96,7 @@
                             artifactItemId * 1000 + appearanceSet.appearances[0].appearanceModifier
                         )}
                     <tr>
-                        <td class="appearance-set text-overflow" class:faded>
+                        <td class={['appearance-set text-overflow', { faded }]}>
                             <ParsedText
                                 text={`[${appearanceSetPrefix[setIndex]}] ${appearanceSet.name}`}
                             />
@@ -106,10 +106,14 @@
                                 (artifactItemId || 0) * 1000 + appearance.appearanceModifier}
                             {@const userHas = userState.general.hasAppearanceBySource.has(sourceId)}
                             <td
-                                class="appearance"
-                                class:status-success={userHas}
-                                class:status-warn={!userHas}
-                                class:faded={faded && !userHas}
+                                class={[
+                                    'appearance',
+                                    {
+                                        'status-success': userHas,
+                                        'status-warn': !userHas,
+                                        faded: faded && !userHas,
+                                    },
+                                ]}
                                 style:background={`#${appearance.swatchColor.substring(0, 6)}${userHas ? '7F' : '3F'}`}
                             >
                                 {#if setIndex >= 4 && appearanceIndex > 0 && !userHas && !faded}

@@ -63,10 +63,10 @@
         >
             {#if dungeon}
                 <div class="flex-wrapper">
-                    <span class="level {getRunQuality(character.weekly.keystoneLevel)}"
-                        >{character.weekly.keystoneLevel}</span
-                    >
-                    <span class="dungeon" class:upgrade={isUpgrade}>{dungeon.abbreviation}</span>
+                    <span class="level {getRunQuality(character.weekly.keystoneLevel)}">
+                        {character.weekly.keystoneLevel}
+                    </span>
+                    <span class={['dungeon', { upgrade: isUpgrade }]}>{dungeon.abbreviation}</span>
                 </div>
             {/if}
         </td>

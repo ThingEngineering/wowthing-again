@@ -102,8 +102,9 @@
         <CheckboxInput
             name="tasks_show_icon_legend"
             bind:value={settingsState.value.tasks.showIconLegend}
-            >Show icon legend at bottom of tooltip</CheckboxInput
         >
+            Show icon legend at bottom of tooltip
+        </CheckboxInput>
 
         <CheckboxInput
             name="tasks_show_account_icon"
@@ -202,7 +203,7 @@
                             bind:value={task.maximumLevel}
                         />
                     </td>
-                    <td class="delete" class:border-right={deleting === task.key}>
+                    <td class={['delete', { 'border-right': deleting === task.key }]}>
                         <IconifyWrapper
                             cls="status-fail"
                             icon={uiIcons.no}
@@ -231,8 +232,8 @@
     </table>
 
     {#if currentIds.length < MAX_TASKS}
-        <button class="group-entry bg-success border b-success b-radius" onclick={newTask}
-            >New Task</button
-        >
+        <button class="group-entry bg-success border b-success b-radius" onclick={newTask}>
+            New Task
+        </button>
     {/if}
 </div>

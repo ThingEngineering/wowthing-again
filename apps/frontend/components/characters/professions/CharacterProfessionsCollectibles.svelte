@@ -128,7 +128,7 @@
                     {@const userHas = userState.quests.characterById
                         .get(character.id)
                         .hasQuestById.has(taskProfession.masterQuestId)}
-                    <div class="quality5" class:missing={userHas}>
+                    <div class={['quality5', { missing: userHas }]}>
                         <WowthingImage
                             name="achievement/1683"
                             size={40}

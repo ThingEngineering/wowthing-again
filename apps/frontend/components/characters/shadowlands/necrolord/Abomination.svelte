@@ -70,12 +70,16 @@
 </style>
 
 <div
-    class="abomination"
-    class:missing={canBuild && !charHas}
-    class:not-buildable={!canBuild}
-    class:border-fail={!charHas && questItemId}
-    class:status-shrug={charHas && questItemId && !userHasQuestItem}
-    class:status-success={charHas && (!questItemId || userHasQuestItem)}
+    class={[
+        'abomination',
+        {
+            missing: canBuild && !charHas,
+            'not-buildable': !canBuild,
+            'border-fail': !charHas && questItemId,
+            'status-shrug': charHas && questItemId && !userHasQuestItem,
+            'status-success': charHas && (!questItemId || userHasQuestItem),
+        },
+    ]}
 >
     <WowheadLink
         type={abomination.name === 'Unity' ? 'quest' : 'spell'}
@@ -103,8 +107,10 @@
     {#if !charHas}
         <div class="costs">
             <div
-                class="cost"
-                class:status-success={character.getItemCount(178061) >= abomination.flesh}
+                class={[
+                    'cost',
+                    { 'status-success': character.getItemCount(178061) >= abomination.flesh },
+                ]}
                 data-tooltip={`${abomination.flesh}x ${wowthingData.items.items.get(178061).name}`}
             >
                 {abomination.flesh}
@@ -113,8 +119,10 @@
 
             {#if abomination.parts > 0}
                 <div
-                    class="cost"
-                    class:status-success={character.getItemCount(183744) >= abomination.parts}
+                    class={[
+                        'cost',
+                        { 'status-success': character.getItemCount(183744) >= abomination.parts },
+                    ]}
                     data-tooltip={`${abomination.parts}x ${wowthingData.items.items.get(183744).name}`}
                 >
                     {abomination.parts}

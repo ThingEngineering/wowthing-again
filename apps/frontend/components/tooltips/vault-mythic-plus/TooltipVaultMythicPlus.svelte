@@ -65,7 +65,7 @@
 <div class="wowthing-tooltip">
     <h4>{character.name} - Dungeon Vault</h4>
     <div class="view">
-        <table class="table-striped" class:border-right={improve.length > 0}>
+        <table class={['table-striped', { 'border-right': improve.length > 0 }]}>
             <tbody>
                 {#each { length: progress[2].threshold }, i}
                     <Run index={i} run={runs[i]} {progress} />
@@ -76,8 +76,10 @@
         {#if improve.length > 0}
             {@const useImprove = improve.slice(0, 3)}
             <table
-                class="table-striped border-left"
-                class:border-bottom={runs.length > 1 || useImprove.length < 3}
+                class={[
+                    'table-striped border-left',
+                    { 'border-bottom': runs.length > 1 || useImprove.length < 3 },
+                ]}
             >
                 <tbody>
                     {#each useImprove as [levelRange, itemLevel] (itemLevel)}

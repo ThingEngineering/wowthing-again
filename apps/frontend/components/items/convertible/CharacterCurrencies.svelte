@@ -108,8 +108,10 @@
                             />
 
                             <span
-                                class="drop-shadow"
-                                class:status-success={charHas >= currencyAmount}
+                                class={[
+                                    'drop-shadow',
+                                    { 'status-success': charHas >= currencyAmount },
+                                ]}
                             >
                                 {charHas}
                             </span>

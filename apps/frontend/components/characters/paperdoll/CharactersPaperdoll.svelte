@@ -209,8 +209,10 @@
 </style>
 
 <div
-    class="paperdoll race-{character.raceId}"
-    class:paperdoll-configurable={!sharedState.public}
+    class={[
+        `paperdoll race-${character.raceId}`,
+        { 'paperdoll-configurable': !sharedState.public },
+    ]}
     style:--background-image={backgroundImage
         ? `url(https://img.wowthing.org/backgrounds/${backgroundImage.filename})`
         : undefined}

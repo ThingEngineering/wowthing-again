@@ -112,7 +112,7 @@
                             <code>[{Region[connectedRealm.region]}]</code>
                             {connectedRealmName(auction.connectedRealmId)}
                         </td>
-                        <td class="price" class:no-bid={auction.bidPrice === 0}>
+                        <td class={['price', { 'no-bid': auction.bidPrice === 0 }]}>
                             {#if auction.bidPrice > 0}
                                 {Math.floor(auction.bidPrice / 10000).toLocaleString()} g
                             {:else}
@@ -120,8 +120,10 @@
                             {/if}
                         </td>
                         <td
-                            class="price"
-                            class:no-bid={auction.bidPrice > 0 && auction.buyoutPrice === 0}
+                            class={[
+                                'price',
+                                { 'no-bid': auction.bidPrice > 0 && auction.buyoutPrice === 0 },
+                            ]}
                         >
                             {#if auction.bidPrice > 0 && auction.buyoutPrice === 0}
                                 &lt;no b/o&gt;
@@ -130,10 +132,14 @@
                             {/if}
                         </td>
                         <td
-                            class="time-left"
-                            class:status-fail={auction.timeLeft === 0}
-                            class:status-shrug={auction.timeLeft === 1}
-                            class:status-success={auction.timeLeft > 1}
+                            class={[
+                                'time-left',
+                                {
+                                    'status-fail': auction.timeLeft === 0,
+                                    'status-shrug': auction.timeLeft === 1,
+                                    'status-success': auction.timeLeft > 1,
+                                },
+                            ]}
                         >
                             {timeLeft[auction.timeLeft]}
                         </td>

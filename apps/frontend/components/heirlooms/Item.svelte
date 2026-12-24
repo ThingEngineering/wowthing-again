@@ -41,7 +41,7 @@
 </style>
 
 {#if show}
-    <div class="collection-object quality7" class:missing={level === undefined}>
+    <div class={['collection-object quality7', { missing: level === undefined }]}>
         <WowheadLink
             type="item"
             id={item.itemId}

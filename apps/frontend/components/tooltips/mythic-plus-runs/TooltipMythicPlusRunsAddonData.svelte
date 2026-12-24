@@ -43,22 +43,34 @@
             Total: {scores.fortifiedFinal + scores.tyrannicalFinal}
         </div>
         <div
-            class="data-box border"
-            class:border-fail={scores.fortifiedInitial === 0}
-            class:border-shrug={scores.fortifiedInitial > 0 &&
-                scores.fortifiedInitial < scores.tyrannicalInitial}
-            class:border-success={scores.fortifiedInitial > 0 &&
-                scores.fortifiedInitial > scores.tyrannicalInitial}
+            class={[
+                'data-box border',
+                {
+                    'border-fail': scores.fortifiedInitial === 0,
+                    'border-shrug':
+                        scores.fortifiedInitial > 0 &&
+                        scores.fortifiedInitial < scores.tyrannicalInitial,
+                    'border-success':
+                        scores.fortifiedInitial > 0 &&
+                        scores.fortifiedInitial > scores.tyrannicalInitial,
+                },
+            ]}
         >
             Fort: {scores.fortifiedInitial}
         </div>
         <div
-            class="data-box border"
-            class:border-fail={scores.tyrannicalInitial === 0}
-            class:border-shrug={scores.tyrannicalInitial > 0 &&
-                scores.tyrannicalInitial < scores.fortifiedInitial}
-            class:border-success={scores.tyrannicalInitial > 0 &&
-                scores.tyrannicalInitial > scores.fortifiedInitial}
+            class={[
+                'data-box border',
+                {
+                    'border-fail': scores.tyrannicalInitial === 0,
+                    'border-shrug':
+                        scores.tyrannicalInitial > 0 &&
+                        scores.tyrannicalInitial < scores.fortifiedInitial,
+                    'border-success':
+                        scores.tyrannicalInitial > 0 &&
+                        scores.tyrannicalInitial > scores.fortifiedInitial,
+                },
+            ]}
         >
             Tyr: {scores.tyrannicalInitial}
         </div>

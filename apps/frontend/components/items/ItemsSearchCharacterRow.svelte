@@ -29,7 +29,7 @@
 </script>
 
 {#if show}
-    <tr class:highlight={!!guildBankItem}>
+    <tr class={{ highlight: !!guildBankItem }}>
         <td class="item text-overflow" colspan={settingsState.useAccountTags ? 2 : 1}>
             {@render bindType(characterItem.bindType, characterItem.bound)}
             <a

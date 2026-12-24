@@ -53,8 +53,10 @@
                     {@const tagId = parseInt(groupBy.split(':')[1])}
                     {@const tag = settingsState.value.tags.find((tag) => tag.id === tagId)}
                     <span
-                        class:status-success={groupValue === '0'}
-                        class:status-warn={groupValue === '1'}
+                        class={{
+                            'status-success': groupValue === '0',
+                            'status-warn': groupValue === '1',
+                        }}
                     >
                         {tag?.name}
                     </span>

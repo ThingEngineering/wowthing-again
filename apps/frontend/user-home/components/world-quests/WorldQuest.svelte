@@ -130,10 +130,14 @@
 
 {#if worldQuest.expires > timeState.slowTime}
     <div
-        class="world-quest"
-        class:status-success={hoursRemaining >= 12}
-        class:status-shrug={hoursRemaining < 12 && hoursRemaining >= 6}
-        class:status-fail={hoursRemaining < 6}
+        class={[
+            'world-quest',
+            {
+                'status-success': hoursRemaining >= 12,
+                'status-shrug': hoursRemaining < 12 && hoursRemaining >= 6,
+                'status-fail': hoursRemaining < 6,
+            },
+        ]}
         data-id={worldQuest.questId}
         style="--left: {worldQuest.locationX}%; --top: {worldQuest.locationY}%;"
         style:--stroke={strokeColor}

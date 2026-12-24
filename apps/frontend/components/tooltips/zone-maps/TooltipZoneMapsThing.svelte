@@ -235,10 +235,13 @@
             {#each sortedDrops.slice(0, 22) as [drop, dropStatus], sortedIndex (drop)}
                 {@const isCriteria = drop.type === RewardType.Achievement && drop.subType > 0}
                 <tr
-                    class:success={!dropStatus.need ||
-                        !dropStatus.validCharacters ||
-                        dropStatus.skip ||
-                        (dropStatus.need && dropStatus.characterIds.length === 0)}
+                    class={{
+                        success:
+                            !dropStatus.need ||
+                            !dropStatus.validCharacters ||
+                            dropStatus.skip ||
+                            (dropStatus.need && dropStatus.characterIds.length === 0),
+                    }}
                 >
                     <td
                         class="type status-{dropStatus.need && dropStatus.characterIds.length > 0
@@ -247,7 +250,7 @@
                     >
                         <IconifyWrapper icon={getDropIcon(drop, isCriteria)} />
                     </td>
-                    <td class="name" class:status-success={!dropStatus.need}>
+                    <td class={['name', { 'status-success': !dropStatus.need }]}>
                         {#if drop.amount > 0}
                             {drop.amount}x
                         {/if}

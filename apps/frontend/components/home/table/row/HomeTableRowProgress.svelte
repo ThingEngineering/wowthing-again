@@ -25,10 +25,14 @@
         {@const data = getProgress(character, category, group, false)}
         {#if data.datas}
             <td
-                class="b-l c"
-                class:status-success={data.have > 0 && data.have === data.total}
-                class:status-shrug={data.have > 0 && data.have < data.total}
-                class:status-fail={data.have === 0}
+                class={[
+                    'b-l c',
+                    {
+                        'status-success': data.have > 0 && data.have === data.total,
+                        'status-shrug': data.have > 0 && data.have < data.total,
+                        'status-fail': data.have === 0,
+                    },
+                ]}
                 use:componentTooltip={{
                     component: TooltipProgress,
                     propsFunc: () => ({

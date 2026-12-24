@@ -15,6 +15,6 @@
     }
 </style>
 
-<div class="collected-icon drop-shadow2" class:status-success={!soon} class:status-shrug={soon}>
+<div class={['collected-icon drop-shadow2', { 'status-success': !soon, 'status-shrug': soon }]}>
     <IconifyWrapper icon={soon ? iconLibrary.gameStopwatch : iconLibrary.mdiCheckboxOutline} />
 </div>

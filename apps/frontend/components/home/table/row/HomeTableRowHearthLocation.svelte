@@ -16,6 +16,6 @@
     }
 </style>
 
-<td class="max-width" class:status-fail={!character.hearthLocation}>
+<td class={['max-width', { 'status-fail': !character.hearthLocation }]}>
     {character.hearthLocation || '---'}
 </td>

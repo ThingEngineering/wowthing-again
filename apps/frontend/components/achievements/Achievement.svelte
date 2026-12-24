@@ -233,9 +233,10 @@
 
 {#if achievement && show}
     <div
-        class="thing-container faction{faction}"
-        class:bg-success={earned}
-        class:border-success={earned}
+        class={[
+            `thing-container faction${faction}`,
+            { 'bg-success': earned, 'border-success': earned },
+        ]}
     >
         <AchievementLink id={achievementId}>
             <WowthingImage name="achievement/{achievementId}" size={48} border={2} />
@@ -269,7 +270,7 @@
             <div class="chain">
                 {#each chain as chainId}
                     {@const chainEarned = userState.achievements.achievementEarnedById.has(chainId)}
-                    <div class="chain-icon" class:completed={chainEarned}>
+                    <div class={['chain-icon', { completed: chainEarned }]}>
                         <AchievementLink id={chainId}>
                             <WowthingImage name="achievement/{chainId}" size={40} border={2} />
                         </AchievementLink>

@@ -114,7 +114,7 @@
                 {@const charProf =
                     character.professions[profession.id]?.subProfessions?.[subProfession.id]}
                 {@const charHas = charProf?.knownRecipes?.has?.(abilityId)}
-                <td class="status" class:status-success={charHas} class:status-fail={!charHas}>
+                <td class={['status', { 'status-success': charHas, 'status-fail': !charHas }]}>
                     <YesNoIcon state={charHas} />
                 </td>
             {/if}

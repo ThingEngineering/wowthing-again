@@ -100,25 +100,33 @@
             }}
         >
             <span
-                class:status-shrug={currentCount >= 2 && currentCount < 4}
-                class:status-success={currentCount >= 4}
+                class={{
+                    'status-shrug': currentCount >= 2 && currentCount < 4,
+                    'status-success': currentCount >= 4,
+                }}
             >
                 {currentCount}
             </span>
             <span class="faded">/</span>
             <span
-                class:status-shrug={previousCount >= 2 && previousCount < 4}
-                class:status-success={previousCount >= 4}
+                class={{
+                    'status-shrug': previousCount >= 2 && previousCount < 4,
+                    'status-success': previousCount >= 4,
+                }}
             >
                 {previousCount}
             </span>
         </td>
     {:else}
         <td
-            class="max-width"
-            class:status-shrug={currentCount >= 2 && currentCount < 4}
-            class:status-success={currentCount >= 4}
-            class:faded={currentCount + previousCount === 0}
+            class={[
+                'max-width',
+                {
+                    'status-shrug': currentCount >= 2 && currentCount < 4,
+                    'status-success': currentCount >= 4,
+                    faded: currentCount + previousCount === 0,
+                },
+            ]}
             use:componentTooltip={{
                 component: TooltipSet,
                 propsFunc: () => ({

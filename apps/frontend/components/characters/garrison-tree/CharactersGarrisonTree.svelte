@@ -48,18 +48,22 @@
 </style>
 
 {#each tree.tiers as tier}
-    <div class="row" class:bordered={tree.direction === 'horizontal'}>
+    <div class={['row', { bordered: tree.direction === 'horizontal' }]}>
         {#each tier as talent}
             {@const hasRank = status?.[talent?.id]?.[0] || 0}
             {@const noRequired =
                 talent?.requires > 0 && (status?.[talent?.requires]?.[0] || 0) === 0}
             {#if talent !== null}
                 <div
-                    class="talent"
-                    class:bordered={tree.direction === 'vertical'}
-                    class:status-success={hasRank === talent.ranks}
-                    class:status-shrug={hasRank > 0 && hasRank < talent.ranks}
-                    class:border-fail={noRequired}
+                    class={[
+                        'talent',
+                        {
+                            bordered: tree.direction === 'vertical',
+                            'status-success': hasRank === talent.ranks,
+                            'status-shrug': hasRank > 0 && hasRank < talent.ranks,
+                            'border-fail': noRequired,
+                        },
+                    ]}
                 >
                     <WowheadLink type="order-advancement" id={talent.id}>
                         <WowthingImage name="garrison-talent/{talent.id}" size={56} border={2} />
@@ -72,7 +76,7 @@
                     {/if}
                 </div>
             {:else}
-                <div class="talent empty" class:bordered={tree.direction === 'vertical'}></div>
+                <div class={['talent empty', { bordered: tree.direction === 'vertical' }]}></div>
             {/if}
         {/each}
     </div>

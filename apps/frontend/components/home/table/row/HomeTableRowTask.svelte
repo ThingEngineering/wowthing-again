@@ -48,12 +48,17 @@
 {#if charTask?.countTotal > 0 && Object.keys(charTask?.chores || {}).length > 0}
     {@const notStarted = charTask.countTotal - charTask.countCompleted - charTask.countStarted}
     <td
-        class="b-l tooltip-task"
-        class:status-fail={!inProgress && notStarted > 0}
-        class:status-shrug={inProgress ||
-            (notStarted === 0 && charTask.countCompleted < charTask.countTotal)}
-        class:status-success={charTask.status === QuestStatus.Completed}
-        class:ready={charTask.anyReady}
+        class={[
+            'b-l tooltip-task',
+            {
+                'status-fail': !inProgress && notStarted > 0,
+                'status-shrug':
+                    inProgress ||
+                    (notStarted === 0 && charTask.countCompleted < charTask.countTotal),
+                'status-success': charTask.status === QuestStatus.Completed,
+                ready: charTask.anyReady,
+            },
+        ]}
         data-character-id={character.id}
         data-full-task-name={fullTaskName}
     >

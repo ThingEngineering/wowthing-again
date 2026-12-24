@@ -28,9 +28,11 @@
 
 {#if totalRanks > 1}
     <span
-        class:status-success={userHas && currentRank === totalRanks}
-        class:status-shrug={userHas && currentRank < totalRanks}
-        class:status-fail={!userHas}
+        class={{
+            'status-success': userHas && currentRank === totalRanks,
+            'status-shrug': userHas && currentRank < totalRanks,
+            'status-fail': !userHas,
+        }}
     >
         {#each { length: Math.max(totalRanks, 3) }, index}
             <WowheadLink

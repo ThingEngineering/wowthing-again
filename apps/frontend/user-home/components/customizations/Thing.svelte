@@ -56,9 +56,11 @@
 
 {#if show}
     <tr
-        class:faded={browserState.current['collectible-customizations'].highlightMissing
-            ? have
-            : !have}
+        class={{
+            faded: browserState.current['collectible-customizations'].highlightMissing
+                ? have
+                : !have,
+        }}
     >
         <td class="yes-no">
             <YesNoIcon state={have} useStatusColors={true} />

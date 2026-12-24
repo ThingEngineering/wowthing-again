@@ -13,11 +13,15 @@
 </style>
 
 <td
-    class="r b-l"
-    class:status-success={slots >= 30}
-    class:status-shrug={slots >= 10 && slots < 30}
-    class:status-warn={slots > 0 && slots < 10}
-    class:status-fail={slots === 0}
+    class={[
+        'r b-l',
+        {
+            'status-success': slots >= 30,
+            'status-shrug': slots >= 10 && slots < 30,
+            'status-warn': slots > 0 && slots < 10,
+            'status-fail': slots === 0,
+        },
+    ]}
     data-tooltip={`${slots} / ${character.bagSlotsTotal} empty bag slots`}
 >
     {slots}

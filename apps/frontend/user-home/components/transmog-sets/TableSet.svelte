@@ -54,7 +54,7 @@
 </style>
 
 {#snippet setStats()}
-    <span class:blocky={span > 1}>
+    <span class={{ blocky: span > 1 }}>
         {have} / {total}
     </span>
 {/snippet}

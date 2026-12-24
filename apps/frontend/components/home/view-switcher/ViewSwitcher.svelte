@@ -70,8 +70,10 @@
     <div class="tabs">
         {#each settingsState.value.views as view (view.id)}
             <button
-                class="tab border text-overflow"
-                class:active={browserState.current.home.activeView === view.id}
+                class={[
+                    'tab border text-overflow',
+                    { active: browserState.current.home.activeView === view.id },
+                ]}
                 data-id={view.id}
                 onclick={() => setActiveView(view.id)}
                 data-tooltip={view.name}

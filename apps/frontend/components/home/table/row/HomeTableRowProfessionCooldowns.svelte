@@ -23,9 +23,10 @@
 
 {#if data?.total > 0}
     <td
-        class="max-width"
-        class:status-shrug={data.anyHalf && !data.anyFull}
-        class:status-fail={data.anyFull}
+        class={[
+            'max-width',
+            { 'status-shrug': data.anyHalf && !data.anyFull, 'status-fail': data.anyFull },
+        ]}
         use:componentTooltip={{
             component: Tooltip,
             propsFunc: () => ({

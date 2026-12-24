@@ -154,13 +154,18 @@
                 {#each choreSet as [chore, charTaskChore] (charTaskChore)}
                     {#if chore}
                         <tr
-                            class:skipped={!charChore &&
-                                charTaskChore.skipped &&
-                                charTaskChore.status !== QuestStatus.Error}
+                            class={{
+                                skipped:
+                                    !charChore &&
+                                    charTaskChore.skipped &&
+                                    charTaskChore.status !== QuestStatus.Error,
+                            }}
                         >
                             <td
-                                class="name text-overflow"
-                                class:status-shrug={charTaskChore.status === QuestStatus.Error}
+                                class={[
+                                    'name text-overflow',
+                                    { 'status-shrug': charTaskChore.status === QuestStatus.Error },
+                                ]}
                             >
                                 {#if chore.questReset === DbResetType.Daily && settingsState.value.tasks.showDailyIcon}
                                     <IconifyWrapper icon={uiIcons.squareD} cls="quality3" />
@@ -230,7 +235,7 @@
                         </tr>
 
                         {#if (chore.subChores || charTaskChore.status === QuestStatus.InProgress) && charTaskChore.statusTexts[0]}
-                            <tr class:skipped={charTaskChore.skipped}>
+                            <tr class={{ skipped: charTaskChore.skipped }}>
                                 <td class="status-text" colspan={anyErrors ? 3 : 2}>
                                     {#each charTaskChore.statusTexts as statusText}
                                         {@const [fixedText, textClass] = getFixedText(statusText)}

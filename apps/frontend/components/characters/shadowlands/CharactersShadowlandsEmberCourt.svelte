@@ -144,11 +144,7 @@
                         },
                     }}
                 >
-                    <div
-                        class="name text-overflow"
-                        class:status-success={bff}
-                        class:unlocked={rsvp}
-                    >
+                    <div class={['name text-overflow', { 'status-success': bff, unlocked: rsvp }]}>
                         {friend.name}
                     </div>
 
@@ -165,15 +161,19 @@
     <div class="court features border">
         {#each things as thing}
             {@const featureUnlocked = quests?.has(thing.unlockQuestId)}
-            <div class="feature" class:unlocked={featureUnlocked}>
+            <div class={['feature', { unlocked: featureUnlocked }]}>
                 {#each thing.types as type}
                     {@const typeUnlocked = quests?.has(type.unlockQuestId)}
                     {@const typeReputation = type.unlockReputation || thing.unlockReputation || 0}
                     <div
-                        class="type"
-                        class:locked={!typeUnlocked && tier?.tier > typeReputation}
-                        class:available={!typeUnlocked && tier?.tier <= typeReputation}
-                        class:unlocked={typeUnlocked}
+                        class={[
+                            'type',
+                            {
+                                locked: !typeUnlocked && tier?.tier > typeReputation,
+                                available: !typeUnlocked && tier?.tier <= typeReputation,
+                                unlocked: typeUnlocked,
+                            },
+                        ]}
                         data-tooltip={getTooltip(type)}
                     >
                         <WowthingImage name={type.icon} size={iconSize} border={2} />

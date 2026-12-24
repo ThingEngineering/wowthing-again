@@ -90,8 +90,7 @@
 </style>
 
 <div
-    class="account-rep {cls} flex-wrapper"
-    class:faded={reputationSet.unavailable}
+    class={[`account-rep ${cls} flex-wrapper`, { faded: reputationSet.unavailable }]}
     data-id={repId}
     use:componentTooltip={{
         component: TooltipReputation,
