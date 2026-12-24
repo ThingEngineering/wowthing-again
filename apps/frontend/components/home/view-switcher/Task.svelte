@@ -10,7 +10,7 @@
 
     let [taskName, choreName] = $derived(taskKey.split('|', 2));
     let task = $derived(taskMap[taskName]);
-    let chore = $derived(task?.chores?.find((c) => c.key === choreName));
+    let chore = $derived(task?.chores?.find((c) => c?.key === choreName));
     let completed = $derived(
         ((chore?.questIds as number[]) || []).some((questId) =>
             userState.weeklyQuestIds.has(questId)
