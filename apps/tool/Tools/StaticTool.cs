@@ -84,6 +84,23 @@ public class StaticTool
         587, 628, 629, 630, // Cata: Firelands
     ];
 
+    private static readonly int[][] ClassSkillLineIds =
+    [
+        [ 6, 796], // Death Knight
+        [ 12, 1848], // Demon Hunter
+        [ 11, 798 ], // Druid
+        [ 13, 2810 ], // Evoker
+        [ 3, 795 ], // Hunter
+        [ 8, 904 ], // Mage
+        [ 10, 829 ], // Monk
+        [ 2, 800 ], // Paladin
+        [ 5, 804 ], // Priest
+        [ 4, 921 ], // Rogue
+        [ 7, 924 ], // Shaman
+        [ 9, 849 ], // Warlock
+        [ 1, 840 ], // Warrior
+    ];
+
     public async Task Run()
     {
         using var foo = LogContext.PushProperty("Task", "Static");
@@ -291,6 +308,9 @@ public class StaticTool
         // Traits
         var traits = await LoadTraits();
         _timer.AddPoint("Traits");
+
+        // Specializations?
+        await LoadSpecializationTraits(cacheData.CharacterSpecializations, traits);
 
         // Professions
         _reagents = await LoadProfessionReagents();
@@ -1549,15 +1569,16 @@ public class StaticTool
 
         foreach ((int skillLineId, var dumpTrees) in skillLineIdToTraitTrees.OrderBy(kvp => kvp.Key))
         {
-            // ToolContext.Logger.Information("SkillLine {id}", skillLineId);
+            ToolContext.Logger.Information("SkillLine {id}", skillLineId);
 
             var outTrees = ret[skillLineId] = new();
             foreach (var dumpTree in dumpTrees)
             {
-                // ToolContext.Logger.Information("  Tree {tree}", dumpTree.ID);
+                ToolContext.Logger.Information("  Tree {tree}", dumpTree.ID);
 
                 if (dumpTree.FirstTraitNodeID == 0)
                 {
+                    ToolContext.Logger.Warning("    no FirstTraitNodeID!");
                     continue;
                 }
 
@@ -1573,7 +1594,7 @@ public class StaticTool
                 while (nodeIdQueue.Count > 0)
                 {
                     int nodeId = nodeIdQueue.Dequeue();
-                    // ToolContext.Logger.Information("    Node: {id}", nodeId);
+                    ToolContext.Logger.Information("    Node: {id}", nodeId);
 
                     var traitNode = traitNodeById[nodeId];
 
@@ -1628,6 +1649,48 @@ public class StaticTool
         }
 
         return ret;
+    }
+
+    private async Task LoadSpecializationTraits(
+        Dictionary<short, StaticCharacterSpecialization> cacheDataCharacterSpecializations,
+        Dictionary<int, List<OutTraitTree>> outSkillLineTraitsMap)
+    {
+        var traitTreeByChrSpecializationId = (await LoadCsv<DumpTraitTreeLoadout>("traittreeloadout"))
+            .Where(ttl => ttl.ChrSpecializationID > 0)
+            .GroupBy(ttl => ttl.ChrSpecializationID)
+            .ToDictionary(
+                group => group.Key,
+                group => group.First().TraitTreeID
+            );
+
+        foreach (var ugh in ClassSkillLineIds)
+        {
+            int classId = ugh[0];
+            int skillLineId = ugh[1];
+
+            foreach ((int specId, int treeId) in traitTreeByChrSpecializationId)
+            {
+                var spec = cacheDataCharacterSpecializations[(short)specId];
+                if (spec.ClassId != classId)
+                {
+                    continue;
+                }
+
+                ToolContext.Logger.Information("skillLine {skillLineId} specialization {specId} => tree {treeId}", skillLineId, specId, treeId);
+
+                if (!outSkillLineTraitsMap.TryGetValue(skillLineId, out var traitTrees))
+                {
+                    ToolContext.Logger.Warning("no trees??");
+                    continue;
+                }
+
+                foreach (var tree in traitTrees)
+                {
+                    string oof = ToolContext.SerializeJson(tree);
+                    ToolContext.Logger.Information("json: {j}", oof);
+                }
+            }
+        }
     }
 
     private async Task<Dictionary<int, List<int>>> LoadEnchantmentValues()
