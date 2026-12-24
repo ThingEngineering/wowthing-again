@@ -9,6 +9,7 @@
     import { timeStore } from '@/shared/stores/time';
     import { delegateBasicTooltips } from '@/shared/utils/tooltips';
     import { userAchievementStore, userQuestStore, userStore } from '@/stores';
+    import { achievementState } from '@/stores/local-storage';
     import { userState } from '@/user-home/state/user';
     import { dynamicDataStore } from '@/user-home/stores/dynamicData.svelte';
     import { hashObject } from '@/utils/hash-object.svelte';
@@ -24,7 +25,6 @@
 
     // NOTE: can't switch to this until all SCSS variables are removed
     import '../scss/global.scss';
-    import { achievementState } from '@/stores/local-storage';
 
     let ready = $state(false);
 
