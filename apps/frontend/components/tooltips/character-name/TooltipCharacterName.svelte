@@ -85,7 +85,7 @@
                         <td>API update</td>
                         <td>
                             {#if character.lastApiUpdate}
-                                {@const diff = $timeStore.diff(character.lastApiUpdate).toMillis()}
+                                {const diff = $derived($timeStore.diff(character.lastApiUpdate).toMillis())}
                                 <code>{@html toNiceDuration(diff)}</code> ago
                             {:else}
                                 ???
@@ -98,12 +98,12 @@
                         <Keystone {character} />
                     </tr>
                 {:else if id === 'mythicPlusScore'}
-                    {@const scores = character.raiderIo?.[Constants.mythicPlusSeason]}
-                    {@const tiers = $userStore.raiderIoScoreTiers?.[Constants.mythicPlusSeason]}
-                    {@const overallScore =
-                        character.mythicPlusSeasonScores?.[Constants.mythicPlusSeason] ||
+                    {const scores = $derived(character.raiderIo?.[Constants.mythicPlusSeason])}
+                    {const tiers = $derived($userStore.raiderIoScoreTiers?.[Constants.mythicPlusSeason])}
+                    {const overallScore =
+                        $derived(character.mythicPlusSeasonScores?.[Constants.mythicPlusSeason] ||
                         scores?.['all'] ||
-                        0}
+                        0)}
                     <tr>
                         <td>M+ score</td>
                         <td style:color={getRaiderIoColor(tiers, overallScore)}>
@@ -123,7 +123,7 @@
                         </td>
                     </tr>
                 {:else if id === 'restedXp' && character.level < Constants.characterMaxLevel}
-                    {@const [rested, restedRemaining] = getCharacterRested($timeStore, character)}
+                    {const [rested, restedRemaining] = $derived(getCharacterRested($timeStore, character))}
                     <tr>
                         <td>Rested XP</td>
                         <td>

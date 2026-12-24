@@ -49,7 +49,7 @@
     <td class="crests">
         <div class="crests-wrapper">
             {#each currencyIds as currencyId}
-                {@const crests = character.currencies?.[currencyId]?.quantity || 0}
+                {const crests = $derived(character.currencies?.[currencyId]?.quantity || 0)}
                 <div
                     class="crest"
                     use:componentTooltip={{

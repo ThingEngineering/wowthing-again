@@ -47,7 +47,7 @@
 </script>
 
 {#each response as item (item)}
-    {@const { characterItems, itemCount } = getCombinedItems(item)}
+    {const { characterItems, itemCount } = $derived(getCombinedItems(item))}
     {#if itemCount > 0}
         <table class="table table-striped search-table">
             <thead>

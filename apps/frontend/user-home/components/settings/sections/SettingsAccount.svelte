@@ -213,8 +213,8 @@
         </thead>
         <tbody>
             {#each sortBy(Object.values(userState.general.accountById), (a) => a.accountId) as account (account.id)}
-                {@const accountState = settingsState.value.accounts?.[account.id]}
-                {@const accountCharacters = getAccountCharacters(account.id)}
+                {const accountState = $derived(settingsState.value.accounts?.[account.id])}
+                {const accountCharacters = $derived(getAccountCharacters(account.id))}
                 <tr>
                     <td class="account-enabled">
                         <Checkbox

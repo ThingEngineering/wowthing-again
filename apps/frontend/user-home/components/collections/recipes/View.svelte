@@ -107,7 +107,7 @@
             </thead>
             <tbody>
                 {#each subCategory.abilities as ability (ability.id)}
-                    {@const extraRanks = ability.extraRanks || []}
+                    {const extraRanks = $derived(ability.extraRanks || [])}
                     <Ability rank={1} {ability} />
 
                     {#each extraRanks, rankIndex}

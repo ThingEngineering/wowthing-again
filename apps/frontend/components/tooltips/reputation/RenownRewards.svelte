@@ -52,8 +52,8 @@
                 >
                     <ul>
                         {#each { length: names.length }, index}
-                            {@const name = names[index]}
-                            {@const desc = toastDescriptions[index]}
+                            {const name = $derived(names[index])}
+                            {const desc = $derived(toastDescriptions[index])}
                             <li class="reward">
                                 {#if useName(level, index)}
                                     Quests - {name}

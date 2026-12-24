@@ -156,11 +156,11 @@
         </div>
         <div class="rewards border-left">
             {#each patronOrder.rewards as reward (reward.itemId)}
-                {@const linkType = reward.itemId < 5000 ? 'currency' : 'item'}
-                {@const quality =
-                    reward.itemId < 5000
+                {const linkType = $derived(reward.itemId < 5000 ? 'currency' : 'item')}
+                {const quality =
+                    $derived(reward.itemId < 5000
                         ? 4
-                        : wowthingData.items.items.get(reward.itemId)?.quality || 1}
+                        : wowthingData.items.items.get(reward.itemId)?.quality || 1)}
                 <div class="reward">
                     <WowheadLink type={linkType} id={reward.itemId}>
                         {reward.count}
@@ -191,7 +191,7 @@
         </div>
         <div class="reagents border-left">
             {#each ability.itemReagents as [count, itemId] (itemId)}
-                {@const provided = providedReagents[itemId] || 0}
+                {const provided = $derived(providedReagents[itemId] || 0)}
                 <div
                     class={[
                         'reagent',
@@ -211,11 +211,11 @@
             {/each}
 
             {#each ability.categoryReagents as abilityReagent}
-                {@const category = wowthingData.static.reagentCategoriesById.get(
+                {const category = $derived(wowthingData.static.reagentCategoriesById.get(
                     abilityReagent.categoryIds[0]
-                )}
+                ))}
                 {#if category}
-                    {@const provided = category.reduce((a, b) => a + (providedReagents[b] || 0), 0)}
+                    {const provided = $derived(category.reduce((a, b) => a + (providedReagents[b] || 0), 0))}
                     <div
                         class={[
                             'reagent',

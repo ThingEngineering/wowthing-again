@@ -194,10 +194,10 @@
     </thead>
     <tbody>
         {#each categoryChildren as category (category.id)}
-            {@const abilities = getAbilities(
+            {const abilities = $derived(getAbilities(
                 category,
                 browserState.current.professions.recipesIncludeTrainer
-            )}
+            ))}
             {#if abilities.length > 0}
                 <tr class="spacer">
                     <td {colspan}>&nbsp;</td>
@@ -210,9 +210,9 @@
                 </tr>
 
                 {#each abilities as ability (ability.id)}
-                    {@const ranks = [1].concat(
+                    {const ranks = $derived([1].concat(
                         ability.extraRanks.length > 0 ? ability.extraRanks.map((_, i) => i + 2) : []
-                    )}
+                    ))}
                     {#each ranks as rank}
                         <AbilityRow {ability} {rank} {characters} {profession} {subProfession} />
                     {/each}

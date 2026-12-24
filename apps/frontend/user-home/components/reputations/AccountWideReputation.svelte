@@ -140,7 +140,7 @@
         {:else if repTier && repTier.maxValue > 0}
             <ProgressBar title={repTier.name} have={repTier.value} total={repTier.maxValue} />
         {:else if dataRep && renownCurrent < renownMax}
-            {@const perRenown = dataRep.maxValues[0]}
+            {const perRenown = $derived(dataRep.maxValues[0])}
             <ProgressBar
                 title="Renown"
                 have={Math.floor((renownCurrent % 1) * perRenown)}

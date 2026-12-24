@@ -70,12 +70,12 @@
                 </tr>
             {:else}
                 {#each characters as [characterId, characterData] (characterId)}
-                    {@const character = userState.general.characterById[characterId]}
-                    {@const canConvert = characterData.some((item) => item.canConvert)}
-                    {@const canUpgrade = characterData.some((item) => item.canUpgrade)}
-                    {@const isConvertible = characterData.some((item) => item.isConvertible)}
-                    {@const isPurchased = characterData.some((item) => item.isPurchased)}
-                    {@const isUpgradeable = characterData.some((item) => item.isUpgradeable)}
+                    {const character = $derived(userState.general.characterById[characterId])}
+                    {const canConvert = $derived(characterData.some((item) => item.canConvert))}
+                    {const canUpgrade = $derived(characterData.some((item) => item.canUpgrade))}
+                    {const isConvertible = $derived(characterData.some((item) => item.isConvertible))}
+                    {const isPurchased = $derived(characterData.some((item) => item.isPurchased))}
+                    {const isUpgradeable = $derived(characterData.some((item) => item.isUpgradeable))}
                     <tr>
                         <CharacterTag {character} />
                         <td class="name">{character.name}</td>

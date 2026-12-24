@@ -73,9 +73,9 @@
 
         <div class="idk" bind:this={resizeableElement}>
             {#each category.groups as group (group)}
-                {@const groupStats =
-                    lazyState.customizations[`${params.slug1}--${params.slug2}--${group.name}`]}
-                {@const color = getPercentClass(groupStats.percent)}
+                {const groupStats =
+                    $derived(lazyState.customizations[`${params.slug1}--${params.slug2}--${group.name}`])}
+                {const color = $derived(getPercentClass(groupStats.percent))}
                 {#if (browserState.current['collectible-customizations'].showCollected && groupStats.have > 0) || (browserState.current['collectible-customizations'].showUncollected && groupStats.have < groupStats.total)}
                     <table class="table table-striped">
                         <thead>

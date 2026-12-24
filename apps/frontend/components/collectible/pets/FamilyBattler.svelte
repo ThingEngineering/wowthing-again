@@ -33,7 +33,7 @@
     {percentFunc}
 />
 {#if slug}
-    {@const familyBattleData = data[slug]}
+    {const familyBattleData = $derived(data[slug])}
     {#if familyBattleData}
         <FamilyBattlerAchievement {familyBattleData} />
     {/if}

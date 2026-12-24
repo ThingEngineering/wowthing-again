@@ -44,15 +44,15 @@
 </style>
 
 {#each activeTasks as fullTaskName (fullTaskName)}
-    {@const [taskName, choreName] = fullTaskName.split('|', 2)}
-    {@const task = taskMap[taskName] || settingsState.customTaskMap[fullTaskName]}
-    {@const chore = task.chores.find((task) => task?.key === choreName)}
-    {@const customExpiry = chore?.customExpiryFunc?.(
+    {const [taskName, choreName] = $derived(fullTaskName.split('|', 2))}
+    {const task = $derived(taskMap[taskName] || settingsState.customTaskMap[fullTaskName])}
+    {const chore = $derived(task.chores.find((task) => task?.key === choreName))}
+    {const customExpiry = $derived(chore?.customExpiryFunc?.(
         chore,
         userState.general.characters[0],
         timeState.slowTime
-    )}
-    {@const decoratorClass = chore?.decorationFunc?.(customExpiry)}
+    ))}
+    {const decoratorClass = $derived(chore?.decorationFunc?.(customExpiry))}
 
     <td
         class="sortable sorted-{getSortState(fullTaskName)} {decoratorClass || ''}"

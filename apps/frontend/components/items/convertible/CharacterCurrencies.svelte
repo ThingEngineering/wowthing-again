@@ -90,10 +90,10 @@
         <td>
             <div class="flex-wrapper">
                 {#each currencySets as [currencyId, currencyAmount]}
-                    {@const charHas =
-                        currencyId > 10_000
+                    {const charHas =
+                        $derived(currencyId > 10_000
                             ? character.getItemCount(currencyId)
-                            : character.currencies?.[currencyId]?.quantity || 0}
+                            : character.currencies?.[currencyId]?.quantity || 0)}
                     <div class="character-currency">
                         <WowheadLink
                             id={currencyId}

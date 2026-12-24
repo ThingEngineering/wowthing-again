@@ -31,21 +31,21 @@
             <IntersectionObserver bind:intersecting={intersected} once {element}>
                 {#if intersected}
                     {#each set.appearances as appearance (appearance)}
-                        {@const modifiedAppearances = appearance.modifiedAppearances.slice(
+                        {const modifiedAppearances = $derived(appearance.modifiedAppearances.slice(
                             0,
                             masochist ? 9999 : 1
-                        )}
+                        ))}
                         {#each modifiedAppearances as modifiedAppearance (modifiedAppearance)}
-                            {@const has = masochist
+                            {const has = $derived(masochist
                                 ? userState.general.hasAppearanceBySource.has(
                                       modifiedAppearance.sourceId
                                   )
-                                : userState.general.hasAppearanceById.has(appearance.appearanceId)}
-                            {@const show =
-                                ((has && $appearanceState.showCollected) ||
+                                : userState.general.hasAppearanceById.has(appearance.appearanceId))}
+                            {const show =
+                                $derived(((has && $appearanceState.showCollected) ||
                                     (!has && $appearanceState.showUncollected)) &&
                                 $appearanceState[`showQuality${modifiedAppearance.quality}`] ===
-                                    true}
+                                    true)}
                             {#if show}
                                 <Item {has} {modifiedAppearance} />
                             {/if}

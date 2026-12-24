@@ -22,7 +22,7 @@
 
 {#key settingsState.activeView.id}
     {#each activeViewProgress.value as [progressKey, category, group] (progressKey)}
-        {@const data = getProgress(character, category, group, false)}
+        {const data = $derived(getProgress(character, category, group, false))}
         {#if data.datas}
             <td
                 class={[

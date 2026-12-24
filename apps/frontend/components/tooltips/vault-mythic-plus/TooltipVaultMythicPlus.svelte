@@ -74,7 +74,7 @@
         </table>
 
         {#if improve.length > 0}
-            {@const useImprove = improve.slice(0, 3)}
+            {const useImprove = $derived(improve.slice(0, 3))}
             <table
                 class={[
                     'table-striped border-left',

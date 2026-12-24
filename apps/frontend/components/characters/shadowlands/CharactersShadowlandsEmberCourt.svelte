@@ -128,8 +128,8 @@
     {#each emberCourtFriends as slot (slot)}
         <div class="slot">
             {#each slot as friend (friend)}
-                {@const bff = quests?.has(friend.friendQuestId)}
-                {@const rsvp = quests?.has(friend.rsvpQuestId)}
+                {const bff = $derived(quests?.has(friend.friendQuestId))}
+                {const rsvp = $derived(quests?.has(friend.rsvpQuestId))}
                 <div
                     class="friend"
                     use:componentTooltip={{
@@ -160,11 +160,11 @@
 {#each thingSets as [things, iconSize]}
     <div class="court features border">
         {#each things as thing}
-            {@const featureUnlocked = quests?.has(thing.unlockQuestId)}
+            {const featureUnlocked = $derived(quests?.has(thing.unlockQuestId))}
             <div class={['feature', { unlocked: featureUnlocked }]}>
                 {#each thing.types as type}
-                    {@const typeUnlocked = quests?.has(type.unlockQuestId)}
-                    {@const typeReputation = type.unlockReputation || thing.unlockReputation || 0}
+                    {const typeUnlocked = $derived(quests?.has(type.unlockQuestId))}
+                    {const typeReputation = $derived(type.unlockReputation || thing.unlockReputation || 0)}
                     <div
                         class={[
                             'type',

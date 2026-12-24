@@ -156,7 +156,7 @@
 
 <td class="spacer"></td>
 {#each zones as zone, zoneIndex (zoneIndex)}
-    {@const zoneData = data[zoneIndex]}
+    {const zoneData = $derived(data[zoneIndex])}
     {#if zone === null}
         <td class="spacer"></td>
     {:else if zoneData.items.length > 0}

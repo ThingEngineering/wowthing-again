@@ -169,10 +169,10 @@
         {#snippet renderPaginated(paginated)}
             <div class="wrapper" bind:this={wrapperDiv}>
                 {#each paginated as item (item.id)}
-                    {@const auctions = $auctionState.limitToBestRealms
+                    {const auctions = $derived($auctionState.limitToBestRealms
                         ? item.auctions.slice(0, 5)
-                        : item.auctions}
-                    {@const ignored = $auctionState.ignored[slug1]?.[item.id] === true}
+                        : item.auctions)}
+                    {const ignored = $derived($auctionState.ignored[slug1]?.[item.id] === true)}
                     <table class={['table table-striped', { ignored }]}>
                         <thead>
                             <tr>
@@ -197,11 +197,11 @@
                         {#if !ignored}
                             <tbody>
                                 {#each auctions as auction (auction)}
-                                    {@const connectedRealm =
-                                        wowthingData.static.connectedRealmById.get(
+                                    {const connectedRealm =
+                                        $derived(wowthingData.static.connectedRealmById.get(
                                             auction.connectedRealmId
-                                        )}
-                                    {@const ageInMinutes = Math.floor(
+                                        ))}
+                                    {const ageInMinutes = $derived(Math.floor(
                                         timeState.time
                                             .diff(
                                                 DateTime.fromSeconds(
@@ -211,7 +211,7 @@
                                             .toMillis() /
                                             1000 /
                                             60
-                                    )}
+                                    ))}
                                     <tr>
                                         <td
                                             class="realm text-overflow"
@@ -225,8 +225,8 @@
                                             }}
                                         >
                                             {#if connectedRealm.region === Region.EU && euLocales[connectedRealm.locale]}
-                                                {@const { icon: countryIcon, name: countryName } =
-                                                    euLocales[connectedRealm.locale]}
+                                                {const { icon: countryIcon, name: countryName } =
+                                                    $derived(euLocales[connectedRealm.locale])}
                                                 <IconifyWrapper
                                                     dropShadow={true}
                                                     icon={countryIcon}

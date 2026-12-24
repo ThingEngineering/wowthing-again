@@ -31,7 +31,7 @@
 </style>
 
 {#if amount}
-    {@const good = currencyGood[currency?.id]}
+    {const good = $derived(currencyGood[currency?.id])}
     <td
         class={{
             alt: sortingBy,

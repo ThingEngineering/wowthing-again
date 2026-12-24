@@ -36,8 +36,8 @@
     {:else if slug === 'collectors'}
         <div class="wrapper-column">
             {#each allProfessions.filter((p) => p.slug !== 'archaeology') as profession (profession.id)}
-                {@const characterIds =
-                    settingsState.value.professions.collectingCharactersV2[profession.id]}
+                {const characterIds =
+                    $derived(settingsState.value.professions.collectingCharactersV2[profession.id])}
                 {#if characterIds?.length > 0}
                     <Table {profession} {characterIds} />
                 {/if}

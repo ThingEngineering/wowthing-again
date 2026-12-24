@@ -76,14 +76,14 @@
             </thead>
             <tbody>
                 {#each classOrder.filter( (classId) => (season.slug.startsWith('sl-') ? classId !== PlayableClass.Evoker : true) ) as classId (classId)}
-                    {@const characterClass = wowthingData.static.characterClassById.get(classId)}
-                    {@const slotsHave = Object.values(classData[classId] || {}).filter(
+                    {const characterClass = $derived(wowthingData.static.characterClassById.get(classId))}
+                    {const slotsHave = $derived(Object.values(classData[classId] || {}).filter(
                         (mod) => mod.userHas
-                    ).length}
-                    {@const slotsCouldHave = Object.values(classData[classId] || {}).filter(
+                    ).length)}
+                    {const slotsCouldHave = $derived(Object.values(classData[classId] || {}).filter(
                         (mod) => mod.userHas || mod.anyIsConvertible || mod.anyIsUpgradeable
-                    ).length}
-                    {@const slotsTotal = Object.values(classData[classId] || {}).length}
+                    ).length)}
+                    {const slotsTotal = $derived(Object.values(classData[classId] || {}).length)}
                     <tr>
                         <td class="name class-{classId}">
                             {getGenderedName(characterClass.name, 0)}
@@ -100,7 +100,7 @@
                         </td>
 
                         {#each convertibleTypes as inventoryType}
-                            {@const data = classData[classId]?.[inventoryType]}
+                            {const data = $derived(classData[classId]?.[inventoryType])}
                             <td
                                 class="item-slot"
                                 use:componentTooltip={{

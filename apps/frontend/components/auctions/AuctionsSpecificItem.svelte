@@ -84,9 +84,9 @@
     <div class="wrapper">L O A D I N G . . .</div>
 {:then [things]}
     {#each things as item}
-        {@const auctions = $auctionState.limitToBestRealms
+        {const auctions = $derived($auctionState.limitToBestRealms
             ? item.auctions.slice(0, 5)
-            : item.auctions}
+            : item.auctions)}
         <table class="table table-striped">
             <thead>
                 <tr>
@@ -101,9 +101,9 @@
 
             <tbody>
                 {#each auctions as auction}
-                    {@const connectedRealm = wowthingData.static.connectedRealmById.get(
+                    {const connectedRealm = $derived(wowthingData.static.connectedRealmById.get(
                         auction.connectedRealmId
-                    )}
+                    ))}
                     <tr>
                         <td
                             class="realm text-overflow"

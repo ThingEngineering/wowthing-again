@@ -59,10 +59,10 @@
 </style>
 
 {#if data}
-    {@const { amount, percent, tooltip } = data}
-    {@const status = statusClass(percent)}
+    {const { amount, percent, tooltip } = $derived(data)}
+    {const status = $derived(statusClass(percent))}
     {#if showIcon}
-        {@const icon = useIconOverride ? currencyIconOverride[currency.id] : ''}
+        {const icon = $derived(useIconOverride ? currencyIconOverride[currency.id] : '')}
         <div class="currency {status}" data-tooltip={tooltip}>
             <WowthingImage name={icon || `currency/${currency.id}`} size={20} border={1} />
             <span>{amount}</span>

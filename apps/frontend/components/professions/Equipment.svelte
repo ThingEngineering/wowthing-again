@@ -50,7 +50,7 @@
 
 <div class="item-container" style:--size={`${size}px`}>
     {#each { length }, index}
-        {@const equippedItem = equippedItems[index]}
+        {const equippedItem = $derived(equippedItems[index])}
         {#if equippedItem}
             <div class="item quality{equippedItem.quality}">
                 <a href={getItemUrl(equippedItem)}>
@@ -59,7 +59,7 @@
                     <span class="item-level pill abs-center">{equippedItem.itemLevel}</span>
 
                     {#if equippedItem.itemLevel > 40}
-                        {@const craftedQuality = equippedItem.craftedQuality || 1}
+                        {const craftedQuality = $derived(equippedItem.craftedQuality || 1)}
                         <span class="crafted-quality quality{craftedQuality}">
                             <CraftedQualityIcon quality={craftedQuality} />
                         </span>

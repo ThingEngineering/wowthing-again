@@ -58,7 +58,7 @@
         data-id={origId}
     >
         {#if intersected}
-            {@const creatureId = thingMapFunc(origId)}
+            {const creatureId = $derived(thingMapFunc(origId))}
             <NpcLink id={creatureId}>
                 <WowthingImage name="npc/{creatureId}" size={40} border={2} />
             </NpcLink>

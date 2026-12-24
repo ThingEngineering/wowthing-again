@@ -23,7 +23,7 @@
 </style>
 
 {#each settingsState.activeView.homeCurrencies as currencyId (currencyId)}
-    {@const currencyIdString = currencyId.toString()}
+    {const currencyIdString = $derived(currencyId.toString())}
     <td
         class="sortable sorted-{getSortState(currencyIdString)}"
         onclick={() => setSortState(currencyIdString)}
@@ -36,8 +36,8 @@
         }}
     >
         {#if currencyId > 1000000}
-            {@const itemId = currencyId - 1000000}
-            {@const item = wowthingData.items.items.get(itemId)}
+            {const itemId = $derived(currencyId - 1000000)}
+            {const item = $derived(wowthingData.items.items.get(itemId))}
             <WowthingImage
                 name={currencyIconOverride[itemId] || `item/${itemId}`}
                 size={16}

@@ -117,7 +117,7 @@
 
         {#snippet rowExtra(character)}
             {#each activeView.homeFields as field (field)}
-                {@const FieldComponent = fieldComponent[field]}
+                {const FieldComponent = $derived(fieldComponent[field])}
                 {#if FieldComponent}
                     <FieldComponent {character} />
                 {:else if !removedHomeChoices.has(field)}

@@ -59,7 +59,7 @@
 <td>
     <div class="flex-wrapper">
         {#each primaryProfessions as professionId (professionId)}
-            {@const equippedItems = getProfessionEquipment(character, professionId)}
+            {const equippedItems = $derived(getProfessionEquipment(character, professionId))}
             <div
                 class="profession"
                 use:componentTooltip={{
@@ -77,9 +77,9 @@
                     border={1}
                 />
                 {#each { length: 3 }, index}
-                    {@const equippedItem = equippedItems[index]}
+                    {const equippedItem = $derived(equippedItems[index])}
                     {#if equippedItem}
-                        {@const item = wowthingData.items.items.get(equippedItem.itemId)}
+                        {const item = $derived(wowthingData.items.items.get(equippedItem.itemId))}
                         <div
                             class="slot {item?.expansion !== Constants.expansion
                                 ? 'border-fail'

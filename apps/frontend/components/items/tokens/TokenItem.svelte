@@ -218,8 +218,8 @@
 
         <div class="collection-objects">
             {#each expandsData as [expandedItemId, expandedItem, hasItem]}
-                {@const classId = playableClassFromMask(expandedItem.classMask)}
-                {@const specIds = getSpecIds(expandedItemId)}
+                {const classId = $derived(playableClassFromMask(expandedItem.classMask))}
+                {const specIds = $derived(getSpecIds(expandedItemId))}
                 {#if (browserState.current.tokens.showCollected && hasItem) || (browserState.current.tokens.showUncollected && !hasItem)}
                     <div
                         class={[

@@ -11,7 +11,7 @@
 
 {#key settingsState.activeView.id}
     {#each activeViewTasks.value as fullTaskName (fullTaskName)}
-        {@const [taskName, choreName] = fullTaskName.split('|', 2)}
+        {const [taskName, choreName] = $derived(fullTaskName.split('|', 2))}
         {#if choreName}
             <RowChore {character} {fullTaskName} {choreName} />
         {:else}

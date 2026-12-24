@@ -87,7 +87,7 @@
 
         <div class="summary-categories">
             {#each categories as category (category.id)}
-                {@const stats = userState.achievements.categories[category.id]}
+                {const stats = $derived(userState.achievements.categories[category.id])}
                 <div class="category">
                     <ProgressBar title={category.name} have={stats.have} total={stats.total} />
                     <div
@@ -105,7 +105,7 @@
 
         <div class="summary-categories">
             {#each extraCategories as category (category.id)}
-                {@const stats = userState.achievements.categories[category.id]}
+                {const stats = $derived(userState.achievements.categories[category.id])}
                 <div class="category">
                     <ProgressBar title={category.name} have={stats.have} total={stats.total} />
                     <div

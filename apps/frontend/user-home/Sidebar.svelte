@@ -55,7 +55,7 @@
     {#each filteredNavItems as navItem, navItemIndex (navItemIndex)}
         {#if navItem !== null}
             {#if !navItem.privateOnly || (navItem.privateOnly && navItem.text === 'Currencies' && settingsState.value.privacy.publicCurrencies) || !sharedState.public}
-                {@const percent = navItem.percentFunc?.()}
+                {const percent = $derived(navItem.percentFunc?.())}
                 <li
                     data-tooltip={navItem.text}
                     use:active={navItem.path.endsWith('/')

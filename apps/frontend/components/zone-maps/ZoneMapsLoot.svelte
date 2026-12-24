@@ -103,10 +103,10 @@
 <table class="table table-striped">
     <tbody>
         {#each allLoots as [farms, dropIndexes]}
-            {@const dropDatas = dropIndexes.map((dropIndex) =>
+            {const dropDatas = $derived(dropIndexes.map((dropIndex) =>
                 getDropData(farms[0].drops[dropIndex])
-            )}
-            {@const dropCount = dropIndexes.length > 4 ? 3 : 4}
+            ))}
+            {const dropCount = $derived(dropIndexes.length > 4 ? 3 : 4)}
             <tr>
                 <td class="name">
                     {#each farms as farm}
@@ -118,9 +118,9 @@
                 </td>
                 <td class="drops">
                     {#each dropIndexes.slice(0, dropCount) as dropIndex, dataIndex}
-                        {@const drop = farms[0].drops[dropIndex]}
-                        {@const dropData = dropDatas[dataIndex]}
-                        {@const icon = getDropIcon(drop, false)}
+                        {const drop = $derived(farms[0].drops[dropIndex])}
+                        {const dropData = $derived(dropDatas[dataIndex])}
+                        {const icon = $derived(getDropIcon(drop, false))}
                         <div>
                             <IconifyWrapper {icon} />
                             <span class="quality{dropData.quality}">
@@ -139,14 +139,14 @@
                 </td>
                 <td class="type">
                     {#each dropIndexes.slice(0, dropCount) as dropIndex}
-                        {@const drop = farms[0].drops[dropIndex]}
+                        {const drop = $derived(farms[0].drops[dropIndex])}
                         <div>
                             {#if drop.type === RewardType.Armor}
                                 {ArmorType[drop.subType].toLowerCase()}
                             {:else if drop.type === RewardType.Weapon}
                                 {weaponSubclassToString[drop.subType].toLowerCase()}
                             {:else}
-                                {@const [lookupType] = rewardToLookup(drop.type, drop.id)}
+                                {const [lookupType] = $derived(rewardToLookup(drop.type, drop.id))}
                                 {#if lookupType !== LookupType.None}
                                     {LookupType[lookupType].toLowerCase()}
                                 {:else}

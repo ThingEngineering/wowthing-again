@@ -138,7 +138,7 @@
         {#each Object.values(classByArmorType) as playableClasses}
             <div class="flex-wrapper">
                 {#each playableClasses as playableClass}
-                    {@const className = PlayableClass[playableClass]}
+                    {const className = $derived(PlayableClass[playableClass])}
                     <Checkbox
                         name="transmog_show{className}"
                         bind:value={settingsState.value.transmog[`show${className}`]}

@@ -96,7 +96,7 @@
         {#await dynamicDataStore.fetch(character.realm.region)}
             ...
         {:then dynamicData}
-            {@const [count, active] = processQuests(dynamicData.worldQuests, questMap)}
+            {const [count, active] = $derived(processQuests(dynamicData.worldQuests, questMap))}
             <div
                 use:componentTooltip={{
                     component: Tooltip,

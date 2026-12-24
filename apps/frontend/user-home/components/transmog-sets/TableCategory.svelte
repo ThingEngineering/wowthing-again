@@ -185,10 +185,10 @@
 {/if}
 
 {#each category.groups as group, groupIndex (group)}
-    {@const currentType = transmogSets[group.type].type}
-    {@const showPercent = !isNaN(categoryPercent)}
-    {@const groupKey = `${setKey}--${category.slug}--${groupIndex}`}
-    {@const isExpanded = $transmogSetsState.collapsedCategories[groupKey] !== true}
+    {const currentType = $derived(transmogSets[group.type].type)}
+    {const showPercent = $derived(!isNaN(categoryPercent))}
+    {const groupKey = $derived(`${setKey}--${category.slug}--${groupIndex}`)}
+    {const isExpanded = $derived($transmogSetsState.collapsedCategories[groupKey] !== true)}
     {#if groupIndex === 0 || (transmogSets[category.groups[groupIndex - 1].type].type !== currentType && [transmogSets[category.groups[groupIndex - 1].type].type, currentType].indexOf('covenant') >= 0)}
         {#if groupIndex > 0 && category.groups[groupIndex - 1].name !== group.name}
             <tr class="spacer">
@@ -227,7 +227,7 @@
                 <td class="icon" colspan="100"></td>
             {:else if currentType === 'armor'}
                 {#if !skipClasses['cloth']}
-                    {@const span = fakeArmorSpan('cloth')}
+                    {const span = $derived(fakeArmorSpan('cloth'))}
                     <td class="icon" colspan={span}>
                         <WowthingImage
                             name={Constants.icons.armorCloth}
@@ -239,7 +239,7 @@
                 {/if}
 
                 {#if !skipClasses['leather']}
-                    {@const span = fakeArmorSpan('leather')}
+                    {const span = $derived(fakeArmorSpan('leather'))}
                     <td class="icon" colspan={span}>
                         <WowthingImage
                             name={Constants.icons.armorLeather}
@@ -251,7 +251,7 @@
                 {/if}
 
                 {#if !skipClasses['mail']}
-                    {@const span = fakeArmorSpan('mail')}
+                    {const span = $derived(fakeArmorSpan('mail'))}
                     <td class="icon" colspan={span}>
                         <WowthingImage name={Constants.icons.armorMail} size={40} tooltip="Mail" />
                         <span class="abs-center pill">M</span>
@@ -259,7 +259,7 @@
                 {/if}
 
                 {#if !skipClasses['plate']}
-                    {@const span = fakeArmorSpan('plate')}
+                    {const span = $derived(fakeArmorSpan('plate'))}
                     <td class="icon" colspan={span}>
                         <WowthingImage
                             name={Constants.icons.armorPlate}
@@ -351,7 +351,7 @@
     {/if}
 
     {#if groupIndex === 0 || category.groups[groupIndex - 1].name !== group.name}
-        {@const groupPercent = getPercent(groupIndex, -1)}
+        {const groupPercent = $derived(getPercent(groupIndex, -1))}
         <tr class="group">
             <td class="percent-cell">
                 {#if showPercent && !isNaN(groupPercent)}
@@ -381,7 +381,7 @@
     {#if isExpanded}
         {#each getFilteredSets(settingsState.value, $userStore, group, raidWithMythic) as [setShow, setName], setIndex}
             {#if setShow}
-                {@const setPercent = getPercent(groupIndex, setIndex)}
+                {const setPercent = $derived(getPercent(groupIndex, setIndex))}
                 <tr class={{ faded: setName.endsWith('*') }}>
                     <td class="percent-cell">
                         {#if showPercent && !isNaN(setPercent)}

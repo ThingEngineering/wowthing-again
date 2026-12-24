@@ -60,7 +60,7 @@
                 {/each}
             </td>
             {#each xKeys as xKey (xKey)}
-                {@const keyCharacters = getCharacters(xKey, yKey)}
+                {const keyCharacters = $derived(getCharacters(xKey, yKey))}
                 {const anyMaxLevel = $derived(
                     keyCharacters.some((char) => char.level === Constants.characterMaxLevel)
                 )}

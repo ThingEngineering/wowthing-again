@@ -34,7 +34,7 @@
         <tbody>
             {#if count > 0}
                 {#each journalDifficultyOrder as difficulty (difficulty)}
-                    {@const difficultyCount = byDifficulty[difficulty]}
+                    {const difficultyCount = $derived(byDifficulty[difficulty])}
                     {#if difficultyCount}
                         <tr>
                             <td class="r">

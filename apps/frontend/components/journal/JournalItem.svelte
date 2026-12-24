@@ -146,7 +146,7 @@
 
 {#each item.appearances as appearance (appearance)}
     {#if (browserState.current.journal.showCollected && appearance.userHas) || (browserState.current.journal.showUncollected && !appearance.userHas)}
-        {@const [diffShort, diffLong] = getDifficulties(instance, appearance)}
+        {const [diffShort, diffLong] = $derived(getDifficulties(instance, appearance))}
         {const quality = $derived(getQuality(appearance))}
         <div
             class={[
@@ -174,11 +174,11 @@
             </a>
 
             {#if classId > 0 && encounter.name !== 'Convertible'}
-                {@const hasSoon =
-                    !appearance.userHas &&
+                {const hasSoon =
+                    $derived(!appearance.userHas &&
                     userState.general.hasAppearanceBySource.has(
                         item.id * 1000 + appearance.modifierId
-                    )}
+                    ))}
                 <div class="overlay player-class class-{classId} drop-shadow">
                     <ClassIcon border={2} size={20} {classId} />
                 </div>
@@ -187,7 +187,7 @@
                     <CollectedIcon soon={true} />
                 {/if}
             {:else if item.type === RewardType.Recipe}
-                {@const ability = wowthingData.static.professionAbilityByItemId.get(item.id)}
+                {const ability = $derived(wowthingData.static.professionAbilityByItemId.get(item.id))}
                 {#if ability}
                     <div class="overlay player-class drop-shadow">
                         <ProfessionIcon border={2} size={20} id={ability.professionId} />

@@ -132,17 +132,17 @@
 <div class="item" style:flex-direction={leftSide ? 'row-reverse' : 'row'}>
     <div class={['item-icon', { 'drop-shadow': equippedItem }]}>
         {#if equippedItem}
-            {@const [craftedCurrent, craftedMax] = getCraftedData()}
-            {@const upgradeData = getUpgradeData()}
+            {const [craftedCurrent, craftedMax] = $derived(getCraftedData())}
+            {const upgradeData = $derived(getUpgradeData())}
             <a class="quality{equippedItem.quality}" href={getItemUrl(equippedItem)}>
                 <WowthingImage name="item/{equippedItem.itemId}" size={56} border={2} />
                 <span class="item-level pill abs-center">{equippedItem.itemLevel}</span>
 
                 {#if upgradeData?.[0] > 0}
-                    {@const upgradeString = wowthingData.static.sharedStringById.get(
+                    {const upgradeString = $derived(wowthingData.static.sharedStringById.get(
                         upgradeData[0]
-                    )}
-                    {@const percent = (upgradeData[1] / upgradeData[2]) * 100}
+                    ))}
+                    {const percent = $derived((upgradeData[1] / upgradeData[2]) * 100)}
                     <span
                         class={[
                             'upgrade-level pill abs-center',
@@ -168,8 +168,8 @@
     </div>
 
     {#if equippedItem}
-        {@const enchantmentIds = equippedItem.enchantmentIds || []}
-        {@const gemIds = equippedItem.gemIds || []}
+        {const enchantmentIds = $derived(equippedItem.enchantmentIds || [])}
+        {const gemIds = $derived(equippedItem.gemIds || [])}
         <div class="item-text" style:align-items={leftSide ? 'flex-end' : 'flex-start'}>
             <span class="quality{equippedItem.quality}">
                 {item?.name || `Item #${equippedItem?.itemId}`}
@@ -188,10 +188,10 @@
             {/if}
 
             {#if enchantmentIds.length > 0 || gemIds.length > 0}
-                {@const enchantId = equippedItem.enchantmentIds[0]}
+                {const enchantId = $derived(equippedItem.enchantmentIds[0])}
                 <span class="gems">
                     {#each gemIds as gemId}
-                        {@const gemItem = wowthingData.items.items.get(gemId)}
+                        {const gemItem = $derived(wowthingData.items.items.get(gemId))}
                         <span class="gem quality{gemItem?.quality}">
                             <WowheadLink id={gemId} type="item">
                                 <WowthingImage name="item/{gemId}" size={20} />

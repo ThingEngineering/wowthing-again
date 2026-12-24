@@ -127,7 +127,7 @@
         </table>
 
         {#if improve.length > 0}
-            {@const useImprove = improve.slice(0, 3)}
+            {const useImprove = $derived(improve.slice(0, 3))}
             <table class="table-striped border-left border-bottom" style="margin-bottom: -1px;">
                 <tbody>
                     {#each useImprove as [levelRange, itemLevel, quality] (itemLevel)}

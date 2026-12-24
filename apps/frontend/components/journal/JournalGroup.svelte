@@ -43,7 +43,7 @@
 </style>
 
 {#if items.length > 0}
-    {@const stats = lazyState.journal.stats[groupKey]}
+    {const stats = $derived(lazyState.journal.stats[groupKey])}
     <div class="collection{useV2 ? '-v2' : ''}-group">
         <h4 class="drop-shadow {getPercentClass(stats.percent)}">
             <ParsedText text={group.name} />

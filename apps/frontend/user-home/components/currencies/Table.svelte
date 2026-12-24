@@ -71,7 +71,7 @@
 </script>
 
 {#if category}
-    {@const hasCurrencyItems = !!currencyItems[category.id]}
+    {const hasCurrencyItems = $derived(!!currencyItems[category.id])}
     <CharacterTable
         filterFunc={(char) => filterFuncUgh(currencies, char)}
         showWarbank={hasCurrencyItems}

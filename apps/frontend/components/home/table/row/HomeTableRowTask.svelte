@@ -46,7 +46,7 @@
 </style>
 
 {#if charTask?.countTotal > 0 && Object.keys(charTask?.chores || {}).length > 0}
-    {@const notStarted = charTask.countTotal - charTask.countCompleted - charTask.countStarted}
+    {const notStarted = $derived(charTask.countTotal - charTask.countCompleted - charTask.countStarted)}
     <td
         class={[
             'b-l tooltip-task',

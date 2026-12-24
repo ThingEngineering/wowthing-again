@@ -50,9 +50,9 @@
 {#each tree.tiers as tier}
     <div class={['row', { bordered: tree.direction === 'horizontal' }]}>
         {#each tier as talent}
-            {@const hasRank = status?.[talent?.id]?.[0] || 0}
-            {@const noRequired =
-                talent?.requires > 0 && (status?.[talent?.requires]?.[0] || 0) === 0}
+            {const hasRank = $derived(status?.[talent?.id]?.[0] || 0)}
+            {const noRequired =
+                $derived(talent?.requires > 0 && (status?.[talent?.requires]?.[0] || 0) === 0)}
             {#if talent !== null}
                 <div
                     class={[

@@ -58,7 +58,7 @@
     <div class="collection-section">
         <div class="collection-objects">
             {#each ascensionItems as [itemId, questId]}
-                {@const characterHas = quests.has(questId)}
+                {const characterHas = $derived(quests.has(questId))}
                 <div class={['quality3', { missing: !characterHas }]}>
                     <WowheadLink type="item" id={itemId}>
                         <WowthingImage name="item/{itemId}" size={48} border={2} />
@@ -89,7 +89,7 @@
                     {fight.name}
                 </td>
                 {#each fight.fightQuestIds as questId, questIndex}
-                    {@const characterHas = quests?.has(questId)}
+                    {const characterHas = $derived(quests?.has(questId))}
                     <td
                         class={[
                             'progress',

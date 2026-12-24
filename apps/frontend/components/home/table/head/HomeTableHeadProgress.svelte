@@ -16,7 +16,7 @@
 </style>
 
 {#each activeProgress as [progressKey, , group] (progressKey)}
-    {@const icons = (group.icon || '').split(' ')}
+    {const icons = $derived((group.icon || '').split(' '))}
     <td
         class="sortable sorted-{getSortState(progressKey)}"
         data-progress={progressKey}

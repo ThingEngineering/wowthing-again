@@ -68,10 +68,10 @@
                 <CollectibleCount counts={new UserCount(overallHave, overallTotal)} />
             </th>
             {#each mageTowerChallengeOrder as challenge, challengeIndex (challenge)}
-                {@const have = data.filter(([, classData]) => classData[challengeIndex][1]).length}
-                {@const total = data.filter(
+                {const have = $derived(data.filter(([, classData]) => classData[challengeIndex][1]).length)}
+                {const total = $derived(data.filter(
                     ([, classData]) => classData[challengeIndex][0] !== undefined
-                ).length}
+                ).length)}
                 <th class="b-l">
                     {MageTowerChallenge[challenge]}
                     <br />

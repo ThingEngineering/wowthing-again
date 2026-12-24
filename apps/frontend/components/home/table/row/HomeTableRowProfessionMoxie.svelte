@@ -61,9 +61,9 @@
 <td>
     <div class="flex-wrapper">
         {#each professions as profession (profession.id)}
-            {@const moxieCurrency = wowthingData.static.currencyById.get(
+            {const moxieCurrency = $derived(wowthingData.static.currencyById.get(
                 professionMoxie[profession.id]
-            )}
+            ))}
             <Currency {character} currency={moxieCurrency} />
         {/each}
     </div>

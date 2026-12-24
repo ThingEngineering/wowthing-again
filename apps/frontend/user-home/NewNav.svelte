@@ -83,7 +83,7 @@
     {#each filteredNavItems as navItem, navIndex (navIndex)}
         {#if navItem !== null}
             {#if !navItem.privateOnly || (navItem.privateOnly && navItem.text === 'Currencies' && settingsState.value.privacy.publicCurrencies) || ($userStore.loaded && !sharedState.public)}
-                {@const percent = navItem.percentFunc?.()}
+                {const percent = $derived(navItem.percentFunc?.())}
                 {const wip = $derived(navItem.text.includes('WIP'))}
                 <a
                     class={{

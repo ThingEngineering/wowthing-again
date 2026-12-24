@@ -51,7 +51,7 @@
     </td>
     <td class="dungeon-name">
         {#if progressRuns.length > 0}
-            {@const remaining = progress.threshold - progress.progress}
+            {const remaining = $derived(progress.threshold - progress.progress)}
             {#each progressRuns as [level, map], sighIndex}
                 <div
                     class={[

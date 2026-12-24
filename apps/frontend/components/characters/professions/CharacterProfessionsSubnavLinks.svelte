@@ -26,7 +26,7 @@
 </style>
 
 {#each professions as [staticProfession, characterProfession]}
-    {@const url = `${baseUrl}/professions/${staticProfession.slug}`}
+    {const url = $derived(`${baseUrl}/professions/${staticProfession.slug}`)}
     {#if characterProfession != null}
         <a href={`#${url}`} use:active={`${url}/*`}>
             {getName(staticProfession)}
