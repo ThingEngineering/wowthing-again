@@ -8,9 +8,8 @@ export class StaticDataWorldQuest {
         public faction: Faction,
         public minLevel: number,
         public maxLevel: number,
-        public name: string,
         public needQuestIds?: number[],
-        public skipQuestIds?: number[],
+        public skipQuestIds?: number[]
     ) {}
 }
 

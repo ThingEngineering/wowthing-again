@@ -48,7 +48,6 @@ public class StaticTool
         StringType.WowKeystoneAffixName,
         StringType.WowMountName,
         StringType.WowQuestLineName,
-        StringType.WowQuestName,
         StringType.WowReputationDescription,
         StringType.WowReputationName,
         StringType.WowReputationTier,
@@ -546,11 +545,6 @@ public class StaticTool
             foreach (var transmogSet in cacheData.RawTransmogSets)
             {
                 transmogSet.Name = GetString(StringType.WowTransmogSetName, language, transmogSet.Id);
-            }
-
-            foreach (var worldQuest in cacheData.RawWorldQuests)
-            {
-                worldQuest.Name = GetString(StringType.WowQuestName, language, worldQuest.Id);
             }
 
             foreach (var reputationTier in cacheData.ReputationTiers.Values)

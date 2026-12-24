@@ -19,7 +19,6 @@ public class StaticWorldQuestConverter : JsonConverter<StaticWorldQuest>
         writer.WriteNumberValue((short)worldQuest.Faction);
         writer.WriteNumberValue(worldQuest.MinLevel);
         writer.WriteNumberValue(worldQuest.MaxLevel);
-        writer.WriteStringValue(worldQuest.Name);
 
         if (worldQuest.SkipQuestIds.Count > 0 || worldQuest.NeedQuestIds.Count > 0)
         {

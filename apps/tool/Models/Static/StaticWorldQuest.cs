@@ -6,8 +6,6 @@ namespace Wowthing.Tool.Models.Static;
 [JsonConverter(typeof(StaticWorldQuestConverter))]
 public class StaticWorldQuest : WowWorldQuest
 {
-    public string Name { get; set; }
-
     public StaticWorldQuest(WowWorldQuest worldQuest) : base(worldQuest.Id)
     {
         Expansion = worldQuest.Expansion;
