@@ -1,5 +1,6 @@
 import { DbResetType } from '@/shared/stores/db/enums';
 import type { Task } from '@/types/tasks';
+import { achievementIdToDailyQuestIds } from '../battle-pets';
 
 export const battlePetTasks: Task[] = [
     {
@@ -61,6 +62,19 @@ export const battlePetTasks: Task[] = [
                 accountWide: true,
                 questReset: DbResetType.Weekly,
                 questIds: [45539],
+            },
+            null,
+            {
+                key: 'kalimdorDailies',
+                name: 'Kalimdor Dailies',
+                icon: ':pet:Kal',
+                accountWide: true,
+                questReset: DbResetType.Daily,
+                subChores: achievementIdToDailyQuestIds[61040].map((questId) => ({
+                    key: `${questId}`,
+                    name: `${questId}`,
+                    questIds: [questId],
+                })),
             },
         ],
     },
