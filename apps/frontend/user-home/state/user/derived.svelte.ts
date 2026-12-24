@@ -604,7 +604,7 @@ export class DataUserDerived {
                         charChore.quest = {
                             expires: charChore.expiresAt?.toUnixInteger(),
                             id: questId,
-                            name: wowthingData.static.questNameById.get(questId) || chore.name,
+                            name: wowthingData.quests.questById.get(questId)?.name || chore.name,
                             objectives: [],
                             status: QuestStatus.Completed,
                         };
@@ -778,7 +778,7 @@ export class DataUserDerived {
         if (chore.showQuestName || chore.subChores?.length > 0) {
             charChore.name = charChore.quest?.name;
             if (!charChore.name && questIds.length === 1) {
-                charChore.name = wowthingData.static.questNameById.get(questIds[0]);
+                charChore.name = wowthingData.quests.questById.get(questIds[0])?.name;
             }
         } else if (questNameOverride[charChore.quest?.id]) {
             charChore.name = questNameOverride[charChore.quest.id];

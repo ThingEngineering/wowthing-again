@@ -38,7 +38,7 @@ export function getDropName(drop: ManualDataZoneMapDrop): string {
         const pet = wowthingData.static.petById.get(drop.id);
         return pet ? pet.name : `Unknown pet #${drop.id}`;
     } else if (drop.type === RewardType.Quest || drop.type === RewardType.AccountQuest) {
-        const questName = wowthingData.static.questNameById.get(drop.id);
+        const questName = wowthingData.quests.questById.get(drop.id)?.name;
         return questName || `Quest #${drop.id}`;
     } else if (drop.type === RewardType.Reputation) {
         const reputation = wowthingData.static.reputationById.get(drop.id);

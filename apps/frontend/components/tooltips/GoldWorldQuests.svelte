@@ -48,11 +48,11 @@
                             {@html toNiceDuration(expires)}
                         </code>
                     </td>
-                    <td class="zone b-l text-overflow"
-                        >{zoneMap[zoneId]?.name || `Zone #${zoneId}`}</td
-                    >
+                    <td class="zone b-l text-overflow">
+                        {zoneMap[zoneId]?.name || `Zone #${zoneId}`}
+                    </td>
                     <td class="quest b-l text-overflow">
-                        {wowthingData.static.questNameById.get(questId) || `Quest #${questId}`}
+                        {wowthingData.quests.questById.get(questId)?.name || `Quest #${questId}`}
                     </td>
                     <td class="gold b-l">{gold}g</td>
                 </tr>
