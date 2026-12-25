@@ -179,7 +179,7 @@ export default function getProgress(
 
                 if (['accountQuest', 'quest'].includes(group.type) && !data.name) {
                     nameOverride[dataIndex] =
-                        wowthingData.static.questNameById.get(data.ids[0]) ||
+                        wowthingData.quests.questById.get(data.ids[0])?.name ||
                         `Quest #${data.ids[0]}`;
                 }
 
@@ -327,7 +327,7 @@ export default function getProgress(
                         case ProgressDataType.Quest: {
                             haveThis = checkCharacterQuestIds(character.id, data.ids);
                             nameOverride[dataIndex] =
-                                wowthingData.static.questNameById.get(data.ids[0]) ||
+                                wowthingData.quests.questById.get(data.ids[0])?.name ||
                                 data.name ||
                                 `Quest #${data.ids[0]}`;
                             break;
@@ -339,7 +339,7 @@ export default function getProgress(
                             );
                             const haveCount = haveQuests.filter((have) => have).length;
                             const questName =
-                                wowthingData.static.questNameById.get(data.ids[0]) ||
+                                wowthingData.quests.questById.get(data.ids[0])?.name ||
                                 data.name ||
                                 `Quest #${data.ids[0]}`;
 
@@ -372,7 +372,7 @@ export default function getProgress(
                         case ProgressDataType.AccountQuest: {
                             haveThis = checkAccountQuestIds(data.ids);
                             nameOverride[dataIndex] =
-                                wowthingData.static.questNameById.get(data.ids[0]) ||
+                                wowthingData.quests.questById.get(data.ids[0])?.name ||
                                 data.name ||
                                 `Quest #${data.ids[0]}`;
                             break;

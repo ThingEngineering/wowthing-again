@@ -111,7 +111,7 @@
     {#if taskFilter}
         <div class="filter-tasks">
             {#each taskChoices as choice (choice.id)}
-                {@const choiceKey = `${task.key}_${choice.id}`}
+                {const choiceKey = $derived(`${task.key}_${choice.id}`)}
                 <div>
                     {@render choiceCheckbox(choice, choiceKey)}
                     {#if taskActive.includes(choice.id)}
@@ -127,7 +127,7 @@
     {:else}
         <div class="multi-tasks">
             {#each taskChoices as choice (choice.id)}
-                {@const choiceKey = `${task.key}_${choice.id}`}
+                {const choiceKey = $derived(`${task.key}_${choice.id}`)}
                 {@render choiceCheckbox(choice, choiceKey)}
             {/each}
         </div>

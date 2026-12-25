@@ -3,16 +3,16 @@ import { fileURLToPath } from 'url';
 
 import { sveltePreprocess } from 'svelte-preprocess';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const config = {
     preprocess: sveltePreprocess({
         scss: {
-            includePaths: [path.join(__dirname, 'scss')],
-//             prependData: `
-// @import 'mixins.scss';
-// @import 'variables.scss';
-// `,
+            includePaths: [path.join(dirname, 'scss')],
+            //             prependData: `
+            // @import 'mixins.scss';
+            // @import 'variables.scss';
+            // `,
         },
     }),
     vitePlugin: {

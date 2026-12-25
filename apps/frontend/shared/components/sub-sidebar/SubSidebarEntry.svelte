@@ -193,7 +193,7 @@
             href={`#${url}`}
             style="--minusWidth: {minusWidth}"
             style:--subtree-depth={parentItems.length}
-            class:noVisitRoot={actualNoVisitRoot}
+            class={{ noVisitRoot: actualNoVisitRoot }}
             data-info={data}
             // uses `addEventListener` which breaks the expand/collapse onclick
             // use:link
@@ -209,17 +209,26 @@
 
             {#if decoration !== undefined}
                 <span
-                    class="drop-shadow decoration"
-                    class:decoration-children={anyChildren}
-                    class:quality2={(item.children?.length ?? 0) === 0}
-                    class:quality3={item.children?.length > 0}
+                    class={[
+                        'drop-shadow decoration',
+                        {
+                            'decoration-children': anyChildren,
+                            quality2: (item.children?.length ?? 0) === 0,
+                            quality3: item.children?.length > 0,
+                        },
+                    ]}
                 >
                     {@html decoration}
                 </span>
             {:else if percent >= 0}
+                {const percentClass = $derived(getPercentClass(percent))}
                 <span
-                    class="drop-shadow decoration {getPercentClass(percent)}"
-                    class:decoration-children={anyChildren}
+                    class={[
+                        `drop-shadow decoration ${percentClass}`,
+                        {
+                            'decoration-children': anyChildren,
+                        },
+                    ]}
                 >
                     {Math.floor(percent).toFixed(0)} %
                 </span>
@@ -227,9 +236,7 @@
 
             {#if item.children?.length > 0}
                 <button
-                    class="expand"
-                    class:expand-clickable={!noCollapse}
-                    class:faded={noCollapse}
+                    class={['expand', { 'expand-clickable': !noCollapse, faded: noCollapse }]}
                     onclick={toggleExpanded}
                 >
                     <IconifyWrapper

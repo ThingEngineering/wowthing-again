@@ -224,7 +224,7 @@
             {/if}
 
             {#if farm.idType == FarmIdType.Instance}
-                {@const stats = lazyState.journal.stats[status.link.replace('/', '--')]}
+                {const stats = $derived(lazyState.journal.stats[status.link.replace('/', '--')])}
                 <tr>
                     <td colspan="3">
                         {stats.have} / {stats.total} unique drops
@@ -233,12 +233,15 @@
             {/if}
 
             {#each sortedDrops.slice(0, 22) as [drop, dropStatus], sortedIndex (drop)}
-                {@const isCriteria = drop.type === RewardType.Achievement && drop.subType > 0}
+                {const isCriteria = $derived(drop.type === RewardType.Achievement && drop.subType > 0)}
                 <tr
-                    class:success={!dropStatus.need ||
-                        !dropStatus.validCharacters ||
-                        dropStatus.skip ||
-                        (dropStatus.need && dropStatus.characterIds.length === 0)}
+                    class={{
+                        success:
+                            !dropStatus.need ||
+                            !dropStatus.validCharacters ||
+                            dropStatus.skip ||
+                            (dropStatus.need && dropStatus.characterIds.length === 0),
+                    }}
                 >
                     <td
                         class="type status-{dropStatus.need && dropStatus.characterIds.length > 0
@@ -247,7 +250,7 @@
                     >
                         <IconifyWrapper icon={getDropIcon(drop, isCriteria)} />
                     </td>
-                    <td class="name" class:status-success={!dropStatus.need}>
+                    <td class={['name', { 'status-success': !dropStatus.need }]}>
                         {#if drop.amount > 0}
                             {drop.amount}x
                         {/if}
@@ -283,14 +286,14 @@
                             {#if drop.limit.length > 2}
                                 {#if drop.limit[0] === 'profession'}
                                     {#if drop.limit[2]?.match(/^\d+$/)}
-                                        {@const expansion =
-                                            expansionMap[
+                                        {const expansion =
+                                            $derived(expansionMap[
                                                 wowthingData.static.professionBySlug
                                                     .get(drop.limit[1])
                                                     .subProfessions.findIndex(
                                                         (sub) => sub.id === parseInt(drop.limit[2])
                                                     )
-                                            ]}
+                                            ])}
                                         [<span class="status-shrug">
                                             {expansion.shortName.toLocaleLowerCase()}
                                             {drop.limit[3]}
@@ -306,7 +309,7 @@
                                 {/if}
                             {/if}
                         {:else if drop.type === RewardType.Item}
-                            {@const [lookupType] = rewardToLookup(drop.type, drop.id)}
+                            {const [lookupType] = $derived(rewardToLookup(drop.type, drop.id))}
                             {#if lookupType !== LookupType.None}
                                 {LookupType[lookupType].toLowerCase()}
                             {:else}
@@ -326,8 +329,8 @@
                                 {#if drop.note}
                                     <ParsedText text={drop.note} />
                                 {:else if drop.type === RewardType.Achievement}
-                                    {@const achievement =
-                                        wowthingData.achievements.achievementById.get(drop.id)}
+                                    {const achievement =
+                                        $derived(wowthingData.achievements.achievementById.get(drop.id))}
                                     {#if drop.subType > 0}
                                         <IconifyWrapper
                                             icon={rewardTypeIcons[RewardType.Achievement]}

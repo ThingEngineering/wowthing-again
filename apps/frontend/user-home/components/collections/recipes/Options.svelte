@@ -44,7 +44,7 @@
     </button>
 
     {#if category}
-        {@const stats = userState.recipes.stats[`${professionSlug}--${expansionSlug}`]}
+        {const stats = $derived(userState.recipes.stats[`${professionSlug}--${expansionSlug}`])}
         <div class="progress-bar">
             <ProgressBar title="Recipes" have={stats.have} total={stats.total} />
         </div>

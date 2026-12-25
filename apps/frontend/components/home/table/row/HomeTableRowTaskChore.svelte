@@ -31,9 +31,14 @@
 </style>
 
 <td
-    class="b-l tooltip-task"
-    class:ready={charChore?.status === QuestStatus.InProgress &&
-        charChore.progressCurrent === charChore.progressTotal}
+    class={[
+        'b-l tooltip-task',
+        {
+            ready:
+                charChore?.status === QuestStatus.InProgress &&
+                charChore.progressCurrent === charChore.progressTotal,
+        },
+    ]}
     data-character-id={character.id}
     data-full-task-name={fullTaskName}
 >

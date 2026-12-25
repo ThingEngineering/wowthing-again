@@ -21,9 +21,9 @@
 </style>
 
 {#each settingsState.activeView.homeItems as itemId (itemId)}
-    {@const count = character.getItemCount(itemId)}
+    {const count = $derived(character.getItemCount(itemId))}
     <td
-        class:faded={count === 0}
+        class={{ faded: count === 0 }}
         data-tooltip={`${count}x ${wowthingData.items.items.get(itemId).name}`}
     >
         {toNiceNumber(count)}

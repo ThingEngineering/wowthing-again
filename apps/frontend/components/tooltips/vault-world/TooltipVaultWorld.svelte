@@ -110,7 +110,9 @@
     <h5>World Vault</h5>
 
     <div class="view">
-        <table class="table-tooltip-vault table-striped" class:border-right={improve.length > 0}>
+        <table
+            class={['table-tooltip-vault table-striped', { 'border-right': improve.length > 0 }]}
+        >
             <tbody>
                 {#each { length: 3 }, i}
                     <Progress
@@ -125,7 +127,7 @@
         </table>
 
         {#if improve.length > 0}
-            {@const useImprove = improve.slice(0, 3)}
+            {const useImprove = $derived(improve.slice(0, 3))}
             <table class="table-striped border-left border-bottom" style="margin-bottom: -1px;">
                 <tbody>
                     {#each useImprove as [levelRange, itemLevel, quality] (itemLevel)}

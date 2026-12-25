@@ -103,10 +103,10 @@
     <table class="table-striped">
         <tbody>
             {#each task.chores.filter((c) => !!c) as taskChore (taskChore.key)}
-                {@const disabled = disabledChores.indexOf(taskChore.key) >= 0}
-                {@const questStatuses = choreStats[taskChore.key]}
+                {const disabled = $derived(disabledChores.indexOf(taskChore.key) >= 0)}
+                {const questStatuses = $derived(choreStats[taskChore.key])}
                 {#if questStatuses && Object.values(questStatuses).reduce((a, b) => a + b, 0) > 0 && (!disabled || questStatuses[1] > 0 || questStatuses[2] > 0)}
-                    <tr class:faded={disabled}>
+                    <tr class={{ faded: disabled }}>
                         <td class="value">
                             <ParsedText text={taskChore.name} />
                         </td>
@@ -137,7 +137,7 @@
     </table>
 
     {#if expiresAt}
-        {@const expiresIn = Math.floor(expiresAt.diff(timeState.time).toMillis())}
+        {const expiresIn = $derived(Math.floor(expiresAt.diff(timeState.time).toMillis()))}
         <div class="bottom">
             Expires in {toNiceDuration(expiresIn, { useNbsp: false })}
         </div>

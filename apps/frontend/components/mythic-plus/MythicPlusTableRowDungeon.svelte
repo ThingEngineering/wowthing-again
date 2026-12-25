@@ -111,9 +111,7 @@
 </style>
 
 <td
-    class:fortified={!isTyrannical}
-    class:tyrannical={isTyrannical}
-    class:portal={hasPortal}
+    class={{ fortified: !isTyrannical, tyrannical: isTyrannical, portal: hasPortal }}
     use:componentTooltip={{
         component: TooltipMythicPlusRuns,
         props: {
@@ -129,17 +127,17 @@
     <div class="flex-wrapper">
         {#if showBoth}
             {#if addonMap?.fortifiedScore}
-                <span class={getRunQualityAffix(addonMap.fortifiedScore)}
-                    >{addonMap.fortifiedScore.level}</span
-                >
+                <span class={getRunQualityAffix(addonMap.fortifiedScore)}>
+                    {addonMap.fortifiedScore.level}
+                </span>
             {:else}
                 <span class="quality0">--</span>
             {/if}
 
             {#if addonMap?.tyrannicalScore}
-                <span class={getRunQualityAffix(addonMap.tyrannicalScore)}
-                    >{addonMap.tyrannicalScore.level}</span
-                >
+                <span class={getRunQualityAffix(addonMap.tyrannicalScore)}>
+                    {addonMap.tyrannicalScore.level}
+                </span>
             {:else}
                 <span class="quality0">--</span>
             {/if}

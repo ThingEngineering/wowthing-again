@@ -199,7 +199,7 @@
                             />
                         {/if}
                     </td>
-                    <td class="icon" class:border-right={deleting === view.id}>
+                    <td class={['icon', { 'border-right': deleting === view.id }]}>
                         {#if viewIndex > 0}
                             <IconifyWrapper
                                 cls="status-fail"
@@ -237,6 +237,8 @@
     <Button
         cls={importEnabled ? 'bg-success border-success' : 'bg-warn border-warn'}
         disabled={!importEnabled}
-        onclick={importView}>Import View</Button
+        onclick={importView}
     >
+        Import View
+    </Button>
 </div>

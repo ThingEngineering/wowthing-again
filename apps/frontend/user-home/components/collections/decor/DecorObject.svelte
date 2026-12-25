@@ -69,8 +69,10 @@
 
 {#if show}
     <div
-        class="object quality{quality}"
-        class:missing={decorSettings.highlightMissing ? total > 0 : total === 0}
+        class={[
+            `'object quality${quality}`,
+            { missing: decorSettings.highlightMissing ? total > 0 : total === 0 },
+        ]}
     >
         <WowheadLink type="item" id={decorObject.itemId}>
             <Image

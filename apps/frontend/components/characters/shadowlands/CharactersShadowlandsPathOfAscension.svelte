@@ -58,8 +58,8 @@
     <div class="collection-section">
         <div class="collection-objects">
             {#each ascensionItems as [itemId, questId]}
-                {@const characterHas = quests.has(questId)}
-                <div class="quality3" class:missing={!characterHas}>
+                {const characterHas = $derived(quests.has(questId))}
+                <div class={['quality3', { missing: !characterHas }]}>
                     <WowheadLink type="item" id={itemId}>
                         <WowthingImage name="item/{itemId}" size={48} border={2} />
                     </WowheadLink>
@@ -89,12 +89,16 @@
                     {fight.name}
                 </td>
                 {#each fight.fightQuestIds as questId, questIndex}
-                    {@const characterHas = quests?.has(questId)}
+                    {const characterHas = $derived(quests?.has(questId))}
                     <td
-                        class="progress"
-                        class:border-left={questIndex === 0 || questIndex === 3}
-                        class:status-success={characterHas}
-                        class:status-fail={!characterHas}
+                        class={[
+                            'progress',
+                            {
+                                'border-left': questIndex === 0 || questIndex === 3,
+                                'status-success': characterHas,
+                                'status-fail': !characterHas,
+                            },
+                        ]}
                         data-tooltip={`${fight.name} - ${ascensionFightOrder[questIndex]}`}
                     >
                         {#if characterHas}

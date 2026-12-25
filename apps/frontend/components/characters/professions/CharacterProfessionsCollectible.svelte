@@ -5,11 +5,16 @@
     import WowheadLink from '@/shared/components/links/WowheadLink.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let disabled = false;
-    export let itemId: number;
-    export let quality: number = undefined;
-    export let text: string = undefined;
-    export let userHas: boolean;
+    type Props = {
+        itemId: number;
+        userHas: boolean;
+        disabled?: boolean;
+        quality?: number;
+        text?: string;
+    };
+    let { itemId, userHas, disabled, quality: initialQuality, text }: Props = $props();
+
+    let quality = $derived(initialQuality || wowthingData.items.items.get(itemId)?.quality || 1);
 </script>
 
 <style lang="scss">
@@ -24,11 +29,7 @@
     }
 </style>
 
-<div
-    class="quality{quality || wowthingData.items.items.get(itemId)?.quality || 1}"
-    class:disabled
-    class:missing={userHas}
->
+<div class={[`quality${quality}`, { missing: userHas, disabled }]}>
     <WowheadLink type="item" id={itemId}>
         <WowthingImage name="item/{itemId}" size={40} border={2} />
     </WowheadLink>

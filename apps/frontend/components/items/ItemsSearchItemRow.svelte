@@ -60,7 +60,7 @@
     });
 </script>
 
-<tr class:highlight={!!guildBankItem}>
+<tr class={{ highlight: !!guildBankItem }}>
     {#if warbankItem}
         <td class="guild-name text-overflow" colspan={settingsState.useAccountTags ? 2 : 1}>
             {@render bindType(warbankItem.bindType, warbankItem.bound)}

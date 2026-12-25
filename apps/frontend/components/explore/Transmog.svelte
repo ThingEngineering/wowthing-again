@@ -124,7 +124,7 @@
     </div>
 
     {#if transmogSet}
-        {@const classes = getClassesFromMask(transmogSet.classMask)}
+        {const classes = $derived(getClassesFromMask(transmogSet.classMask))}
         <h3>
             {#if transmogSet.allianceOnly}
                 <FactionIcon faction={Faction.Alliance} />
@@ -152,7 +152,7 @@
                             {/if}
                         </h4>
                         {#each slots[slot] as [item, isPrimary] (item.id)}
-                            {@const itemClasses = getClassesFromMask(item.classMask)}
+                            {const itemClasses = $derived(getClassesFromMask(item.classMask))}
                             <div class="item flex-wrapper">
                                 <div class="item-link">
                                     <WowheadLink type="item" id={item.id}>

@@ -45,7 +45,7 @@
 
 <nav class="subnav">
     {#each covenantOrder as covenantId (covenantId)}
-        {@const renown = character.shadowlands?.covenants?.[covenantId]?.renown ?? 0}
+        {const renown = $derived(character.shadowlands?.covenants?.[covenantId]?.renown ?? 0)}
         <a href="#{baseUrl}/shadowlands/{covenantMap[covenantId].slug}" use:active>
             <WowthingImage name={covenantMap[covenantId].icon} size={20} border={0} />
             {covenantMap[covenantId].name}

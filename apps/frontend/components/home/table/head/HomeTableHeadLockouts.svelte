@@ -31,9 +31,9 @@
 </style>
 
 {#each filteredLockouts as instanceDifficulty (instanceDifficulty)}
-    {@const { difficulty, instanceId } = instanceDifficulty}
-    {@const instance = wowthingData.static.instanceById.get(instanceId)}
-    {@const sortKey = `${instanceId}-${difficulty?.id || 0}`}
+    {const { difficulty, instanceId } = $derived(instanceDifficulty)}
+    {const instance = $derived(wowthingData.static.instanceById.get(instanceId))}
+    {const sortKey = $derived(`${instanceId}-${difficulty?.id || 0}`)}
     <td
         class="max-width sortable sorted-{getSortState(sortKey)}"
         onclick={() => setSortState(sortKey)}

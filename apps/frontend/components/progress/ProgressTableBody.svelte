@@ -42,8 +42,7 @@
 
 {#if progressData?.total > 0}
     <td
-        class="max-width"
-        class:has-icon={!!progressData.icon}
+        class={['max-width', { 'has-icon': !!progressData.icon }]}
         use:componentTooltip={{
             component: TooltipProgress,
             propsFunc: () => ({

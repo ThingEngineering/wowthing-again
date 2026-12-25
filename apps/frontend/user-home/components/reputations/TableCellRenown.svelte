@@ -34,8 +34,7 @@
 
 {#if renownLevel}
     <td
-        class={cls}
-        class:status-fail={characterParagon?.rewardAvailable}
+        class={[cls, { 'status-fail': characterParagon?.rewardAvailable }]}
         use:componentTooltip={{
             component: Tooltip,
             propsFunc: () => ({

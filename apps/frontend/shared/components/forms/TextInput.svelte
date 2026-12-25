@@ -70,7 +70,7 @@
     />
 
     {#if clearButton}
-        <button class="clear-text" class:disabled={!value} onclick={() => (value = '')}>
+        <button class={['clear-text', { disabled: !value }]} onclick={() => (value = '')}>
             <IconifyWrapper icon={iconLibrary.mdiClose} tooltip="Clear text" />
         </button>
     {/if}

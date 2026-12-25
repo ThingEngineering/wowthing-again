@@ -306,39 +306,41 @@
             {#snippet renderPaginated(paginated)}
                 <div class="wrapper">
                     {#each paginated as result (result.id)}
-                        {@const auctions = result.auctions.slice(
+                        {const auctions = $derived(result.auctions.slice(
                             0,
                             $auctionState.limitToCheapestRealm ? 1 : 5
-                        )}
-                        {@const itemId = auctions[0].itemId}
-                        {@const item = wowthingData.items.items.get(itemId)}
-                        {@const modifier = getModifier(item, auctions[0].bonusIds || [])}
-                        {@const [needAppearance, needSource] = getHaveClass(result, item)}
-                        <table class="table table-striped" class:faded={result.hasItems.length > 0}>
+                        ))}
+                        {const itemId = $derived(auctions[0].itemId)}
+                        {const item = $derived(wowthingData.items.items.get(itemId))}
+                        {const modifier = $derived(getModifier(item, auctions[0].bonusIds || []))}
+                        {const [needAppearance, needSource] = $derived(getHaveClass(result, item))}
+                        <table
+                            class={['table table-striped', { faded: result.hasItems.length > 0 }]}
+                        >
                             <thead>
                                 {#if slug1 === 'missing-recipes' && $auctionState.missingRecipeProfessionId === -2}
-                                    {@const skillLineId =
-                                        wowthingData.static.itemToSkillLine[
+                                    {const skillLineId =
+                                        $derived(wowthingData.static.itemToSkillLine[
                                             auctions[0].itemId
-                                        ]?.[0] || 0}
-                                    {@const profession =
-                                        wowthingData.static.professionBySkillLineId.get(
+                                        ]?.[0] || 0)}
+                                    {const profession =
+                                        $derived(wowthingData.static.professionBySkillLineId.get(
                                             skillLineId
-                                        )?.[0]}
-                                    {@const characterIds =
-                                        settingsState.value.professions.collectingCharactersV2?.[
+                                        )?.[0])}
+                                    {const characterIds =
+                                        $derived(settingsState.value.professions.collectingCharactersV2?.[
                                             profession?.id || 0
-                                        ]}
+                                        ])}
                                     {#if characterIds?.length > 0}
                                         <tr>
                                             <th class="profession-character" colspan="3">
                                                 <div class="flex-wrapper">
                                                     <ProfessionIcon id={profession.id} />
                                                     {#each characterIds as characterId (characterId)}
-                                                        {@const character =
-                                                            userState.general.characterById[
+                                                        {const character =
+                                                            $derived(userState.general.characterById[
                                                                 characterId
-                                                            ]}
+                                                            ])}
                                                         <span class="class-{character.classId}">
                                                             {character.name}
                                                         </span>
@@ -370,10 +372,10 @@
                                                     {/if}
 
                                                     {#if slug1.startsWith('missing-appearance-')}
-                                                        {@const abilityInfo =
-                                                            wowthingData.static.professionAbilityByItemId.get(
+                                                        {const abilityInfo =
+                                                            $derived(wowthingData.static.professionAbilityByItemId.get(
                                                                 auctions[0].itemId
-                                                            )}
+                                                            ))}
                                                         {#if abilityInfo}
                                                             <span class="border-shrug">
                                                                 <ProfessionIcon
@@ -451,11 +453,11 @@
                             </thead>
                             <tbody>
                                 {#each auctions as auction (auction)}
-                                    {@const connectedRealm =
-                                        wowthingData.static.connectedRealmById.get(
+                                    {const connectedRealm =
+                                        $derived(wowthingData.static.connectedRealmById.get(
                                             auction.connectedRealmId
-                                        )}
-                                    {@const ageInMinutes = Math.floor(
+                                        ))}
+                                    {const ageInMinutes = $derived(Math.floor(
                                         timeState.time
                                             .diff(
                                                 DateTime.fromSeconds(
@@ -465,15 +467,19 @@
                                             .toMillis() /
                                             1000 /
                                             60
-                                    )}
+                                    ))}
                                     <tr
-                                        class:filter-highlight={realmSearch &&
-                                            !$auctionState.limitToCheapestRealm &&
-                                            connectedRealm.realmNames.some(
-                                                (name) =>
-                                                    name.toLocaleLowerCase().indexOf(realmSearch) >=
-                                                    0
-                                            )}
+                                        class={{
+                                            'filter-highlight':
+                                                realmSearch &&
+                                                !$auctionState.limitToCheapestRealm &&
+                                                connectedRealm.realmNames.some(
+                                                    (name) =>
+                                                        name
+                                                            .toLocaleLowerCase()
+                                                            .indexOf(realmSearch) >= 0
+                                                ),
+                                        }}
                                     >
                                         <td
                                             class="realm text-overflow"
@@ -488,8 +494,8 @@
                                             }}
                                         >
                                             {#if connectedRealm.region === Region.EU && euLocales[connectedRealm.locale]}
-                                                {@const { icon: countryIcon, name: countryName } =
-                                                    euLocales[connectedRealm.locale]}
+                                                {const { icon: countryIcon, name: countryName } =
+                                                    $derived(euLocales[connectedRealm.locale])}
                                                 <IconifyWrapper
                                                     dropShadow={true}
                                                     icon={countryIcon}
@@ -500,12 +506,14 @@
                                             {/if}
 
                                             <span
-                                                class:auction-age-1={ageInMinutes < 20}
-                                                class:auction-age-2={ageInMinutes >= 20 &&
-                                                    ageInMinutes < 40}
-                                                class:auction-age-3={ageInMinutes >= 40 &&
-                                                    ageInMinutes < 60}
-                                                class:auction-age-4={ageInMinutes >= 60}
+                                                class={{
+                                                    'auction-age-1': ageInMinutes < 20,
+                                                    'auction-age-2':
+                                                        ageInMinutes >= 20 && ageInMinutes < 40,
+                                                    'auction-age-3':
+                                                        ageInMinutes >= 40 && ageInMinutes < 60,
+                                                    'auction-age-4': ageInMinutes >= 60,
+                                                }}
                                             >
                                                 {connectedRealmName(auction.connectedRealmId)}
                                             </span>
@@ -520,10 +528,14 @@
                                             {/if}
                                         </td>
                                         <td
-                                            class="time-left"
-                                            class:status-fail={auction.timeLeft === 0}
-                                            class:status-shrug={auction.timeLeft === 1}
-                                            class:status-success={auction.timeLeft > 1}
+                                            class={[
+                                                'time-left',
+                                                {
+                                                    'status-fail': auction.timeLeft === 0,
+                                                    'status-shrug': auction.timeLeft === 1,
+                                                    'status-success': auction.timeLeft > 1,
+                                                },
+                                            ]}
                                         >
                                             {timeLeft[auction.timeLeft]}
                                         </td>

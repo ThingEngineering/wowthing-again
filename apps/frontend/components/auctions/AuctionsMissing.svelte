@@ -169,11 +169,11 @@
         {#snippet renderPaginated(paginated)}
             <div class="wrapper" bind:this={wrapperDiv}>
                 {#each paginated as item (item.id)}
-                    {@const auctions = $auctionState.limitToBestRealms
+                    {const auctions = $derived($auctionState.limitToBestRealms
                         ? item.auctions.slice(0, 5)
-                        : item.auctions}
-                    {@const ignored = $auctionState.ignored[slug1]?.[item.id] === true}
-                    <table class="table table-striped" class:ignored>
+                        : item.auctions)}
+                    {const ignored = $derived($auctionState.ignored[slug1]?.[item.id] === true)}
+                    <table class={['table table-striped', { ignored }]}>
                         <thead>
                             <tr>
                                 <th class="item" {colspan}>
@@ -197,11 +197,11 @@
                         {#if !ignored}
                             <tbody>
                                 {#each auctions as auction (auction)}
-                                    {@const connectedRealm =
-                                        wowthingData.static.connectedRealmById.get(
+                                    {const connectedRealm =
+                                        $derived(wowthingData.static.connectedRealmById.get(
                                             auction.connectedRealmId
-                                        )}
-                                    {@const ageInMinutes = Math.floor(
+                                        ))}
+                                    {const ageInMinutes = $derived(Math.floor(
                                         timeState.time
                                             .diff(
                                                 DateTime.fromSeconds(
@@ -211,7 +211,7 @@
                                             .toMillis() /
                                             1000 /
                                             60
-                                    )}
+                                    ))}
                                     <tr>
                                         <td
                                             class="realm text-overflow"
@@ -225,8 +225,8 @@
                                             }}
                                         >
                                             {#if connectedRealm.region === Region.EU && euLocales[connectedRealm.locale]}
-                                                {@const { icon: countryIcon, name: countryName } =
-                                                    euLocales[connectedRealm.locale]}
+                                                {const { icon: countryIcon, name: countryName } =
+                                                    $derived(euLocales[connectedRealm.locale])}
                                                 <IconifyWrapper
                                                     dropShadow={true}
                                                     icon={countryIcon}
@@ -237,12 +237,14 @@
                                             {/if}
 
                                             <span
-                                                class:auction-age-1={ageInMinutes < 20}
-                                                class:auction-age-2={ageInMinutes >= 20 &&
-                                                    ageInMinutes < 40}
-                                                class:auction-age-3={ageInMinutes >= 40 &&
-                                                    ageInMinutes < 60}
-                                                class:auction-age-4={ageInMinutes >= 60}
+                                                class={{
+                                                    'auction-age-1': ageInMinutes < 20,
+                                                    'auction-age-2':
+                                                        ageInMinutes >= 20 && ageInMinutes < 40,
+                                                    'auction-age-3':
+                                                        ageInMinutes >= 40 && ageInMinutes < 60,
+                                                    'auction-age-4': ageInMinutes >= 60,
+                                                }}
                                             >
                                                 {connectedRealmName(auction.connectedRealmId)}
                                             </span>
@@ -253,7 +255,12 @@
                                             </td>
                                         {/if}
                                         {#if $auctionState.includeBids}
-                                            <td class="price" class:no-bid={auction.bidPrice === 0}>
+                                            <td
+                                                class={[
+                                                    'price',
+                                                    { 'no-bid': auction.bidPrice === 0 },
+                                                ]}
+                                            >
                                                 {#if auction.bidPrice > 0}
                                                     {Math.floor(
                                                         auction.bidPrice / 10000
@@ -264,9 +271,14 @@
                                             </td>
                                         {/if}
                                         <td
-                                            class="price"
-                                            class:no-bid={auction.bidPrice > 0 &&
-                                                auction.buyoutPrice === 0}
+                                            class={[
+                                                'price',
+                                                {
+                                                    'no-bid':
+                                                        auction.bidPrice > 0 &&
+                                                        auction.buyoutPrice === 0,
+                                                },
+                                            ]}
                                         >
                                             {#if auction.bidPrice > 0 && auction.buyoutPrice === 0}
                                                 &lt;no b/o&gt;
@@ -277,10 +289,14 @@
                                             {/if}
                                         </td>
                                         <td
-                                            class="time-left"
-                                            class:status-fail={auction.timeLeft === 0}
-                                            class:status-shrug={auction.timeLeft === 1}
-                                            class:status-success={auction.timeLeft > 1}
+                                            class={[
+                                                'time-left',
+                                                {
+                                                    'status-fail': auction.timeLeft === 0,
+                                                    'status-shrug': auction.timeLeft === 1,
+                                                    'status-success': auction.timeLeft > 1,
+                                                },
+                                            ]}
                                         >
                                             {timeLeft[auction.timeLeft]}
                                         </td>

@@ -28,8 +28,7 @@
 </style>
 
 <td
-    class="max-width text-overflow"
-    class:status-fail={!character.currentLocation}
+    class={['max-width text-overflow', { 'status-fail': !character.currentLocation }]}
     data-tooltip={location}
 >
     {@html location}

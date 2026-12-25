@@ -230,18 +230,18 @@
     }
 </style>
 
-<td class="gear" class:no-problem={useHighlighting && !gear.highlight}>
+<td class={['gear', { 'no-problem': useHighlighting && !gear.highlight }]}>
     {#if gear.equipped !== undefined}
         {#if gear.equipped.itemId === Constants.items.petCage}
-            {@const pet = wowthingData.static.petById.get(gear.equipped.context)}
+            {const pet = $derived(wowthingData.static.petById.get(gear.equipped.context))}
             <!-- this component does way too much-->
             <WowheadLink id={pet.creatureId} type="npc" extraClass="quality{gear.equipped.quality}">
                 <WowthingImage name="spell/{pet.spellId}" size={40} border={2} />
                 <span class="item-level">{gear.equipped.itemLevel}</span>
             </WowheadLink>
         {:else}
-            {@const item = wowthingData.items.items.get(gear.equipped.itemId)}
-            {@const failState = failStateFunc?.(item)}
+            {const item = $derived(wowthingData.items.items.get(gear.equipped.itemId))}
+            {const failState = $derived(failStateFunc?.(item))}
             <a
                 class={failState ? 'border-fail' : `quality${gear.equipped.quality}`}
                 href={getItemUrl(gear.equipped, character, tierPieces)}
@@ -274,12 +274,16 @@
                     {/if}
 
                     {#if gear.missingUpgrade}
-                        {@const [iconName, crestCount] = getIconName()}
+                        {const [iconName, crestCount] = $derived(getIconName())}
                         <div
-                            class="icon"
+                            class={[
+                                'icon',
+                                {
+                                    'border-success': iconName && crestCount > 0,
+                                    faded: iconName && crestCount === 0,
+                                },
+                            ]}
                             style:--image-margin-top={iconName ? '0' : '-2px'}
-                            class:border-success={iconName && crestCount > 0}
-                            class:faded={iconName && crestCount === 0}
                         >
                             {#if iconName}
                                 <WowthingImage border={0} name={iconName} size={20} />
@@ -290,7 +294,7 @@
                     {/if}
                 </div>
             {:else if gear.equipped.craftedQuality > 0 || forceCrafted || item?.craftingQuality}
-                {@const statModifier = getBonusIdCraftingStat(gear.equipped.bonusIds || [])}
+                {const statModifier = $derived(getBonusIdCraftingStat(gear.equipped.bonusIds || []))}
                 {#if statModifiers[statModifier]}
                     <div class="crafted-modifier drop-shadow2">
                         <IconifyWrapper icon={statModifiers[statModifier]} />
@@ -307,7 +311,7 @@
                 </div>
 
                 {#if item?.inventoryType === InventoryType.ProfessionTool}
-                    {@const statEnchantIcon = statEnchants[gear.equipped.enchantmentIds[0]]}
+                    {const statEnchantIcon = $derived(statEnchants[gear.equipped.enchantmentIds[0]])}
                     {#if statEnchantIcon}
                         <div class="crafted-enchant drop-shadow2">
                             <IconifyWrapper icon={statEnchantIcon} />
@@ -319,17 +323,21 @@
                     {/if}
                 {/if}
             {:else}
-                {@const upgradeData = getUpgradeData()}
+                {const upgradeData = $derived(getUpgradeData())}
                 {#if upgradeData?.[0] > 0}
-                    {@const upgradeString = wowthingData.static.sharedStringById.get(
+                    {const upgradeString = $derived(wowthingData.static.sharedStringById.get(
                         upgradeData[0]
-                    )}
-                    {@const percent = (upgradeData[1] / upgradeData[2]) * 100}
+                    ))}
+                    {const percent = $derived((upgradeData[1] / upgradeData[2]) * 100)}
                     <span
-                        class="upgrade-level pill abs-center"
-                        class:status-fail={percent === 0}
-                        class:status-shrug={percent > 0 && percent < 100}
-                        class:status-success={percent === 100}
+                        class={[
+                            'upgrade-level pill abs-center',
+                            {
+                                'status-fail': percent === 0,
+                                'status-shrug': percent > 0 && percent < 100,
+                                'status-success': percent === 100,
+                            },
+                        ]}
                     >
                         {upgradeString.charAt(0)}
                         {upgradeData[1]}/{upgradeData[2]}

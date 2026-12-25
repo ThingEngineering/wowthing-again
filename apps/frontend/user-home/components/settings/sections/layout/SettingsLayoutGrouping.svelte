@@ -65,8 +65,10 @@
         <div class="group-list">
             {#each settingsState.value.customGroups as customGroup (customGroup.id)}
                 <button
-                    class="group-entry text-overflow"
-                    class:active={browserState.current.settings.selectedGroup === customGroup.id}
+                    class={[
+                        'group-entry text-overflow',
+                        { active: browserState.current.settings.selectedGroup === customGroup.id },
+                    ]}
                     on:click={() => setActive(customGroup.id)}
                 >
                     {customGroup.name}

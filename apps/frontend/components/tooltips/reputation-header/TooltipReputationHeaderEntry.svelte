@@ -111,7 +111,7 @@
         </tr>
 
         {#each rewards as reward}
-            <tr class:have={reward.have}>
+            <tr class={{ have: reward.have }}>
                 <td class="type status-{reward.have ? 'success' : 'fail'}">
                     <IconifyWrapper icon={rewardTypeIcons[reward.type]} />
                 </td>

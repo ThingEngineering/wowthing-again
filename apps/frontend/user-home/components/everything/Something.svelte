@@ -129,11 +129,11 @@
     {/if}
 
     {#if thing.vendorsKey}
-        {@const vendorParams = {
+        {const vendorParams = $derived({
             slug1: thing.vendorsKey[0],
             slug2: thing.vendorsKey[1],
             slug3: thing.vendorsKey[2],
-        }}
+        })}
         <VendorsCategories
             params={vendorParams}
             hideOptions={true}
@@ -146,7 +146,7 @@
     {/if}
 
     {#if thing.achievementsKey}
-        {@const achievementStats = getAchievementStats()}
+        {const achievementStats = $derived(getAchievementStats())}
         <div class="collection thing-container">
             <SectionTitle title="Achievements" count={achievementStats}></SectionTitle>
 

@@ -130,8 +130,8 @@
     </td>
 
     {#each settingsState.activeView.homeFields as field (field)}
-        {@const getSortState = getGetSortState(field)}
-        {@const setSortState = getSetSortState(field)}
+        {const getSortState = $derived(getGetSortState(field))}
+        {const setSortState = $derived(getSetSortState(field))}
 
         {#if field === 'anima'}
             <HeadAnima {getSortState} {setSortState} />

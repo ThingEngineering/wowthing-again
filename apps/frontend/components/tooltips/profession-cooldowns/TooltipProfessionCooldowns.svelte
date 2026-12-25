@@ -68,7 +68,7 @@
     <table class="table table-striped">
         <tbody>
             {#each cooldowns as cooldown}
-                {@const per = (cooldown.have / cooldown.max) * 100}
+                {const per = $derived((cooldown.have / cooldown.max) * 100)}
                 <tr>
                     <td class="icon">
                         <ProfessionIcon id={cooldown.data.profession} border={1} />
@@ -88,7 +88,7 @@
                     {#if cooldown.have === -1 && cooldown.max === -1}
                         <td class="status-fail" colspan="3"> ??? </td>
                     {:else}
-                        {@const cls = getClass(cooldown, per)}
+                        {const cls = $derived(getClass(cooldown, per))}
                         <td class="value {cls}">
                             {cooldown.have}
                         </td>

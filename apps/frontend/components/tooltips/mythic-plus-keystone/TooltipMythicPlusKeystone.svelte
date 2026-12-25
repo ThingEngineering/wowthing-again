@@ -110,8 +110,10 @@
                                 {#if info}
                                     {@const level = leftPad(info.level, 2)}
                                     <div
-                                        class="best-text"
-                                        class:status-success={affix.id === affixes[0].id}
+                                        class={[
+                                            'best-text',
+                                            { 'status-success': affix.id === affixes[0].id },
+                                        ]}
                                     >
                                         Best {affix.name} key:
                                     </div>
@@ -121,8 +123,10 @@
                                     <div class="best-plus">{getPlus(info)}</div>
                                 {:else}
                                     <div
-                                        class="best-text"
-                                        class:status-success={affix.id === affixes[0].id}
+                                        class={[
+                                            'best-text',
+                                            { 'status-success': affix.id === affixes[0].id },
+                                        ]}
                                     >
                                         No {affix.name} score!
                                     </div>
@@ -145,8 +149,9 @@
                             <p>
                                 Expected score increase is <span
                                     class="score-increase status-success"
-                                    >{minScoreIncrease} - {maxScoreIncrease}</span
                                 >
+                                    {minScoreIncrease} - {maxScoreIncrease}
+                                </span>
                             </p>
                         </td>
                     </tr>

@@ -41,9 +41,14 @@
         <div class="regions">
             {#each ['us', 'eu', 'kr', 'tw'] as region (region)}
                 <button
-                    class="border"
-                    class:active={Region[browserState.current.worldQuests.region].toLowerCase() ===
-                        region}
+                    class={[
+                        'border',
+                        {
+                            active:
+                                Region[browserState.current.worldQuests.region].toLowerCase() ===
+                                region,
+                        },
+                    ]}
                     on:click={() => setRegion(region)}
                 >
                     {region.toUpperCase()}

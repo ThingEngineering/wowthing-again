@@ -170,8 +170,8 @@
         <table class="table-striped">
             <tbody>
                 {#each dataChunk as [data, dataIndex]}
-                    {@const description = descriptionText[dataIndex] || data.description}
-                    {@const status = statuses[dataIndex]}
+                    {const description = $derived(descriptionText[dataIndex] || data.description)}
+                    {const status = $derived(statuses[dataIndex])}
                     <tr>
                         <td class="progress">
                             {#if iconOverride}

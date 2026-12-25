@@ -74,10 +74,10 @@
     <table class="table-striped">
         <tbody>
             {#each zoneData.items as { have, itemId, profession, quest, source }}
-                {@const actualItemId = itemId || quest?.itemId || 0}
-                {@const actualSource = source || quest?.source}
+                {const actualItemId = $derived(itemId || quest?.itemId || 0)}
+                {const actualSource = $derived(source || quest?.source)}
                 <tr>
-                    <td class="have" class:status-success={have} class:status-fail={!have}>
+                    <td class={['have', { 'status-success': have, 'status-fail': !have }]}>
                         <YesNoIcon state={have} />
                     </td>
                     <td class="profession">
@@ -85,7 +85,7 @@
                     </td>
 
                     {#if actualItemId > 0}
-                        {@const item = wowthingData.items.items.get(actualItemId)}
+                        {const item = $derived(wowthingData.items.items.get(actualItemId))}
                         <td class="name quality{item.quality} text-overflow">
                             {item.name}
                         </td>
@@ -94,21 +94,25 @@
                     {/if}
 
                     {#if quest?.costs?.length > 0}
-                        <td class="costs" class:faded={have}>
+                        <td class={['costs', { faded: have }]}>
                             {#each quest.costs as { amount, currencyId, itemId }}
-                                {@const text = `{priceShort:${amount}|${itemId ? itemId + 1000000 : currencyId}}`}
+                                {const text = $derived(`{priceShort:${amount}|${itemId ? itemId + 1000000 : currencyId}}`)}
                                 <ParsedText {text} />
                             {/each}
                         </td>
                     {/if}
 
                     {#if actualSource && actualSource !== 'undefined'}
-                        {@const renown = parseInt(actualSource.split(' ')[1])}
+                        {const renown = $derived(parseInt(actualSource.split(' ')[1]))}
                         {#if renown}
                             <td
-                                class="source"
-                                class:status-fail={renown > characterRenown}
-                                class:status-success={renown <= characterRenown}
+                                class={[
+                                    'source',
+                                    {
+                                        'status-fail': renown > characterRenown,
+                                        'status-success': renown <= characterRenown,
+                                    },
+                                ]}
                             >
                                 R {renown}
                             </td>
@@ -130,10 +134,10 @@
 
             {#if totalCosts.size > 0}
                 {#each totalCosts as costId}
-                    {@const amount =
-                        costId > 1000000
+                    {const amount =
+                        $derived(costId > 1000000
                             ? character.getItemCount(costId - 1000000)
-                            : character.currencies?.[costId]?.quantity || 0}
+                            : character.currencies?.[costId]?.quantity || 0)}
                     <ParsedText text={`{priceShort:${amount}|${costId}}`} />
                 {/each}
             {/if}

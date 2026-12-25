@@ -190,7 +190,7 @@
                 <WowthingImage name={icon} size={20} border={1} {tooltip} />
 
                 {#if iconText}
-                    <span class="pill" class:small-text={iconText.length >= 3}>
+                    <span class={['pill', { 'small-text': iconText.length >= 3 }]}>
                         {iconText}
                     </span>
                 {/if}

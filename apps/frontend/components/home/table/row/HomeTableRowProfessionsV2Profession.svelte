@@ -85,10 +85,11 @@
     >
         <WowthingImage name={imageStrings[profession.slug]} size={20} border={1} />
         <span
-            class:status-fail={!current || currentSkill === 0}
-            class:status-success={current &&
-                currentSkill > 0 &&
-                currentSkill >= charProfession.skillMax}
+            class={{
+                'status-fail': !current || currentSkill === 0,
+                'status-success':
+                    current && currentSkill > 0 && currentSkill >= charProfession.skillMax,
+            }}
         >
             {currentSkill || '---'}
         </span>
@@ -97,7 +98,7 @@
     {#if current}
         {#each fields as field (field)}
             {#if field === 'concentration' && showConcentration}
-                <span class:faded={currentSkill < 50}>
+                <span class={{ faded: currentSkill < 50 }}>
                     <Currency
                         {character}
                         currency={concCurrency}

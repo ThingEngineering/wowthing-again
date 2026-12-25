@@ -44,7 +44,7 @@
         min={minValue}
         max={maxValue}
         data-1p-ignore
-        class:disabled
+        class={{ disabled }}
         {disabled}
         bind:value
         {oninput}

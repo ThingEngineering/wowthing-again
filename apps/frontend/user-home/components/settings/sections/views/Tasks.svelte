@@ -70,7 +70,7 @@
 
         {#if view.showIndividualChoreConfig}
             {#each task.chores.filter((c) => !!c) as chore (chore.key)}
-                {@const choreKey = `${task.key}|${chore.key}`}
+                {const choreKey = $derived(`${task.key}|${chore.key}`)}
                 {#if view.homeTasks.includes(choreKey)}
                     <TaskChoreOptions bind:view {task} {chore} />
                 {/if}

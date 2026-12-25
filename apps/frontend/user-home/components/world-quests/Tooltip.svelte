@@ -116,7 +116,8 @@
         {#if staticWorldQuest && staticWorldQuest.faction !== Faction.Neutral}
             <FactionIcon faction={staticWorldQuest.faction} size={16} />
         {/if}
-        {staticWorldQuest?.name || `Quest #${worldQuest.questId}`}
+        {wowthingData.quests.questById.get(worldQuest.questId)?.name ||
+            `Quest #${worldQuest.questId}`}
     </h4>
     <h5>
         {#if questInfo}

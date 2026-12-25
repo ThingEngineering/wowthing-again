@@ -100,9 +100,13 @@
 </style>
 
 <div
-    class="soulbind thing-container border"
-    class:selected={character.shadowlands?.soulbindId === soulbind.id}
-    class:inactive={characterSoulbind?.unlocked !== true}
+    class={[
+        'soulbind thing-container border',
+        {
+            selected: character.shadowlands?.soulbindId === soulbind.id,
+            inactive: characterSoulbind?.unlocked !== true,
+        },
+    ]}
 >
     <h3
         class="text-overflow"
@@ -113,10 +117,15 @@
 
     {#each soulbind.rows as row, rowIndex}
         <div
-            class="soulbind-row"
-            class:none-chosen={selectedTalent[rowIndex] === undefined}
-            class:unlocked={character.shadowlands?.covenants?.[covenantId]?.renown >=
-                soulbind.renown[rowIndex]}
+            class={[
+                'soulbind-row',
+                {
+                    'none-chosen': selectedTalent[rowIndex] === undefined,
+                    unlocked:
+                        character.shadowlands?.covenants?.[covenantId]?.renown >=
+                        soulbind.renown[rowIndex],
+                },
+            ]}
         >
             {#if row.length === 1}
                 <div class="soulbind-talent"></div>
@@ -124,8 +133,10 @@
 
             {#each row as column}
                 <div
-                    class="soulbind-talent"
-                    class:selected={selectedTalent[rowIndex]?.[0] === column[0] + 1}
+                    class={[
+                        'soulbind-talent',
+                        { selected: selectedTalent[rowIndex]?.[0] === column[0] + 1 },
+                    ]}
                 >
                     {#if column[1] > 3}
                         <SpellLink id={column[1]}>

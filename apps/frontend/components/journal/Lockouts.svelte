@@ -50,14 +50,14 @@
 {#if Object.values(byDifficulty).length > 0}
     <div class="lockouts wrapper-column">
         {#each journalDifficultyOrder as difficultyId (difficultyId)}
-            {@const lockouts = byDifficulty[difficultyId] || []}
+            {const lockouts = $derived(byDifficulty[difficultyId] || [])}
             {#if lockouts.length > 0}
-                {@const difficulty = difficultyMap[difficultyId]}
+                {const difficulty = $derived(difficultyMap[difficultyId])}
                 <div class="lockout">
                     <span>{difficulty.shortName}:</span>
                     {#each sortBy( lockouts, ([char]) => [leftPad(classOrderMap[char.classId], 2, '0'), char.name] ) as [character, lockout]}
-                        {@const per = (lockout.defeatedBosses / lockout.maxBosses) * 100}
-                        {@const status = per === 0 ? 0 : per < 100 ? 1 : 2}
+                        {const per = $derived((lockout.defeatedBosses / lockout.maxBosses) * 100)}
+                        {const status = $derived(per === 0 ? 0 : per < 100 ? 1 : 2)}
                         <span
                             class="character class-{character.classId}"
                             use:componentTooltip={{

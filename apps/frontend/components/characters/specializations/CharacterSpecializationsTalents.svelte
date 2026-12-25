@@ -60,7 +60,7 @@
     // }
 </style>
 
-<div class="specialization border" class:selected={character.activeSpecId === specializationId}>
+<div class={['specialization border', { selected: character.activeSpecId === specializationId }]}>
     <h3>
         {getGenderedName(
             wowthingData.static.characterSpecializationById.get(specializationId).name,

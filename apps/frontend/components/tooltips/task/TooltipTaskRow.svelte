@@ -154,13 +154,18 @@
                 {#each choreSet as [chore, charTaskChore] (charTaskChore)}
                     {#if chore}
                         <tr
-                            class:skipped={!charChore &&
-                                charTaskChore.skipped &&
-                                charTaskChore.status !== QuestStatus.Error}
+                            class={{
+                                skipped:
+                                    !charChore &&
+                                    charTaskChore.skipped &&
+                                    charTaskChore.status !== QuestStatus.Error,
+                            }}
                         >
                             <td
-                                class="name text-overflow"
-                                class:status-shrug={charTaskChore.status === QuestStatus.Error}
+                                class={[
+                                    'name text-overflow',
+                                    { 'status-shrug': charTaskChore.status === QuestStatus.Error },
+                                ]}
                             >
                                 {#if chore.questReset === DbResetType.Daily && settingsState.value.tasks.showDailyIcon}
                                     <IconifyWrapper icon={uiIcons.squareD} cls="quality3" />
@@ -172,9 +177,9 @@
                                 {/if}
 
                                 {#if task.showExpiry}
-                                    {@const remaining = charTaskChore.expiresAt
+                                    {const remaining = $derived(charTaskChore.expiresAt
                                         .diff(timeState.slowTime)
-                                        .toMillis()}
+                                        .toMillis())}
                                     <code>[{toNiceDuration(remaining, { useNbsp: false })}]</code>
                                 {/if}
 
@@ -211,8 +216,8 @@
                                     {/if}
                                 </td>
                             {:else if chore.questCount > 1}
-                                {@const cls =
-                                    charTaskChore.statusTexts[0] === Strings.doUnlockQuests
+                                {const cls =
+                                    $derived(charTaskChore.statusTexts[0] === Strings.doUnlockQuests
                                         ? 'status-fail'
                                         : getPercentStatusClass(
                                               ((chore.alwaysStarted
@@ -220,7 +225,7 @@
                                                   : charTaskChore.progressCurrent) /
                                                   charTaskChore.progressTotal) *
                                                   100
-                                          )}
+                                          ))}
                                 <td class="error-text">
                                     <ParsedText
                                         text={`[|${cls}|${charTaskChore.progressCurrent}/${charTaskChore.progressTotal}]`}
@@ -230,10 +235,10 @@
                         </tr>
 
                         {#if (chore.subChores || charTaskChore.status === QuestStatus.InProgress) && charTaskChore.statusTexts[0]}
-                            <tr class:skipped={charTaskChore.skipped}>
+                            <tr class={{ skipped: charTaskChore.skipped }}>
                                 <td class="status-text" colspan={anyErrors ? 3 : 2}>
                                     {#each charTaskChore.statusTexts as statusText}
-                                        {@const [fixedText, textClass] = getFixedText(statusText)}
+                                        {const [fixedText, textClass] = $derived(getFixedText(statusText))}
                                         <div>
                                             {#if !statusText.startsWith('<')}
                                                 &ndash;

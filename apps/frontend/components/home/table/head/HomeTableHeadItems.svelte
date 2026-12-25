@@ -20,8 +20,8 @@
 </style>
 
 {#each settingsState.activeView.homeItems as itemId (itemId)}
-    {@const itemIdString = itemId.toString()}
-    {@const item = wowthingData.items.items.get(itemId)}
+    {const itemIdString = $derived(itemId.toString())}
+    {const item = $derived(wowthingData.items.items.get(itemId))}
     <td
         class="sortable sorted-{getSortState(itemIdString)} quality{item?.quality || 1}-border"
         data-tooltip={wowthingData.items.items.get(itemId).name}

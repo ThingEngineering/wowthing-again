@@ -51,10 +51,10 @@
         />
     </td>
     {#each classData as [specIndex, has], index (`${classId}-${index}`)}
-        <td class="challenge b-l" class:faded={specIndex === undefined}>
+        <td class={['challenge b-l', { faded: specIndex === undefined }]}>
             {#if specIndex !== undefined}
-                {@const specId = cls.specializationIds[specIndex]}
-                <span class:border-fail={!has} class:border-success={has}>
+                {const specId = $derived(cls.specializationIds[specIndex])}
+                <span class={{ 'border-fail': !has, 'border-success': has }}>
                     <SpecializationIcon {specId} size={40} border={2} />
                 </span>
             {/if}

@@ -112,7 +112,7 @@
 
     <div class="holidays">
         {#each holidays as [holidayId, holidayRegions] (holidayId)}
-            {@const holiday = holidayRegions.find((h) => !!h).holiday}
+            {const holiday = $derived(holidayRegions.find((h) => !!h).holiday)}
             <div class="flex-wrapper">
                 <div class="data">
                     <div class="name">[{holiday.id}] {holiday.name}</div>
@@ -123,7 +123,7 @@
                     {@render dataValue('Durations', JSON.stringify(holiday.durations))}
                 </div>
                 {#each regions as region, regionIndex (region)}
-                    {@const regionHoliday = holidayRegions[regionIndex]}
+                    {const regionHoliday = $derived(holidayRegions[regionIndex])}
                     <div class="region">
                         <div class="name">{Region[region]}</div>
                         {#if regionHoliday}
@@ -135,10 +135,12 @@
                             </div>
 
                             {#each regionHoliday.holiday.startDates as startDate, startDateIndex (startDate)}
-                                {@const modifiedStartDate = changeToRegion(region, startDate)}
+                                {const modifiedStartDate = $derived(changeToRegion(region, startDate))}
                                 <div
-                                    class="time"
-                                    class:active={startDateIndex === regionHoliday.startDateIndex}
+                                    class={[
+                                        'time',
+                                        { active: startDateIndex === regionHoliday.startDateIndex },
+                                    ]}
                                 >
                                     {@render dateTime(modifiedStartDate)}
                                     <!-- {changeToRegion(region, startDate).toISO()} -->

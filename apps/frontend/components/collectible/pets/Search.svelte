@@ -91,7 +91,7 @@
 
     <div class="pets">
         {#each pets as [speciesId, pet, name] (speciesId)}
-            {@const staticPet = wowthingData.static.petById.get(speciesId)}
+            {const staticPet = $derived(wowthingData.static.petById.get(speciesId))}
             {#if staticPet}
                 <WowheadLink type="battle-pet" id={staticPet.id}>
                     <div class="flex-wrapper no-break pet" data-species-id={speciesId}>

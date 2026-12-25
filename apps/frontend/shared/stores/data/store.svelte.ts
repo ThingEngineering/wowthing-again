@@ -6,12 +6,14 @@ import { processDbData } from './db/process';
 import { processItemsData } from './items/process';
 import { processJournalData } from './journal/process';
 import { processManualData } from './manual/process';
+import { processQuestsData } from './quests/process';
 import { processStaticData } from './static/process';
 import type { DataAchievements, RawAchievements } from './achievements/types';
 import type { DataDb, RawDb } from './db/types';
 import type { DataItems, RawItems } from './items/types';
 import type { DataJournal, RawJournal } from './journal/types';
 import type { DataManual, RawManual } from './manual/types';
+import type { DataQuests, RawQuests } from './quests/types';
 import type { DataStatic, RawStatic } from './static/types';
 
 const requestInit: RequestInit = {
@@ -25,6 +27,7 @@ interface WowthingDataOptions {
     loadItems: boolean;
     loadJournal: boolean;
     loadManual: boolean;
+    loadQuests: boolean;
     loadStatic: boolean;
 }
 
@@ -41,6 +44,7 @@ class WowthingData {
     public items: DataItems;
     public journal: DataJournal;
     public manual: DataManual;
+    public quests: DataQuests;
     public static: DataStatic;
 
     async fetch(language: Language, options: Partial<WowthingDataOptions> = {}) {
@@ -87,6 +91,14 @@ class WowthingData {
                 this.fetchAndProcess(
                     'manual',
                     (rawData: RawManual) => (this.manual = processManualData(rawData))
+                )
+            );
+        }
+        if (options.loadQuests !== false) {
+            promises.push(
+                this.fetchAndProcess(
+                    'quest',
+                    (rawData: RawQuests) => (this.quests = processQuestsData(rawData))
                 )
             );
         }

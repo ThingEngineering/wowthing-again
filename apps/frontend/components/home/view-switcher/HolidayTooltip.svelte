@@ -35,7 +35,7 @@
 </style>
 
 {#snippet timeInfo(dateTime: DateTime)}
-    {@const diff = dateTime.diff(timeState.time).toMillis()}
+    {const diff = $derived(dateTime.diff(timeState.time).toMillis())}
     <td class="time">
         {dateTime.toISODate()}
         {dateTime.toISOTime({

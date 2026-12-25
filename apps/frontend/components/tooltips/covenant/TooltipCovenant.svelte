@@ -85,7 +85,7 @@
                 <tr>
                     <td class="name">{name}</td>
                     {#each covenantOrder as covenantId (covenantId)}
-                        <td class="value" class:active={covenantId === characterCovenantId}>
+                        <td class={['value', { active: covenantId === characterCovenantId }]}>
                             {#if characterCovenants[covenantId]}
                                 {@html valueFunc(characterCovenants[covenantId])}
                             {:else}

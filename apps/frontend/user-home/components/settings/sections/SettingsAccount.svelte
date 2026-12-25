@@ -171,9 +171,9 @@
         {/if}
 
         <p>
-            Use this API key with <a href="https://github.com/ThingEngineering/wowthing-sync"
-                >WoWthing Sync</a
-            >
+            Use this API key with <a href="https://github.com/ThingEngineering/wowthing-sync">
+                WoWthing Sync
+            </a>
             to automate the uploading of your <code>WoWthing_Collector.lua</code>
             files.
         </p>
@@ -213,8 +213,8 @@
         </thead>
         <tbody>
             {#each sortBy(Object.values(userState.general.accountById), (a) => a.accountId) as account (account.id)}
-                {@const accountState = settingsState.value.accounts?.[account.id]}
-                {@const accountCharacters = getAccountCharacters(account.id)}
+                {const accountState = $derived(settingsState.value.accounts?.[account.id])}
+                {const accountCharacters = $derived(getAccountCharacters(account.id))}
                 <tr>
                     <td class="account-enabled">
                         <Checkbox
@@ -235,14 +235,17 @@
                     </td>
                     <td class="account-slots">
                         <code
-                            class:status-fail={accountCharacters.length ===
-                                Constants.charactersPerAccount}
-                            class:status-shrug={accountCharacters.length >
-                                Constants.charactersPerAccount - 20 &&
-                                accountCharacters.length < Constants.charactersPerAccount}
+                            class={{
+                                'status-fail':
+                                    accountCharacters.length === Constants.charactersPerAccount,
+                                'status-shrug':
+                                    accountCharacters.length >
+                                        Constants.charactersPerAccount - 20 &&
+                                    accountCharacters.length < Constants.charactersPerAccount,
+                            }}
                         >
-                            {accountCharacters.length} / {Constants.charactersPerAccount}</code
-                        >
+                            {accountCharacters.length} / {Constants.charactersPerAccount}
+                        </code>
                     </td>
                 </tr>
                 <tr>
@@ -261,7 +264,8 @@
         <Checkbox
             name="characters_hideDisabledAccounts"
             bind:value={settingsState.value.characters.hideDisabledAccounts}
-            >Hide characters on disabled accounts</Checkbox
         >
+            Hide characters on disabled accounts
+        </Checkbox>
     </div>
 </div>

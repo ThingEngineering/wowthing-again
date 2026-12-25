@@ -31,7 +31,7 @@
     <table class="table-tooltip-lockout table-striped">
         <tbody>
             {#each lockout?.bosses || [] as boss (boss.name)}
-                <tr class:status-success={boss.dead} class:status-fail={!boss.dead}>
+                <tr class={{ 'status-success': boss.dead, 'status-fail': !boss.dead }}>
                     <td class="boss-name">{boss.name}</td>
                     <td>{boss.dead ? 'Dead' : 'Alive'}</td>
                 </tr>

@@ -1337,6 +1337,7 @@ public class UserUploadCharacterProcessor
                     short shortClass = (short)_character.ClassId;
 
                     var rewards = parts[4].Split('|')
+                        .Where(rewardString => !string.IsNullOrEmpty(rewardString))
                         .Select(rewardString => rewardString.Split('-').Select(int.Parse).ToArray())
                         .Where(reward => reward.Length == 3)
                         .ToList();

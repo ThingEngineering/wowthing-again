@@ -164,8 +164,7 @@
     {@const [icon, scale] = getFarmIcon(farm)}
     {#each locations as [xPos, yPos] (`${xPos}-${yPos}`)}
         <div
-            class="wrapper"
-            class:active={status.need}
+            class={['wrapper', { active: status.need }]}
             style="--left: {xPos}%; --top: {yPos}%; --top-offset: {topOffset};"
             use:componentTooltip={{
                 component: Tooltip,
@@ -196,9 +195,9 @@
                     </div>
 
                     {#if status.need && farm.type != FarmType.Vendor && map.mapName !== 'misc_exiles_reach'}
-                        <span class:big class:status-success={status.characters.length === 0}
-                            >{status.characters.length}</span
-                        >
+                        <span class={{ big, 'status-success': status.characters.length === 0 }}>
+                            {status.characters.length}
+                        </span>
                     {/if}
                 </WowheadLink>
             {/if}

@@ -16,7 +16,7 @@
 
 <td class="border-left" data-tooltip="Addon data processed for this character">
     {#if character.lastSeenAddon}
-        {@const diff = timeState.slowTime.diff(character.lastSeenAddon).toMillis()}
+        {const diff = $derived(timeState.slowTime.diff(character.lastSeenAddon).toMillis())}
         <code>{@html toNiceDuration(diff, { includeZero: true })}</code>
     {:else}
         ???

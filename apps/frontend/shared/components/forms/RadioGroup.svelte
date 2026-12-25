@@ -27,7 +27,7 @@
     }
 </style>
 
-<fieldset class="fancy-checkbox" class:disabled>
+<fieldset class={['fancy-checkbox', { disabled }]}>
     {#each options as [optionValue, optionLabel], optionIndex (optionValue)}
         <label for="input-{name}-{optionIndex}">
             <input

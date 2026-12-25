@@ -81,9 +81,13 @@
     <div class="flex-wrapper">
         {#each tierSets as tierPieces, setIndex (tierPieces)}
             <table
-                class="table-striped"
-                class:border-left={tierSets.length > 1 && setIndex === 1}
-                class:border-right={tierSets.length > 1 && setIndex === 0}
+                class={[
+                    'table-striped',
+                    {
+                        'border-left': tierSets.length > 1 && setIndex === 1,
+                        'border-right': tierSets.length > 1 && setIndex === 0,
+                    },
+                ]}
             >
                 <tbody>
                     {#if tierSets.length > 1}

@@ -78,7 +78,7 @@
                     onChange={ignoreWorkOrdersChanged}>Ignore work orders</CheckboxInput
                 >
                 {#each settingsState.value.tags || [] as tag}
-                    {@const mask = 1 << tag.id}
+                    {const mask = $derived(1 << tag.id)}
                     <CheckboxInput
                         name="tag-{character.id}-{tag.id}"
                         value={((settingsState.value.characters.flags?.[character.id] || 0) &

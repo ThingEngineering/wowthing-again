@@ -110,7 +110,7 @@
     }
 </style>
 
-<div class="collection-object quality{linkQuality}" class:missing={userHas}>
+<div class={[`collection-object quality${linkQuality}`, { missing: userHas }]}>
     <WowheadLink id={linkId} type={linkType}>
         <WowthingImage name="{linkType}/{linkId}" size={48} border={2} />
     </WowheadLink>

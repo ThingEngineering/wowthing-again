@@ -137,8 +137,10 @@
             <div class="leaderboard">
                 {#each paginated as [rank, username, linkTo, score] (rank)}
                     <div
-                        class="leaderboard-entry border"
-                        class:border-success={username !== null && username === currentUser}
+                        class={[
+                            'leaderboard-entry border',
+                            { 'border-success': username !== null && username === currentUser },
+                        ]}
                     >
                         <div class="rank">
                             {rank.toLocaleString()}

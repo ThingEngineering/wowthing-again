@@ -64,9 +64,12 @@
             {#if covenant !== undefined}
                 <WowthingImage name={covenant.icon} size={20} border={1} />
                 <span
-                    class:status-success={character.shadowlands.renownLevel >= Constants.maxRenown}
-                    >{character.shadowlands.renownLevel}</span
+                    class={{
+                        'status-success': character.shadowlands.renownLevel >= Constants.maxRenown,
+                    }}
                 >
+                    {character.shadowlands.renownLevel}
+                </span>
             {/if}
         {:else}
             {#each covenantOrder as covenantId (covenantId)}
@@ -74,10 +77,14 @@
                     <a
                         href="#/characters/{character.realm
                             .slug}/{character.name}/shadowlands/{covenantMap[covenantId].slug}"
-                        class:active={covenantId === character.shadowlands?.covenantId}
-                        class:status-success={characterCovenants[covenantId].renown ===
-                            Constants.maxRenown}>{characterCovenants[covenantId].renown}</a
+                        class={{
+                            active: covenantId === character.shadowlands?.covenantId,
+                            'status-success':
+                                characterCovenants[covenantId].renown === Constants.maxRenown,
+                        }}
                     >
+                        {characterCovenants[covenantId].renown}
+                    </a>
                 {:else}
                     <span class="status-fail">---</span>
                 {/if}

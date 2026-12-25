@@ -50,7 +50,6 @@ export function processStaticData(rawData: RawStatic): DataStatic {
     data.inventorySlotById = new Map(getNumberKeyedEntries(cloneDeep(rawData.inventorySlots)));
     data.inventoryTypeById = new Map(getNumberKeyedEntries(cloneDeep(rawData.inventoryTypes)));
     data.keystoneAffixById = new Map(getNumberKeyedEntries(cloneDeep(rawData.keystoneAffixes)));
-    data.questNameById = new Map(getNumberKeyedEntries(cloneDeep(rawData.questNames)));
     data.reagentCategoriesById = new Map(
         getNumberKeyedEntries(cloneDeep(rawData.reagentCategories))
     );

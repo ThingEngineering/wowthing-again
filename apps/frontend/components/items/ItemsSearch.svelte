@@ -171,13 +171,13 @@
                 />
             </div>
 
-            <Checkbox name="include_equipped" bind:value={$itemSearchState.includeEquipped}
-                >Include equipped</Checkbox
-            >
+            <Checkbox name="include_equipped" bind:value={$itemSearchState.includeEquipped}>
+                Include equipped
+            </Checkbox>
 
-            <Checkbox name="include_soulbound" bind:value={$itemSearchState.includeSoulbound}
-                >Include soulbound</Checkbox
-            >
+            <Checkbox name="include_soulbound" bind:value={$itemSearchState.includeSoulbound}>
+                Include soulbound
+            </Checkbox>
 
             <div class="option">
                 <span>Min quality:</span>
@@ -198,12 +198,12 @@
 
             <button
                 id="item-search-submit"
-                class="border"
-                class:state-valid={formValid}
-                class:state-invalid={!formValid}
+                class={['border', { 'state-valid': formValid, 'state-invalid': !formValid }]}
                 disabled={!formValid}
-                type="submit">Search!</button
+                type="submit"
             >
+                Search!
+            </button>
         </form>
 
         {#if response !== undefined}

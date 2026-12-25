@@ -79,15 +79,19 @@
     }
 </style>
 
-<nav class="subnav" class:subnav-big={settingsState.value.layout.newNavigationIcons}>
+<nav class={['subnav', { 'subnav-big': settingsState.value.layout.newNavigationIcons }]}>
     {#each filteredNavItems as navItem, navIndex (navIndex)}
         {#if navItem !== null}
             {#if !navItem.privateOnly || (navItem.privateOnly && navItem.text === 'Currencies' && settingsState.value.privacy.publicCurrencies) || ($userStore.loaded && !sharedState.public)}
-                {@const percent = navItem.percentFunc?.()}
+                {const percent = $derived(navItem.percentFunc?.())}
+                {const wip = $derived(navItem.text.includes('WIP'))}
                 <a
-                    class:spacer={navIndex < filteredNavItems.length &&
-                        !filteredNavItems[navIndex + 1]?.path}
-                    class:wip={navItem.text.indexOf('WIP') >= 0}
+                    class={{
+                        spacer:
+                            navIndex < filteredNavItems.length &&
+                            !filteredNavItems[navIndex + 1]?.path,
+                        wip,
+                    }}
                     href="#/{navItem.path}"
                     data-tooltip={navItem.text}
                     use:active={navItem.path.endsWith('/')

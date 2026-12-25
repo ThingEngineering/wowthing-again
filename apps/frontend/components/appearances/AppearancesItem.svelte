@@ -49,9 +49,14 @@
 </style>
 
 <div
-    class="appearance-item quality{modifiedAppearance.quality}"
-    class:missing={(has && $appearanceState.highlightMissing) ||
-        (!has && !$appearanceState.highlightMissing)}
+    class={[
+        `appearance-item quality${modifiedAppearance.quality}`,
+        {
+            missing:
+                (has && $appearanceState.highlightMissing) ||
+                (!has && !$appearanceState.highlightMissing),
+        },
+    ]}
     data-modifier={modifiedAppearance.modifier}
 >
     <WowheadLink

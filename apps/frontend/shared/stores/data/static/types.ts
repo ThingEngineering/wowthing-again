@@ -107,7 +107,6 @@ export class DataStatic {
     public inventorySlotById: Map<number, string>;
     public inventoryTypeById: Map<number, string>;
     public keystoneAffixById: Map<number, StaticDataKeystoneAffix>;
-    public questNameById: Map<number, string>;
     public reagentCategoriesById: Map<number, number[]>;
     public renownRewards: Record<number, StaticDataRenownReward[]>;
     public reputationTierById: Map<number, StaticDataReputationTier>;

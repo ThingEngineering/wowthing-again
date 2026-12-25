@@ -125,10 +125,10 @@
         {#if taskProfession.masterQuestId || taskProfession?.bookQuests?.length > 0 || things?.length > 0}
             <div class="collection-objects">
                 {#if taskProfession.masterQuestId}
-                    {@const userHas = userState.quests.characterById
+                    {const userHas = $derived(userState.quests.characterById
                         .get(character.id)
-                        .hasQuestById.has(taskProfession.masterQuestId)}
-                    <div class="quality5" class:missing={userHas}>
+                        .hasQuestById.has(taskProfession.masterQuestId))}
+                    <div class={['quality5', { missing: userHas }]}>
                         <WowthingImage
                             name="achievement/1683"
                             size={40}
@@ -143,11 +143,11 @@
                 {/if}
 
                 {#each taskProfession.bookQuests || [] as bookQuest, questIndex (bookQuest)}
-                    {@const userHas = userState.quests.characterById
+                    {const userHas = $derived(userState.quests.characterById
                         .get(character.id)
-                        .hasQuestById.has(bookQuest.questId)}
+                        .hasQuestById.has(bookQuest.questId))}
                     {#if bookQuest.source.startsWith('AC ')}
-                        {@const repRank = [2, 4, 5][questIndex]}
+                        {const repRank = $derived([2, 4, 5][questIndex])}
                         <Collectible
                             disabled={acRepTier.tier > 6 - repRank}
                             itemId={bookQuest.itemId}
@@ -167,9 +167,9 @@
                 {/each}
 
                 {#each things as [thing, text] (thing)}
-                    {@const userHas = userState.quests.characterById
+                    {const userHas = $derived(userState.quests.characterById
                         .get(character.id)
-                        .hasQuestById.has(thing.trackingQuestId)}
+                        .hasQuestById.has(thing.trackingQuestId))}
                     <Collectible itemId={thing.contents[0].id} {text} {userHas} />
                 {/each}
             </div>

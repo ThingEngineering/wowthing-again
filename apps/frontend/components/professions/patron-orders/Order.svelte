@@ -133,9 +133,9 @@
 </style>
 
 {#if patronOrder}
-    <div class="flex-wrapper" class:faded={notLearned}>
+    <div class={['flex-wrapper', { faded: notLearned }]}>
         <div class="remaining">
-            <code class:status-warn={timeRemaining < 43200000}>
+            <code class={{ 'status-warn': timeRemaining < 43200000 }}>
                 {@html toNiceDuration(timeRemaining)}
             </code>
         </div>
@@ -151,16 +151,16 @@
                 {wowthingData.items.items.get(patronOrder.itemId).name}
             </WowheadLink>
         </div>
-        <div class="gold border-left" class:status-warn={notLearned} data-tooltip="Gold reward">
+        <div class={['gold border-left', { 'status-warn': notLearned }]} data-tooltip="Gold reward">
             {(patronOrder.tipAmount / 10000).toFixed(1)} g
         </div>
         <div class="rewards border-left">
             {#each patronOrder.rewards as reward (reward.itemId)}
-                {@const linkType = reward.itemId < 5000 ? 'currency' : 'item'}
-                {@const quality =
-                    reward.itemId < 5000
+                {const linkType = $derived(reward.itemId < 5000 ? 'currency' : 'item')}
+                {const quality =
+                    $derived(reward.itemId < 5000
                         ? 4
-                        : wowthingData.items.items.get(reward.itemId)?.quality || 1}
+                        : wowthingData.items.items.get(reward.itemId)?.quality || 1)}
                 <div class="reward">
                     <WowheadLink type={linkType} id={reward.itemId}>
                         {reward.count}
@@ -178,22 +178,30 @@
             {/if}
         </div>
         <div
-            class="cost border-left"
-            class:status-success={craftingPrice * 100 <= patronOrder.tipAmount}
-            class:status-warn={craftingPrice * 100 > patronOrder.tipAmount}
+            class={[
+                'cost border-left',
+                {
+                    'status-success': craftingPrice * 100 <= patronOrder.tipAmount,
+                    'status-warn': craftingPrice * 100 > patronOrder.tipAmount,
+                },
+            ]}
             data-tooltip="APPROXIMATE cost to craft"
         >
             -{toNiceNumber(Math.floor(craftingPrice / 100))} g
         </div>
         <div class="reagents border-left">
             {#each ability.itemReagents as [count, itemId] (itemId)}
-                {@const provided = providedReagents[itemId] || 0}
+                {const provided = $derived(providedReagents[itemId] || 0)}
                 <div
-                    class="reagent"
-                    class:status-success={provided >= count}
-                    class:border-success={provided >= count}
-                    class:status-warn={provided < count}
-                    class:border-warn={provided < count}
+                    class={[
+                        'reagent',
+                        {
+                            'status-success': provided >= count,
+                            'border-success': provided >= count,
+                            'status-warn': provided < count,
+                            'border-warn': provided < count,
+                        },
+                    ]}
                 >
                     <WowheadLink type="item" id={itemId}>
                         {count}
@@ -203,17 +211,21 @@
             {/each}
 
             {#each ability.categoryReagents as abilityReagent}
-                {@const category = wowthingData.static.reagentCategoriesById.get(
+                {const category = $derived(wowthingData.static.reagentCategoriesById.get(
                     abilityReagent.categoryIds[0]
-                )}
+                ))}
                 {#if category}
-                    {@const provided = category.reduce((a, b) => a + (providedReagents[b] || 0), 0)}
+                    {const provided = $derived(category.reduce((a, b) => a + (providedReagents[b] || 0), 0))}
                     <div
-                        class="reagent"
-                        class:status-success={provided >= abilityReagent.count}
-                        class:border-success={provided >= abilityReagent.count}
-                        class:status-warn={provided < abilityReagent.count}
-                        class:border-warn={provided < abilityReagent.count}
+                        class={[
+                            'reagent',
+                            {
+                                'status-success': provided >= abilityReagent.count,
+                                'border-success': provided >= abilityReagent.count,
+                                'status-warn': provided < abilityReagent.count,
+                                'border-warn': provided < abilityReagent.count,
+                            },
+                        ]}
                     >
                         <WowheadLink type="item" id={category[0]}>
                             {abilityReagent.count}

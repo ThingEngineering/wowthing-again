@@ -31,18 +31,13 @@
         overflow-y: auto;
         scrollbar-gutter: stable;
     }
-    .next-selected {
-        th {
-            border-bottom-width: 0;
-        }
-    }
 </style>
 
 <div class="flex-wrapper">
     <div class="results">
         <table class="table table-striped auctions-table">
             <thead>
-                <tr class:next-selected={false}>
+                <tr>
                     <th class="icon"></th>
                     <th class="name">Thing</th>
                     <th class="item-level">ILvl</th>

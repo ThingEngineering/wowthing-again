@@ -1,6 +1,7 @@
 import sortBy from 'lodash/sortBy';
+import type { DateTime } from 'luxon';
 
-import { UserCount } from '@/types';
+import { Character, UserCount } from '@/types';
 import { settingsState } from '@/shared/state/settings.svelte';
 import { timeState } from '@/shared/state/time.svelte';
 import { wowthingData } from '@/shared/stores/data';
@@ -58,12 +59,12 @@ class UserState {
         )
     );
 
-    public weeklyQuestIds = $derived.by(() => {
+    private _filterQuestIds(filterFunc: (now: DateTime, char: Character) => boolean) {
         const now = timeState.slowTime;
 
         const allQuestIds = new Set<number>();
         const characterIds = this.general.activeCharacters
-            .filter((char) => char.weeklyReset > now)
+            .filter((char) => filterFunc(now, char))
             .map((char) => char.id);
 
         for (const characterId of characterIds) {
@@ -76,7 +77,10 @@ class UserState {
         }
 
         return allQuestIds;
-    });
+    }
+
+    public dailyQuestIds = $derived(this._filterQuestIds((now, char) => char.dailyReset > now));
+    public weeklyQuestIds = $derived(this._filterQuestIds((now, char) => char.weeklyReset > now));
 
     public something() {
         // TODO: fetch user/achievements/quests

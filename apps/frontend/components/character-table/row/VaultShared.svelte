@@ -37,15 +37,20 @@
     {:else}
         {#each progresses as progress, progressIndex}
             {#if progress.progress >= progress.threshold}
-                <span class="progress quality{qualityFunc?.(progress) || 4}"
-                    >{textFunc(progress)}</span
-                >
+                <span class="progress quality{qualityFunc?.(progress) || 4}">
+                    {textFunc(progress)}
+                </span>
             {:else}
                 <span
-                    class="progress"
-                    class:ugh={progressIndex > 0 &&
-                        progresses[progressIndex - 1].progress <
-                            progresses[progressIndex - 1].threshold}
+                    class={[
+                        'progress',
+                        {
+                            ugh:
+                                progressIndex > 0 &&
+                                progresses[progressIndex - 1].progress <
+                                    progresses[progressIndex - 1].threshold,
+                        },
+                    ]}
                 >
                     {progress.threshold - progress.progress} !
                 </span>

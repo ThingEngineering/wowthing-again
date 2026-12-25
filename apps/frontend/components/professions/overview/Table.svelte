@@ -84,7 +84,7 @@
             {/each}
 
             {#if ['alchemy', 'engineering'].includes(profession.slug)}
-                {@const specId = character.professionSpecializations?.[profession.id]}
+                {const specId = $derived(character.professionSpecializations?.[profession.id])}
                 <td class="specialization">
                     {#if specId}
                         <ProfessionSpecializationIcon

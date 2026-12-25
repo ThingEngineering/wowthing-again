@@ -198,10 +198,12 @@
         achievement.isAccountWide &&
         !isReputation}
     <div
-        class:drop-shadow={!child}
-        class:status-success={!showProgressBar && have}
-        class:status-fail={!showProgressBar && !have}
-        class:child
+        class={{
+            'drop-shadow': !child,
+            'status-success': !showProgressBar && have,
+            'status-fail': !showProgressBar && !have,
+            child,
+        }}
         data-tree-id={criteriaTreeId}
         data-criteria-id={criteriaTree?.criteriaId}
     >

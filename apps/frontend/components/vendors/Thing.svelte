@@ -120,21 +120,20 @@
 {/snippet}
 
 <div
-    class="collection-object quality{thing.quality}"
-    class:missing
+    class={[`collection-object quality${thing.quality}`, { missing }]}
     style:height={!thing.userHas ? 52 + 20 * thing.item.sortedCosts.length + 'px' : null}
 >
     {#if intersected}
-        {@const teachesTransmog = wowthingData.items.teachesTransmog[thing.item.id]}
-        {@const item =
-            thing.lookupType === LookupType.Decor
+        {const teachesTransmog = $derived(wowthingData.items.teachesTransmog[thing.item.id])}
+        {const item =
+            $derived(thing.lookupType === LookupType.Decor
                 ? null
-                : wowthingData.items.items.get(thing.item.id)}
-        {@const classes = getClassesFromMask(item?.classMask || 0)}
-        {@const requiredProfession = wowthingData.static.requiredProfessionByItemId.get(
+                : wowthingData.items.items.get(thing.item.id))}
+        {const classes = $derived(getClassesFromMask(item?.classMask || 0))}
+        {const requiredProfession = $derived(wowthingData.static.requiredProfessionByItemId.get(
             thing.item.id
-        )}
-        {@const specIds = wowthingData.items.specOverrides[thing.item.id]}
+        ))}
+        {const specIds = $derived(wowthingData.items.specOverrides[thing.item.id])}
         <WowheadLink
             id={thing.linkId}
             type={thing.linkType}
@@ -157,7 +156,7 @@
         {/if}
 
         {#if specIds?.length > 0 || thing.classId > 0 || classes?.length === 1}
-            {@const classId = thing.classId || (classes?.length === 1 ? classes[0] : 0)}
+            {const classId = $derived(thing.classId || (classes?.length === 1 ? classes[0] : 0))}
             <div class="icon icon-class class-{classId} drop-shadow">
                 {#if specIds?.length <= 2}
                     <SpecializationIcon border={2} size={20} specId={specIds[0]} />
@@ -176,7 +175,7 @@
         {#if thing.item.requirement && !thing.userHas}
             <div class="stats pill">{thing.item.requirement}</div>
         {:else if teachesTransmog}
-            {@const setStats = lazyState.transmog.stats[`ensemble:${teachesTransmog}`]}
+            {const setStats = $derived(lazyState.transmog.stats[`ensemble:${teachesTransmog}`])}
             {#if setStats}
                 <div class="stats pill">
                     <span class={getPercentClass(setStats.percent)}>{setStats.have}</span>

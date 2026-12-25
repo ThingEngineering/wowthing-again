@@ -43,9 +43,7 @@
 <IntersectionObserver once {element} bind:intersecting={intersected}>
     <div
         bind:this={element}
-        class="collection-object"
-        class:has-not={!userHasThing}
-        class:missing={showAsMissing}
+        class={['collection-object', { 'has-not': !userHasThing, missing: showAsMissing }]}
         data-id={origId}
     >
         {#if intersected}

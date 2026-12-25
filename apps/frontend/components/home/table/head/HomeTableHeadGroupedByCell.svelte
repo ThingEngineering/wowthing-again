@@ -28,14 +28,14 @@
 <div class="flex-wrapper">
     <div class="flex-wrapper groupings">
         {#each groupByContext?.groupBy as groupBy, groupByIndex (groupBy)}
-            {@const groupValue = groupedByValues[groupByIndex]}
+            {const groupValue = $derived(groupedByValues[groupByIndex])}
             <span>
                 {#if groupBy === 'account'}
                     <span class="tag">{groupValue || 'No-Tag'}</span>
                 {:else if groupBy === 'faction'}
-                    {@const reversed = groupByContext.sortBy.includes('-faction')}
-                    {@const parsed = parseInt(groupValue, 10)}
-                    {@const factionAsEnum = reversed ? Math.abs(parsed - 5) : parsed}
+                    {const reversed = $derived(groupByContext.sortBy.includes('-faction'))}
+                    {const parsed = $derived(parseInt(groupValue, 10))}
+                    {const factionAsEnum = $derived(reversed ? Math.abs(parsed - 5) : parsed)}
                     <FactionIcon faction={factionAsEnum} />
                 {:else if groupBy === 'enabled'}
                     Account: {groupValue === 'a' ? 'Enabled' : 'Disabled'}
@@ -50,11 +50,13 @@
                         {groupValue}
                     </span>
                 {:else if groupBy.startsWith('tag:')}
-                    {@const tagId = parseInt(groupBy.split(':')[1])}
-                    {@const tag = settingsState.value.tags.find((tag) => tag.id === tagId)}
+                    {const tagId = $derived(parseInt(groupBy.split(':')[1]))}
+                    {const tag = $derived(settingsState.value.tags.find((tag) => tag.id === tagId))}
                     <span
-                        class:status-success={groupValue === '0'}
-                        class:status-warn={groupValue === '1'}
+                        class={{
+                            'status-success': groupValue === '0',
+                            'status-warn': groupValue === '1',
+                        }}
                     >
                         {tag?.name}
                     </span>

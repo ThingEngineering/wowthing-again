@@ -53,10 +53,12 @@
 
 {#if lockout && (!resetTime || resetTime > timeState.slowTime)}
     <td
-        class:alt={!showNumbers && striped}
-        class:status-success={lockout.defeatedBosses >= maxBosses}
-        class:status-shrug={lockout.defeatedBosses > 0 && lockout.defeatedBosses < maxBosses}
-        class:status-fail={lockout.defeatedBosses === 0}
+        class={{
+            alt: !showNumbers && striped,
+            'status-success': lockout.defeatedBosses >= maxBosses,
+            'status-shrug': lockout.defeatedBosses > 0 && lockout.defeatedBosses < maxBosses,
+            'status-fail': lockout.defeatedBosses === 0,
+        }}
         style={!showNumbers ? '--less-width: 0.8rem;' : ''}
         use:componentTooltip={{ component: TooltipLockout, props: { character, lockout } }}
     >
@@ -74,8 +76,7 @@
     </td>
 {:else}
     <td
-        class="status-fail"
-        class:alt={!showNumbers && striped}
+        class={['status-fail', { alt: !showNumbers && striped }]}
         use:componentTooltip={{
             component: TooltipLockout,
             props: {

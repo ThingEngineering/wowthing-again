@@ -87,14 +87,12 @@
     {/snippet}
 
     {#snippet rowExtra(character)}
-        {@const charQuests = userState.quests.characterById.get(character.id)}
-        {@const chettItem = character.itemsById[chettListItemId]?.[0]}
-        {@const gotList = charQuests?.hasQuestById?.has(87296)}
+        {const charQuests = $derived(userState.quests.characterById.get(character.id))}
+        {const chettItem = $derived(character.itemsById[chettListItemId]?.[0])}
+        {const gotList = $derived(charQuests?.hasQuestById?.has(87296))}
         <td class="spacer"></td>
         <td
-            class="c"
-            class:status-success={!gotList}
-            class:status-fail={gotList}
+            class={['c', { 'status-success': !gotList, 'status-fail': gotList }]}
             style:--width="1.6rem"
         >
             <YesNoIcon state={charQuests?.hasQuestById?.has(87296)} />
@@ -104,19 +102,24 @@
             <td
                 class="b-l status-warn"
                 colspan={questTiers.reduce((a, b) => a + b.length, questTiers.length)}
-                >TURN IN COMPLETED LIST!</td
             >
+                TURN IN COMPLETED LIST!
+            </td>
         {:else}
             {#each questTiers as questTier, index (questTier)}
                 <td class="spacer"></td>
                 {#each questTier as [questId] (questId)}
-                    {@const completed = charQuests?.hasQuestById?.has(questId)}
-                    {@const progressQuest = charQuests?.progressQuestByKey?.get(`q${questId}`)}
+                    {const completed = $derived(charQuests?.hasQuestById?.has(questId))}
+                    {const progressQuest = $derived(charQuests?.progressQuestByKey?.get(`q${questId}`))}
                     <td
-                        class="c b-l"
-                        class:status-success={index === 0}
-                        class:status-shrug={index === 1}
-                        class:status-fail={index === 2}
+                        class={[
+                            'c b-l',
+                            {
+                                'status-success': index === 0,
+                                'status-shrug': index === 1,
+                                'status-fail': index === 2,
+                            },
+                        ]}
                     >
                         {#if completed}
                             <YesNoIcon state={true} />

@@ -104,9 +104,9 @@
         <tbody>
             {#each actualSlotOrder as type (type)}
                 {#if slotHave[type] !== undefined}
-                    {@const [slotCollected, slotItems] = slotHave[type]}
-                    {@const actualSlotItems = slotItems || []}
-                    {@const have = actualSlotItems.filter(([, haveSource]) => haveSource).length}
+                    {const [slotCollected, slotItems] = $derived(slotHave[type])}
+                    {const actualSlotItems = $derived(slotItems || [])}
+                    {const have = $derived(actualSlotItems.filter(([, haveSource]) => haveSource).length)}
                     <tr>
                         <td class="have">
                             <YesNoIcon

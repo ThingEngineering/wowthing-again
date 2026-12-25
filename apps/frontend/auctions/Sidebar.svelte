@@ -81,8 +81,13 @@
                 <div class="regions">
                     {#each ['us', 'eu', 'kr', 'tw'] as region (region)}
                         <button
-                            class="border"
-                            class:active={Region[$auctionsAppState.region].toLowerCase() === region}
+                            class={[
+                                'border',
+                                {
+                                    active:
+                                        Region[$auctionsAppState.region].toLowerCase() === region,
+                                },
+                            ]}
                             onclick={() => setRegion(region)}
                         >
                             {region.toUpperCase()}

@@ -23,24 +23,28 @@
 </style>
 
 {#each settingsState.activeView.homeCurrencies as currencyId (currencyId)}
-    {@const currency =
-        currencyId < 1000000 ? wowthingData.static.currencyById.get(currencyId) : undefined}
-    {@const itemId = currencyId > 1000000 ? currencyId - 1000000 : 0}
-    {@const { amount, amountRaw, percent, tooltip, weekAmount, weekMax } = getCurrencyData(
+    {const currency =
+        $derived(currencyId < 1000000 ? wowthingData.static.currencyById.get(currencyId) : undefined)}
+    {const itemId = $derived(currencyId > 1000000 ? currencyId - 1000000 : 0)}
+    {const { amount, amountRaw, percent, tooltip, weekAmount, weekMax } = $derived(getCurrencyData(
         $timeStore,
         character,
         currency,
         itemId
-    )}
+    ))}
     {#if amount}
-        {@const checkAmount = weekMax ? weekAmount : amountRaw}
-        {@const good = currencyGood[currencyId] || weekMax || 0}
+        {const checkAmount = $derived(weekMax ? weekAmount : amountRaw)}
+        {const good = $derived(currencyGood[currencyId] || weekMax || 0)}
         <td
-            class="max-width"
-            class:status-success={good && checkAmount >= good}
-            class:status-shrug={percent >= 50 && percent < 100}
-            class:status-fail={percent >= 100}
-            class:got-none={amount === '0' && percent === 0}
+            class={[
+                'max-width',
+                {
+                    'status-success': good && checkAmount >= good,
+                    'status-shrug': percent >= 50 && percent < 100,
+                    'status-fail': percent >= 100,
+                    'got-none': amount === '0' && percent === 0,
+                },
+            ]}
             data-tooltip={tooltip}
         >
             {amount}

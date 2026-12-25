@@ -29,7 +29,7 @@
     }
 </style>
 
-<fieldset class="fancy-checkbox" class:disabled data-state={value}>
+<fieldset class={['fancy-checkbox', { disabled }]} data-state={value}>
     <label for="input-{name}" class="text-overflow">
         <input
             id="input-{name}"

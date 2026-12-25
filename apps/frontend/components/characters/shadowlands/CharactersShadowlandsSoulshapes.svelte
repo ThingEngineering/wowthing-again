@@ -84,9 +84,10 @@
             <div class="collection-objects">
                 {#each shapes as [questId, icon, has] (questId)}
                     <div
-                        class="collection-object border"
-                        class:border-success={has}
-                        class:border-fail={!has}
+                        class={[
+                            'collection-object border',
+                            { 'border-success': has, 'border-fail': !has },
+                        ]}
                     >
                         <WowheadLink type="quest" id={questId}>
                             <WowthingImage

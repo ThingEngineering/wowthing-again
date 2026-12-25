@@ -34,9 +34,14 @@
 </style>
 
 <div
-    class="collection-object"
-    class:missing={(browserState.current.illusions.highlightMissing && have) ||
-        (!browserState.current.illusions.highlightMissing && !have)}
+    class={[
+        'collection-object',
+        {
+            missing:
+                (browserState.current.illusions.highlightMissing && have) ||
+                (!browserState.current.illusions.highlightMissing && !have),
+        },
+    ]}
     data-tooltip={illusion.name}
 >
     <WowthingImage name="enchantment/{item.enchantmentId}" size={40} border={2} />

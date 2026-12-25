@@ -122,7 +122,7 @@
             {/if}
         </span>
 
-        <span class="drop-shadow" class:short={shortText} class:right={!shortText}>
+        <span class={['drop-shadow', { short: shortText, right: !shortText }]}>
             {#if total > 0}
                 {#if shortText}
                     {toNiceNumber(have)} / {toNiceNumber(total)}

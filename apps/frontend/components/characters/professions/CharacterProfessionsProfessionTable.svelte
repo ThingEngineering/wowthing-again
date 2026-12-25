@@ -170,14 +170,20 @@
                     wowthingData.items.items.get(ability.itemIds[0])?.name ||
                     `Spell #${spellId}`}
                 {@const hasAllRanks = !hasRanks || currentRank >= totalRanks}
+                {@const isTier2 = name.includes('Tier2')}
+                {@const isTier3 = name.includes('Tier3')}
                 <tr data-ability-id={ability.id}>
                     <td
-                        class="ability-name text-overflow"
-                        class:status-success={hasAllRanks}
-                        class:status-shrug={!hasAllRanks}
-                        class:status-fail={!userHas}
-                        class:tier2={name.includes('Tier2')}
-                        class:tier3={name.includes('Tier3')}
+                        class={[
+                            'ability-name text-overflow',
+                            {
+                                'status-success': hasAllRanks,
+                                'status-shrug': !hasAllRanks,
+                                'status-fail': !userHas,
+                                tier2: isTier2,
+                                tier3: isTier3,
+                            },
+                        ]}
                     >
                         <div class="flex-wrapper">
                             <div class="item-info text-overflow">

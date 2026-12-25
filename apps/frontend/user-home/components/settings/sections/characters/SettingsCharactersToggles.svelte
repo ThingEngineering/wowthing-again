@@ -147,7 +147,7 @@
 </div>
 
 {#each realms as [realm, characters]}
-    {@const realmParts = realm.split('|')}
+    {const realmParts = $derived(realm.split('|'))}
     <div class="settings-block">
         <table class="table table-striped">
             <thead>
@@ -164,7 +164,7 @@
             </thead>
             <tbody>
                 {#each characters as character}
-                    {@const idString = character.id.toString()}
+                    {const idString = $derived(character.id.toString())}
                     <tr>
                         <td class="level">
                             <code>{character.level}</code>

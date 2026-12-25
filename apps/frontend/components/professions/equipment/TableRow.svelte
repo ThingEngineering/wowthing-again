@@ -118,7 +118,7 @@
 {#each professions as [profession, userHas, slots] (profession)}
     <td class="spacer"></td>
 
-    <td class="profession-icon" class:no-profession={!userHas}>
+    <td class={['profession-icon', { 'no-profession': !userHas }]}>
         <div class="icon-wrapper">
             {#if userHas}
                 <WowthingImage
@@ -134,7 +134,7 @@
     </td>
 
     {#each { length: profession?.slug === 'fishing' ? 1 : profession.type === 0 ? 3 : 2 }, slot}
-        {@const gear = slots[slot]}
+        {const gear = $derived(slots[slot])}
         {#if gear?.equipped}
             <Item
                 failStateFunc={(item) => item.expansion !== Constants.expansion}
