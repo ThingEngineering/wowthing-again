@@ -20,6 +20,7 @@ import type {
     ManualDataProgressGroup,
 } from '@/types/data/manual';
 import type { StaticDataCharacterRace } from '@/shared/stores/static/types';
+import { classByArmorTypeString } from '@/data/character-class';
 
 export interface ProgressInfo {
     datas: ManualDataProgressData[];
@@ -560,6 +561,11 @@ function getDataLookup(
     characterRace: StaticDataCharacterRace
 ) {
     switch (group.lookup) {
+        case 'armor':
+            return Object.entries(classByArmorTypeString)
+                .filter(([, classIds]) => classIds.includes(character.classId))
+                .map(([armorType]) => armorType)[0];
+
         case 'class':
             return wowthingData.static.characterClassById.get(character.classId).slug;
 
