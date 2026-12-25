@@ -6,5 +6,5 @@ export enum Faction {
 }
 
 export const factionValues: string[] = Object.keys(Faction).filter(
-    (faction) => !isNaN(Number(faction)),
+    (faction) => !isNaN(Number(faction))
 );

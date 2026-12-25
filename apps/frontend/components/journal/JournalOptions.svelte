@@ -88,29 +88,35 @@
         <CheckboxInput
             name="highlight_missing"
             bind:value={browserState.current.journal.highlightMissing}
-            >Highlight missing</CheckboxInput
         >
+            Highlight missing
+        </CheckboxInput>
     </button>
 
     <span>Show:</span>
 
     <button>
-        <CheckboxInput name="show_collected" bind:value={browserState.current.journal.showCollected}
-            >Collected</CheckboxInput
+        <CheckboxInput
+            name="show_collected"
+            bind:value={browserState.current.journal.showCollected}
         >
+            Collected
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_uncollected"
-            bind:value={browserState.current.journal.showUncollected}>Missing</CheckboxInput
+            bind:value={browserState.current.journal.showUncollected}
         >
+            Missing
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_lockouts" bind:value={browserState.current.journal.showLockouts}
-            >Lockouts</CheckboxInput
-        >
+        <CheckboxInput name="show_lockouts" bind:value={browserState.current.journal.showLockouts}>
+            Lockouts
+        </CheckboxInput>
     </button>
 
     <button
@@ -134,39 +140,39 @@
     style:display={browserState.current.journal.filtersExpanded ? null : 'none'}
 >
     <button>
-        <CheckboxInput name="show_cloth" bind:value={browserState.current.journal.showCloth}
-            >Cloth</CheckboxInput
-        >
+        <CheckboxInput name="show_cloth" bind:value={browserState.current.journal.showCloth}>
+            Cloth
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_leather" bind:value={browserState.current.journal.showLeather}
-            >Leather</CheckboxInput
-        >
+        <CheckboxInput name="show_leather" bind:value={browserState.current.journal.showLeather}>
+            Leather
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_mail" bind:value={browserState.current.journal.showMail}
-            >Mail</CheckboxInput
-        >
+        <CheckboxInput name="show_mail" bind:value={browserState.current.journal.showMail}>
+            Mail
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_plate" bind:value={browserState.current.journal.showPlate}
-            >Plate</CheckboxInput
-        >
+        <CheckboxInput name="show_plate" bind:value={browserState.current.journal.showPlate}>
+            Plate
+        </CheckboxInput>
     </button>
 
     <button class="margin-left">
-        <CheckboxInput name="show_cloaks" bind:value={browserState.current.journal.showCloaks}
-            >Cloaks</CheckboxInput
-        >
+        <CheckboxInput name="show_cloaks" bind:value={browserState.current.journal.showCloaks}>
+            Cloaks
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_weapons" bind:value={browserState.current.journal.showWeapons}
-            >Weapons</CheckboxInput
-        >
+        <CheckboxInput name="show_weapons" bind:value={browserState.current.journal.showWeapons}>
+            Weapons
+        </CheckboxInput>
     </button>
 </div>
 
@@ -175,40 +181,42 @@
     style:display={browserState.current.journal.filtersExpanded ? null : 'none'}
 >
     <button>
-        <CheckboxInput name="show_mounts" bind:value={browserState.current.journal.showMounts}
-            >Mounts</CheckboxInput
-        >
+        <CheckboxInput name="show_mounts" bind:value={browserState.current.journal.showMounts}>
+            Mounts
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_pets" bind:value={browserState.current.journal.showPets}
-            >Pets</CheckboxInput
-        >
+        <CheckboxInput name="show_pets" bind:value={browserState.current.journal.showPets}>
+            Pets
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_recipes" bind:value={browserState.current.journal.showRecipes}
-            >Recipes</CheckboxInput
-        >
+        <CheckboxInput name="show_recipes" bind:value={browserState.current.journal.showRecipes}>
+            Recipes
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_tokens" bind:value={browserState.current.journal.showTokens}
-            >Tokens</CheckboxInput
-        >
+        <CheckboxInput name="show_tokens" bind:value={browserState.current.journal.showTokens}>
+            Tokens
+        </CheckboxInput>
     </button>
 
     <button class="margin-left">
         <CheckboxInput
             name="show_convertible"
-            bind:value={browserState.current.journal.showConvertible}>Convertible</CheckboxInput
+            bind:value={browserState.current.journal.showConvertible}
         >
+            Convertible
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_trash" bind:value={browserState.current.journal.showTrash}
-            >Trash Drops</CheckboxInput
-        >
+        <CheckboxInput name="show_trash" bind:value={browserState.current.journal.showTrash}>
+            Trash Drops
+        </CheckboxInput>
     </button>
 </div>
 
@@ -221,30 +229,37 @@
     <button>
         <CheckboxInput
             name="show_dungeon_normal"
-            bind:value={browserState.current.journal.showDungeonNormal}>Normal</CheckboxInput
+            bind:value={browserState.current.journal.showDungeonNormal}
         >
+            Normal
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_dungeon_heroic"
-            bind:value={browserState.current.journal.showDungeonHeroic}>Heroic</CheckboxInput
+            bind:value={browserState.current.journal.showDungeonHeroic}
         >
+            Heroic
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_dungeon_mythic"
-            bind:value={browserState.current.journal.showDungeonMythic}>Mythic</CheckboxInput
+            bind:value={browserState.current.journal.showDungeonMythic}
         >
+            Mythic
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_dungeon_timewalking"
             bind:value={browserState.current.journal.showDungeonTimewalking}
-            >Timewalking</CheckboxInput
         >
+            Timewalking
+        </CheckboxInput>
     </button>
 </div>
 
@@ -255,55 +270,65 @@
     <span>Raids:</span>
 
     <button>
-        <CheckboxInput name="show_raid_lfr" bind:value={browserState.current.journal.showRaidLfr}
-            >LFR</CheckboxInput
-        >
+        <CheckboxInput name="show_raid_lfr" bind:value={browserState.current.journal.showRaidLfr}>
+            LFR
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_raid_normal"
-            bind:value={browserState.current.journal.showRaidNormal}>Normal</CheckboxInput
+            bind:value={browserState.current.journal.showRaidNormal}
         >
+            Normal
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_raid_heroic"
-            bind:value={browserState.current.journal.showRaidHeroic}>Heroic</CheckboxInput
+            bind:value={browserState.current.journal.showRaidHeroic}
         >
+            Heroic
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_raid_mythic"
-            bind:value={browserState.current.journal.showRaidMythic}>Mythic</CheckboxInput
+            bind:value={browserState.current.journal.showRaidMythic}
         >
+            Mythic
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_raid_mythic_old"
-            bind:value={browserState.current.journal.showRaidMythicOld}>Mythic (Old)</CheckboxInput
+            bind:value={browserState.current.journal.showRaidMythicOld}
         >
+            Mythic (Old)
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_raid_timewalking"
-            bind:value={browserState.current.journal.showRaidTimewalking}>Timewalking</CheckboxInput
+            bind:value={browserState.current.journal.showRaidTimewalking}
         >
+            Timewalking
+        </CheckboxInput>
     </button>
 
     <button class="margin-left">
-        <CheckboxInput name="show_raid_10" bind:value={browserState.current.journal.showRaid10}
-            >10 Player</CheckboxInput
-        >
+        <CheckboxInput name="show_raid_10" bind:value={browserState.current.journal.showRaid10}>
+            10 Player
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_raid_25" bind:value={browserState.current.journal.showRaid25}
-            >25 Player</CheckboxInput
-        >
+        <CheckboxInput name="show_raid_25" bind:value={browserState.current.journal.showRaid25}>
+            25 Player
+        </CheckboxInput>
     </button>
 </div>

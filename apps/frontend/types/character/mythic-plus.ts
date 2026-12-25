@@ -17,7 +17,7 @@ export class CharacterMythicPlusAddonRun {
         public mapId: number,
         public level: number,
         public score: number,
-        public completed: boolean,
+        public completed: boolean
     ) {}
 }
 export type CharacterMythicPlusAddonRunArray = ConstructorParameters<
@@ -31,7 +31,7 @@ export class CharacterMythicPlusAddonMap {
     constructor(
         public overallScore: number,
         fortifiedScoreArray?: CharacterMythicPlusAddonMapAffixArray,
-        tyrannicalScoreArray?: CharacterMythicPlusAddonMapAffixArray,
+        tyrannicalScoreArray?: CharacterMythicPlusAddonMapAffixArray
     ) {
         if (fortifiedScoreArray) {
             this.fortifiedScore = new CharacterMythicPlusAddonMapAffix(...fortifiedScoreArray);
@@ -52,7 +52,7 @@ export class CharacterMythicPlusAddonMapAffix {
         public level: number,
         public score: number,
         public durationSec: number,
-        overTime: number,
+        overTime: number
     ) {
         this.overTime = overTime === 1;
     }
@@ -70,7 +70,7 @@ export class CharacterMythicPlusRun {
         public timed: boolean,
         public affixes: number[],
         public members?: CharacterMythicPlusRunMemberArray[],
-        public memberObjects?: CharacterMythicPlusRunMember[],
+        public memberObjects?: CharacterMythicPlusRunMember[]
     ) {}
 }
 export type CharacterMythicPlusRunArray = ConstructorParameters<typeof CharacterMythicPlusRun>;
@@ -80,7 +80,7 @@ export class CharacterMythicPlusRunMember {
         public realmId: number,
         public name: string,
         public specializationId: number,
-        public itemLevel: number,
+        public itemLevel: number
     ) {}
 }
 

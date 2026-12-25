@@ -52,8 +52,9 @@
 </style>
 
 {#if subProfession}
-    {const stats =
-        $derived(character.professions[staticProfession.id]?.subProfessionTraitStats[subProfession.id])}
+    {const stats = $derived(
+        character.professions[staticProfession.id]?.subProfessionTraitStats[subProfession.id]
+    )}
     <div class="wrapper-column">
         <ProgressBar
             cls={`${getPercentClass(stats?.percent || 0)}-border`}

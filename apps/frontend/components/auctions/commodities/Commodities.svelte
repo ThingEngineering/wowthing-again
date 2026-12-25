@@ -33,10 +33,12 @@
 {#await commodityAuctionsStore.fetch()}
     <div class="wrapper">L O A D I N G . . .</div>
 {:then commodities}
-    {const characterDatas = $derived(getCharacterCommodities(
-        commodities,
-        browserState.current.auctions.commoditiesCurrentExpansion
-    ))}
+    {const characterDatas = $derived(
+        getCharacterCommodities(
+            commodities,
+            browserState.current.auctions.commoditiesCurrentExpansion
+        )
+    )}
     <div class="wrapper" bind:this={wrapperDiv}>
         {#each characterDatas as characterData (characterData.characterId)}
             <Table {characterData} {commodities} />

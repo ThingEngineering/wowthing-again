@@ -5,7 +5,7 @@ export class AppearanceDataSet {
 
     constructor(
         public name: string,
-        public sortKey: string,
+        public sortKey: string
     ) {
         this.appearances = [];
     }

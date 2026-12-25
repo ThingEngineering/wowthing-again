@@ -76,7 +76,9 @@
 
         <div class="collection-section">
             {#each category.subCategories as subCategory (subCategory.id)}
-                {const subCount = $derived(lazyState.decor[`${category.slug}--${subCategory.slug}`])}
+                {const subCount = $derived(
+                    lazyState.decor[`${category.slug}--${subCategory.slug}`]
+                )}
                 {#if subCount?.total > 0}
                     <div class="collection-group {getPercentClass(subCount.percent)}">
                         <h4 class="drop-shadow">

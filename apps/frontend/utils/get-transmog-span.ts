@@ -4,7 +4,7 @@ import type { ManualDataTransmogGroup } from '@/types/data/manual';
 export default function getTransmogSpan(
     group: ManualDataTransmogGroup,
     set: TransmogSetData,
-    skipClasses: Record<string, boolean | number>,
+    skipClasses: Record<string, boolean | number>
 ): number {
     if (group.type === 'multi') {
         return 1;

@@ -4,5 +4,5 @@ export const factionMap: Record<string, number> = {
 };
 
 export const factionIdMap: Record<number, string> = Object.fromEntries(
-    Object.entries(factionMap).map(([slug, id]) => [id, slug]),
+    Object.entries(factionMap).map(([slug, id]) => [id, slug])
 );

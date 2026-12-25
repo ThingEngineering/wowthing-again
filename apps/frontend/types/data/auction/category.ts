@@ -23,7 +23,7 @@ export class AuctionCategory {
         public defaultFilter: number,
         public name: string,
         public slug: string,
-        childArrays: AuctionCategoryArray[],
+        childArrays: AuctionCategoryArray[]
     ) {
         this.children = (childArrays || []).map((childArray) => new AuctionCategory(...childArray));
     }

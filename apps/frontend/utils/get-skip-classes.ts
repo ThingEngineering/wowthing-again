@@ -3,7 +3,7 @@ import type { Settings } from '@/shared/stores/settings/types';
 
 export default function getSkipClasses(
     settingsData: Settings,
-    category?: ManualDataTransmogCategory,
+    category?: ManualDataTransmogCategory
 ): Record<string, boolean | number> {
     const skipClasses: Record<string, boolean | number> = {};
 

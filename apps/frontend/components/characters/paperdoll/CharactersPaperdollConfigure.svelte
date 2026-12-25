@@ -98,8 +98,8 @@
     <BackgroundSelector bind:selected showDefault={true} />
 
     <p>
-        You can change your default background in <a href="#/settings/characters"
-            >Settings > Characters</a
-        >
+        You can change your default background in <a href="#/settings/characters">
+            Settings > Characters
+        </a>
     </p>
 </div>

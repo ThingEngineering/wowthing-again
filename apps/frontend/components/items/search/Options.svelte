@@ -59,8 +59,9 @@
                     name="location_{value}"
                     value={value.toString()}
                     bind:bindGroup={browserState.current.itemsSearch.locations}
-                    >{text}</GroupedCheckboxInput
                 >
+                    {text}
+                </GroupedCheckboxInput>
             {/each}
         </div>
     </div>
@@ -74,13 +75,14 @@
                     textClass="quality{itemQuality}"
                     value={itemQuality.toString()}
                     bind:bindGroup={browserState.current.itemsSearch.qualities}
-                    >{ItemQuality[itemQuality]}</GroupedCheckboxInput
                 >
+                    {ItemQuality[itemQuality]}
+                </GroupedCheckboxInput>
             {/each}
         </div>
     </div>
 
-    <Button cls="bg-success" disabled={searchDisabled} onclick={() => searchState.search()}
-        >Search</Button
-    >
+    <Button cls="bg-success" disabled={searchDisabled} onclick={() => searchState.search()}>
+        Search
+    </Button>
 </div>

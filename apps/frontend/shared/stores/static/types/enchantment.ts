@@ -1,6 +1,6 @@
 export class StaticDataEnchantment {
     constructor(
         public name: string,
-        public values?: number[],
+        public values?: number[]
     ) {}
 }

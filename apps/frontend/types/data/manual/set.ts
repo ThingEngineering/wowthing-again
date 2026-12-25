@@ -14,7 +14,7 @@ export type ManualDataSetCategoryArray = ConstructorParameters<typeof ManualData
 export class ManualDataSetGroup {
     constructor(
         public name: string,
-        public things: number[][],
+        public things: number[][]
     ) {}
 }
 export type ManualDataSetGroupArray = ConstructorParameters<typeof ManualDataSetGroup>;

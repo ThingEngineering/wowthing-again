@@ -9,7 +9,7 @@ export class StaticDataPet {
         public creatureId: number,
         public spellId: number,
         public name: string,
-        public itemIds: number[],
+        public itemIds: number[]
     ) {}
 
     get canBattle(): boolean {

@@ -26,22 +26,25 @@
     <SidebarCollectingSettings />
 
     <button style="margin-left: 1rem">
-        <Checkbox name="highlight_missing" bind:value={browserState.current.tokens.highlightMissing}
-            >Highlight missing</Checkbox
+        <Checkbox
+            name="highlight_missing"
+            bind:value={browserState.current.tokens.highlightMissing}
         >
+            Highlight missing
+        </Checkbox>
     </button>
 
     <span>Show:</span>
 
     <button>
-        <Checkbox name="show_collected" bind:value={browserState.current.tokens.showCollected}
-            >Collected</Checkbox
-        >
+        <Checkbox name="show_collected" bind:value={browserState.current.tokens.showCollected}>
+            Collected
+        </Checkbox>
     </button>
 
     <button>
-        <Checkbox name="show_uncollected" bind:value={browserState.current.tokens.showUncollected}
-            >Missing</Checkbox
-        >
+        <Checkbox name="show_uncollected" bind:value={browserState.current.tokens.showUncollected}>
+            Missing
+        </Checkbox>
     </button>
 </div>

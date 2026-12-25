@@ -7,7 +7,7 @@ export class GlobalDailyQuest {
         public quality: ItemQuality,
         public allianceName: string,
         public hordeName: string,
-        public description: string,
+        public description: string
     ) {}
 
     getName(faction: Faction): string {

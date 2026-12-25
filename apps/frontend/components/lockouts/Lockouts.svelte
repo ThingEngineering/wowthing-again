@@ -82,13 +82,16 @@
             {#snippet headText()}
                 <CheckboxInput
                     name="lockouts_grouped"
-                    bind:value={browserState.current.lockouts.grouped}>Grouped</CheckboxInput
+                    bind:value={browserState.current.lockouts.grouped}
                 >
+                    Grouped
+                </CheckboxInput>
                 <CheckboxInput
                     name="lockouts_any_character"
                     bind:value={browserState.current.lockouts.onlyWithLockout}
-                    >ONLY characters with lockout</CheckboxInput
                 >
+                    ONLY characters with lockout
+                </CheckboxInput>
             {/snippet}
 
             {#snippet headTop(colspan)}

@@ -3,10 +3,10 @@ export class ManualDataHeirloomGroup {
 
     constructor(
         public name: string,
-        itemArrays: ManualDataHeirloomItemArray[],
+        itemArrays: ManualDataHeirloomItemArray[]
     ) {
         this.items = (itemArrays || []).map(
-            (itemArray) => new ManualDataHeirloomItem(...itemArray),
+            (itemArray) => new ManualDataHeirloomItem(...itemArray)
         );
     }
 }
@@ -15,7 +15,7 @@ export type ManualDataHeirloomGroupArray = ConstructorParameters<typeof ManualDa
 export class ManualDataHeirloomItem {
     constructor(
         public itemId: number,
-        public faction?: string,
+        public faction?: string
     ) {}
 }
 export type ManualDataHeirloomItemArray = ConstructorParameters<typeof ManualDataHeirloomItem>;

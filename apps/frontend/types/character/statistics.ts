@@ -10,7 +10,7 @@ export class CharacterStatisticBasic {
     constructor(
         public type: StatType,
         public base: number,
-        public effective: number,
+        public effective: number
     ) {}
 }
 export type CharacterStatisticBasicArray = ConstructorParameters<typeof CharacterStatisticBasic>;
@@ -18,7 +18,7 @@ export type CharacterStatisticBasicArray = ConstructorParameters<typeof Characte
 export class CharacterStatisticMisc {
     constructor(
         public type: StatType,
-        public value: number,
+        public value: number
     ) {}
 }
 export type CharacterStatisticMiscArray = ConstructorParameters<typeof CharacterStatisticMisc>;
@@ -28,7 +28,7 @@ export class CharacterStatisticRating {
         public type: StatType,
         public rating: number,
         public ratingBonus: number,
-        public value?: number,
+        public value?: number
     ) {}
 }
 export type CharacterStatisticRatingArray = ConstructorParameters<typeof CharacterStatisticRating>;

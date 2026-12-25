@@ -9,7 +9,7 @@ export function customResetPeriod(
     char: Character,
     scannedAt: DateTime,
     startPeriod: number,
-    weeks: number,
+    weeks: number
 ): DateTime {
     const now = get(timeStore);
     const currentPeriod = userStore.getCurrentPeriodForCharacter(now, char);

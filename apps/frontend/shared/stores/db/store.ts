@@ -19,11 +19,11 @@ class DbDataStore extends WritableFancyStore<DbData> {
         data.rawThings = null;
 
         data.mapsByName = Object.fromEntries(
-            getNumberKeyedEntries(data.mapsById).map(([id, name]) => [name, id]),
+            getNumberKeyedEntries(data.mapsById).map(([id, name]) => [name, id])
         );
 
         data.tagsByName = Object.fromEntries(
-            Object.entries(data.tagsById).map(([id, tag]) => [tag, parseInt(id)]),
+            Object.entries(data.tagsById).map(([id, tag]) => [tag, parseInt(id)])
         );
 
         data.thingsByContentTypeAndId = {};
@@ -47,7 +47,7 @@ class DbDataStore extends WritableFancyStore<DbData> {
 
             for (const content of thing.contents) {
                 ((data.thingsByContentTypeAndId[content.type] ||= {})[content.id] ||= []).push(
-                    thing,
+                    thing
                 );
 
                 for (const requirementId of content.requirementIds) {

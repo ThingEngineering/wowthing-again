@@ -10,7 +10,7 @@ export class DbDataThingContent {
         public note: string,
         public requirementIds: number[],
         public tagIds: number[],
-        costArrays: [number, number][],
+        costArrays: [number, number][]
     ) {
         for (const [currencyId, currencyAmount] of costArrays) {
             this.costs[currencyId] = currencyAmount;

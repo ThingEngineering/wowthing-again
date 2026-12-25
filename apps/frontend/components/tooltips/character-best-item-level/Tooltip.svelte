@@ -50,7 +50,9 @@
     <table class="table-striped">
         <tbody>
             {#each specializations as specialization (specialization.id)}
-                {const [itemLevel, missingSlots] = $derived(bestItemLevels[specialization.id] || ['0'])}
+                {const [itemLevel, missingSlots] = $derived(
+                    bestItemLevels[specialization.id] || ['0']
+                )}
                 <tr>
                     <td class="icon">
                         <SpecializationIcon specId={specialization.id} />

@@ -65,24 +65,27 @@
                 <CheckboxInput
                     name="show_collected"
                     bind:value={browserState.current.everything.showCollected}
-                    >Collected</CheckboxInput
                 >
+                    Collected
+                </CheckboxInput>
             </button>
 
             <button>
                 <CheckboxInput
                     name="show_completed_groups"
                     bind:value={browserState.current.everything.showCompletedGroups}
-                    >Completed Groups</CheckboxInput
                 >
+                    Completed Groups
+                </CheckboxInput>
             </button>
 
             <button class="m-l">
                 <CheckboxInput
                     name="show_expensive_timewalking"
                     bind:value={browserState.current.vendors.showExpensiveTimewalking}
-                    >Timewalking $$$</CheckboxInput
                 >
+                    Timewalking $$$
+                </CheckboxInput>
             </button>
         </div>
     </div>

@@ -35,5 +35,5 @@ export const bestTypeOrder: InventoryType[] = [
 ];
 
 export const typeOrderMap: Record<number, number> = Object.fromEntries(
-    typeOrder.map((type, index) => [type, index]),
+    typeOrder.map((type, index) => [type, index])
 );

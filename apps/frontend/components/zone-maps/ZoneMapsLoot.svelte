@@ -103,9 +103,9 @@
 <table class="table table-striped">
     <tbody>
         {#each allLoots as [farms, dropIndexes]}
-            {const dropDatas = $derived(dropIndexes.map((dropIndex) =>
-                getDropData(farms[0].drops[dropIndex])
-            ))}
+            {const dropDatas = $derived(
+                dropIndexes.map((dropIndex) => getDropData(farms[0].drops[dropIndex]))
+            )}
             {const dropCount = $derived(dropIndexes.length > 4 ? 3 : 4)}
             <tr>
                 <td class="name">

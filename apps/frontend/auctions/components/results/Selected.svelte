@@ -91,16 +91,17 @@
                 </tr>
             {:then auctions}
                 {#each auctions as auction}
-                    {const realm = $derived(wowthingData.static.connectedRealmById.get(
-                        auction.connectedRealmId
-                    ))}
+                    {const realm = $derived(
+                        wowthingData.static.connectedRealmById.get(auction.connectedRealmId)
+                    )}
                     {const statIndex = $derived(auction.modifierTypes.indexOf(29))}
                     <tr>
                         <td class="realm text-overflow" data-tooltip={realm.displayText}>
                             <!-- <code>[{Region[realm.region]}]</code> -->
                             {#if realm.region === Region.EU && euLocales[realm.locale]}
-                                {const { icon: countryIcon, name: countryName } =
-                                    $derived(euLocales[realm.locale])}
+                                {const { icon: countryIcon, name: countryName } = $derived(
+                                    euLocales[realm.locale]
+                                )}
                                 <IconifyWrapper
                                     dropShadow={true}
                                     icon={countryIcon}
@@ -119,12 +120,16 @@
                                     {auction.petLevel}
                                 </span>
                             {:else}
-                                {const item = $derived(wowthingData.items.items.get(auction.itemId))}
+                                {const item = $derived(
+                                    wowthingData.items.items.get(auction.itemId)
+                                )}
                                 {#if item}
-                                    {const { itemLevel, quality } = $derived(applyBonusIds(
-                                        auction.bonusIds,
-                                        { itemLevel: item.itemLevel, quality: item.quality }
-                                    ))}
+                                    {const { itemLevel, quality } = $derived(
+                                        applyBonusIds(auction.bonusIds, {
+                                            itemLevel: item.itemLevel,
+                                            quality: item.quality,
+                                        })
+                                    )}
                                     <span class="quality{quality}">
                                         {itemLevel}
                                     </span>

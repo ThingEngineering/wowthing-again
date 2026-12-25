@@ -5,7 +5,7 @@ export class ManualDataTransmogCategory {
         public name: string,
         public slug: string,
         groupArrays: ManualDataTransmogGroupArray[],
-        public skipClasses?: string[],
+        public skipClasses?: string[]
     ) {
         this.groups = groupArrays.map((groupArray) => new ManualDataTransmogGroup(...groupArray));
     }
@@ -22,12 +22,12 @@ export class ManualDataTransmogGroup {
         public type: string,
         public sets: string[],
         dataRaw: [string, ManualDataTransmogGroupDataArray[]][],
-        public tag?: string,
+        public tag?: string
     ) {
         this.data = {};
         for (const [key, dataArrays] of dataRaw) {
             this.data[key] = dataArrays.map((dataArray) =>
-                dataArray === null ? null : new ManualDataTransmogGroupData(...dataArray),
+                dataArray === null ? null : new ManualDataTransmogGroupData(...dataArray)
             );
         }
     }
@@ -45,7 +45,7 @@ export class ManualDataTransmogGroupData {
         public transmogSetId?: number,
         public transmogSetModifier?: number,
         public questId?: number,
-        public achievementId?: number,
+        public achievementId?: number
     ) {
         this.itemsV2 = [];
         for (const item of itemsV2) {

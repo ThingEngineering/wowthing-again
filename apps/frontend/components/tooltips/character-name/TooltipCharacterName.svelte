@@ -85,7 +85,9 @@
                         <td>API update</td>
                         <td>
                             {#if character.lastApiUpdate}
-                                {const diff = $derived($timeStore.diff(character.lastApiUpdate).toMillis())}
+                                {const diff = $derived(
+                                    $timeStore.diff(character.lastApiUpdate).toMillis()
+                                )}
                                 <code>{@html toNiceDuration(diff)}</code> ago
                             {:else}
                                 ???
@@ -99,11 +101,14 @@
                     </tr>
                 {:else if id === 'mythicPlusScore'}
                     {const scores = $derived(character.raiderIo?.[Constants.mythicPlusSeason])}
-                    {const tiers = $derived($userStore.raiderIoScoreTiers?.[Constants.mythicPlusSeason])}
-                    {const overallScore =
-                        $derived(character.mythicPlusSeasonScores?.[Constants.mythicPlusSeason] ||
-                        scores?.['all'] ||
-                        0)}
+                    {const tiers = $derived(
+                        $userStore.raiderIoScoreTiers?.[Constants.mythicPlusSeason]
+                    )}
+                    {const overallScore = $derived(
+                        character.mythicPlusSeasonScores?.[Constants.mythicPlusSeason] ||
+                            scores?.['all'] ||
+                            0
+                    )}
                     <tr>
                         <td>M+ score</td>
                         <td style:color={getRaiderIoColor(tiers, overallScore)}>
@@ -114,16 +119,18 @@
                     <tr>
                         <td>Played time</td>
                         <td>
-                            <code
-                                >{@html toNiceDuration(character.playedTotal * 1000).replace(
+                            <code>
+                                {@html toNiceDuration(character.playedTotal * 1000).replace(
                                     '&nbsp;',
                                     ''
-                                )}</code
-                            >
+                                )}
+                            </code>
                         </td>
                     </tr>
                 {:else if id === 'restedXp' && character.level < Constants.characterMaxLevel}
-                    {const [rested, restedRemaining] = $derived(getCharacterRested($timeStore, character))}
+                    {const [rested, restedRemaining] = $derived(
+                        getCharacterRested($timeStore, character)
+                    )}
                     <tr>
                         <td>Rested XP</td>
                         <td>

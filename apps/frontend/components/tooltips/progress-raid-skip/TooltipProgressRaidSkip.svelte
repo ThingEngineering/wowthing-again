@@ -1,11 +1,16 @@
 <script lang="ts">
-    import type { Character } from '@/types'
-    import type { UserQuestDataCharacterProgress } from '@/types/data'
-    import type { ManualDataProgressGroup } from '@/types/data/manual'
+    import type { Character } from '@/types';
+    import type { UserQuestDataCharacterProgress } from '@/types/data';
+    import type { ManualDataProgressGroup } from '@/types/data/manual';
 
-    export let character: Character
-    export let group: ManualDataProgressGroup
-    export let progresses: {cls: string, completed: boolean, difficulty: string, progressQuest: UserQuestDataCharacterProgress}[]
+    export let character: Character;
+    export let group: ManualDataProgressGroup;
+    export let progresses: {
+        cls: string;
+        completed: boolean;
+        difficulty: string;
+        progressQuest: UserQuestDataCharacterProgress;
+    }[];
 </script>
 
 <style lang="scss">

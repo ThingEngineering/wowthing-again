@@ -65,8 +65,9 @@
                 <CheckboxInput
                     name="highlight_bag_size"
                     bind:value={browserState.current.items.highlightBagSize}
-                    >Bag slots &lt;</CheckboxInput
                 >
+                    Bag slots &lt;
+                </CheckboxInput>
                 <NumberInput
                     name="minimum_bag_size"
                     bind:value={browserState.current.items.minimumBagSize}
@@ -80,8 +81,9 @@
                 <CheckboxInput
                     name="highlight_item_level"
                     bind:value={browserState.current.items.highlightItemLevel}
-                    >Item level</CheckboxInput
                 >
+                    Item level
+                </CheckboxInput>
                 <Select
                     name="item_level_slot"
                     bind:selected={browserState.current.items.itemLevelSlot}
@@ -115,32 +117,36 @@
                 <CheckboxInput
                     name="highlight_enchants"
                     bind:value={browserState.current.items.highlightEnchants}
-                    >Missing enchants</CheckboxInput
                 >
+                    Missing enchants
+                </CheckboxInput>
             </button>
 
             <button>
                 <CheckboxInput
                     name="highlight_gems"
                     bind:value={browserState.current.items.highlightGems}
-                    >Missing gems</CheckboxInput
                 >
+                    Missing gems
+                </CheckboxInput>
             </button>
 
             <button>
                 <CheckboxInput
                     name="highlight_heirlooms"
                     bind:value={browserState.current.items.highlightHeirlooms}
-                    >Missing heirlooms</CheckboxInput
                 >
+                    Missing heirlooms
+                </CheckboxInput>
             </button>
 
             <button>
                 <CheckboxInput
                     name="highlight_upgrades"
                     bind:value={browserState.current.items.highlightUpgrades}
-                    >Upgradeable</CheckboxInput
                 >
+                    Upgradeable
+                </CheckboxInput>
             </button>
         {/if}
     </div>

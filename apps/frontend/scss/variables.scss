@@ -23,8 +23,12 @@
     --table-background-2: rgb(34, 35, 36);
     --table-background-alt-1: rgb(21, 22, 38);
     --table-background-alt-2: rgb(29, 30, 46);
-    --table-background-highlight-1: oklch(from var(--color-active-background) calc(l - 0.07) c h);
-    --table-background-highlight-2: oklch(from var(--color-active-background) calc(l - 0.03) c h);
+    --table-background-highlight-1: oklch(
+        from var(--color-active-background) calc(l - 0.07) c h
+    );
+    --table-background-highlight-2: oklch(
+        from var(--color-active-background) calc(l - 0.03) c h
+    );
 
     --tooltip-background: #0a0b0c;
     --tooltip-color: #ffffff;
@@ -35,31 +39,73 @@
     --tooltip-padding-y: 5px;
 
     --color-success: #1eff00;
-    --color-success-background: color-mix(in oklch, var(--color-success) 30%, #000 70%);
-    --color-success-border: color-mix(in oklch, var(--color-success) 70%, var(--border-color) 30%);
+    --color-success-background: color-mix(
+        in oklch,
+        var(--color-success) 30%,
+        #000 70%
+    );
+    --color-success-border: color-mix(
+        in oklch,
+        var(--color-success) 70%,
+        var(--border-color) 30%
+    );
 
     --color-shrug: #efef00;
-    --color-shrug-background: color-mix(in oklch, var(--color-shrug) 30%, #000 70%);
-    --color-shrug-border: color-mix(in oklch, var(--color-shrug) 70%, var(--border-color) 30%);
+    --color-shrug-background: color-mix(
+        in oklch,
+        var(--color-shrug) 30%,
+        #000 70%
+    );
+    --color-shrug-border: color-mix(
+        in oklch,
+        var(--color-shrug) 70%,
+        var(--border-color) 30%
+    );
 
     --color-warn: #ff8c7e;
-    --color-warn-background: color-mix(in oklch, var(--color-warn) 30%, #000 70%);
-    --color-warn-border: color-mix(in oklch, var(--color-warn) 70%, var(--border-color) 30%);
+    --color-warn-background: color-mix(
+        in oklch,
+        var(--color-warn) 30%,
+        #000 70%
+    );
+    --color-warn-border: color-mix(
+        in oklch,
+        var(--color-warn) 70%,
+        var(--border-color) 30%
+    );
 
     --color-fail: #ff1e00;
-    --color-fail-background: color-mix(in oklch, var(--color-fail) 30%, #000 70%);
+    --color-fail-background: color-mix(
+        in oklch,
+        var(--color-fail) 30%,
+        #000 70%
+    );
     --color-fail-border: color-mix(in oklch, var(--color-fail) 85%, #000 15%);
 
     // factions
     --color-alliance-border: #006aff;
-    --color-alliance-border-dark: oklch(from var(--color-alliance-border) calc(l - 0.2) c h);
-    --color-alliance: oklch(from var(--color-alliance-border) calc(l + 0.2) c h);
-    --color-alliance-background: color-mix(in oklch, var(--color-alliance-border) 10%, var(--thing-background) 90%);
+    --color-alliance-border-dark: oklch(
+        from var(--color-alliance-border) calc(l - 0.2) c h
+    );
+    --color-alliance: oklch(
+        from var(--color-alliance-border) calc(l + 0.2) c h
+    );
+    --color-alliance-background: color-mix(
+        in oklch,
+        var(--color-alliance-border) 10%,
+        var(--thing-background) 90%
+    );
 
     --color-horde-border: #cc0000;
-    --color-horde-border-dark: oklch(from var(--color-horde-border) calc(l - 0.2) c h);
+    --color-horde-border-dark: oklch(
+        from var(--color-horde-border) calc(l - 0.2) c h
+    );
     --color-horde: oklch(from var(--color-horde-border) calc(l + 0.2) c h);
-    --color-horde-background: color-mix(in oklch, var(--color-horde-border) 10%, var(--thing-background) 90%);
+    --color-horde-background: color-mix(
+        in oklch,
+        var(--color-horde-border) 10%,
+        var(--thing-background) 90%
+    );
 
     --color-neutral-border: #dfdf00;
 

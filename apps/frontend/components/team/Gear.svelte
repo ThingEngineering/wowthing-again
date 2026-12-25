@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { teamData } from '@/stores/team'
+    import { teamData } from '@/stores/team';
 
     //import TableCharacterName from '@/components/common/TableCharacterName.svelte'
     //import TableItemLevel from '@/components/common/TableItemLevel.svelte'
-    import GearItems from '@/components/items/ItemsTableRowItems.svelte'
+    import GearItems from '@/components/items/ItemsTableRowItems.svelte';
 </script>
 
 <style lang="scss">
@@ -11,8 +11,6 @@
 
 {#each $teamData.characters as teamCharacter}
     <tr class="faction{teamCharacter.character.faction}">
-        <GearItems
-            character={teamCharacter.character}
-        />
+        <GearItems character={teamCharacter.character} />
     </tr>
 {/each}

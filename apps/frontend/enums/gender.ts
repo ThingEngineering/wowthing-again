@@ -4,5 +4,5 @@ export enum Gender {
 }
 
 export const genderValues: string[] = Object.keys(Gender).filter(
-    (gender) => !isNaN(Number(gender)),
+    (gender) => !isNaN(Number(gender))
 );

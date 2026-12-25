@@ -155,16 +155,20 @@
         <CheckboxInput
             name="highlight_missing"
             bind:value={browserState.current.vendors.highlightMissing}
-            >Highlight missing</CheckboxInput
         >
+            Highlight missing
+        </CheckboxInput>
     </button>
 
     <span>Show:</span>
 
     <button>
-        <CheckboxInput name="show_collected" bind:value={browserState.current.vendors.showCollected}
-            >Collected</CheckboxInput
+        <CheckboxInput
+            name="show_collected"
+            bind:value={browserState.current.vendors.showCollected}
         >
+            Collected
+        </CheckboxInput>
     </button>
 
     <button>
@@ -172,15 +176,18 @@
             name="show_collected_prices"
             disabled={!browserState.current.vendors.showCollected}
             bind:value={browserState.current.vendors.showCollectedPrices}
-            >Collected Prices</CheckboxInput
         >
+            Collected Prices
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_uncollected"
-            bind:value={browserState.current.vendors.showUncollected}>Missing</CheckboxInput
+            bind:value={browserState.current.vendors.showUncollected}
         >
+            Missing
+        </CheckboxInput>
     </button>
 
     <button
@@ -204,50 +211,60 @@
         <span>Types:</span>
 
         <button>
-            <CheckboxInput name="show_cloth" bind:value={browserState.current.vendors.showCloth}
-                >Cloth</CheckboxInput
-            >
+            <CheckboxInput name="show_cloth" bind:value={browserState.current.vendors.showCloth}>
+                Cloth
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_leather" bind:value={browserState.current.vendors.showLeather}
-                >Leather</CheckboxInput
+            <CheckboxInput
+                name="show_leather"
+                bind:value={browserState.current.vendors.showLeather}
             >
+                Leather
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_mail" bind:value={browserState.current.vendors.showMail}
-                >Mail</CheckboxInput
-            >
+            <CheckboxInput name="show_mail" bind:value={browserState.current.vendors.showMail}>
+                Mail
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_plate" bind:value={browserState.current.vendors.showPlate}
-                >Plate</CheckboxInput
-            >
+            <CheckboxInput name="show_plate" bind:value={browserState.current.vendors.showPlate}>
+                Plate
+            </CheckboxInput>
         </button>
 
         <button class="margin-left">
-            <CheckboxInput name="show_cloaks" bind:value={browserState.current.vendors.showCloaks}
-                >Cloaks</CheckboxInput
-            >
+            <CheckboxInput name="show_cloaks" bind:value={browserState.current.vendors.showCloaks}>
+                Cloaks
+            </CheckboxInput>
         </button>
         <button>
             <CheckboxInput
                 name="show_cosmetics"
-                bind:value={browserState.current.vendors.showCosmetics}>Cosmetics</CheckboxInput
+                bind:value={browserState.current.vendors.showCosmetics}
             >
+                Cosmetics
+            </CheckboxInput>
         </button>
         <button>
             <CheckboxInput
                 name="show_ensembles"
-                bind:value={browserState.current.vendors.showEnsembles}>Ensembles</CheckboxInput
+                bind:value={browserState.current.vendors.showEnsembles}
             >
+                Ensembles
+            </CheckboxInput>
         </button>
         <button>
-            <CheckboxInput name="show_weapons" bind:value={browserState.current.vendors.showWeapons}
-                >Weapons</CheckboxInput
+            <CheckboxInput
+                name="show_weapons"
+                bind:value={browserState.current.vendors.showWeapons}
             >
+                Weapons
+            </CheckboxInput>
         </button>
 
         {@render selectAllNone()}
@@ -257,48 +274,54 @@
         <span>Things:</span>
 
         <button>
-            <CheckboxInput name="show_decor" bind:value={browserState.current.vendors.showDecor}
-                >Decor</CheckboxInput
-            >
+            <CheckboxInput name="show_decor" bind:value={browserState.current.vendors.showDecor}>
+                Decor
+            </CheckboxInput>
         </button>
 
         <button>
             <CheckboxInput
                 name="show_dragonriding"
                 bind:value={browserState.current.vendors.showDragonriding}
-                >Dragonriding</CheckboxInput
             >
+                Dragonriding
+            </CheckboxInput>
         </button>
 
         <button>
             <CheckboxInput
                 name="show_illusions"
-                bind:value={browserState.current.vendors.showIllusions}>Illusions</CheckboxInput
+                bind:value={browserState.current.vendors.showIllusions}
             >
+                Illusions
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_mounts" bind:value={browserState.current.vendors.showMounts}
-                >Mounts</CheckboxInput
-            >
+            <CheckboxInput name="show_mounts" bind:value={browserState.current.vendors.showMounts}>
+                Mounts
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_pets" bind:value={browserState.current.vendors.showPets}
-                >Pets</CheckboxInput
-            >
+            <CheckboxInput name="show_pets" bind:value={browserState.current.vendors.showPets}>
+                Pets
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_recipes" bind:value={browserState.current.vendors.showRecipes}
-                >Recipes</CheckboxInput
+            <CheckboxInput
+                name="show_recipes"
+                bind:value={browserState.current.vendors.showRecipes}
             >
+                Recipes
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_toys" bind:value={browserState.current.vendors.showToys}
-                >Toys</CheckboxInput
-            >
+            <CheckboxInput name="show_toys" bind:value={browserState.current.vendors.showToys}>
+                Toys
+            </CheckboxInput>
         </button>
 
         {@render selectAllNone()}
@@ -309,22 +332,23 @@
             <CheckboxInput
                 name="show_expensive_timewalking"
                 bind:value={browserState.current.vendors.showExpensiveTimewalking}
-                >Timewalking $$$</CheckboxInput
             >
+                Timewalking $$$
+            </CheckboxInput>
         </button>
 
         <span>Sets:</span>
 
         <button>
-            <CheckboxInput name="show_pvp" bind:value={browserState.current.vendors.showPvp}
-                >PvP</CheckboxInput
-            >
+            <CheckboxInput name="show_pvp" bind:value={browserState.current.vendors.showPvp}>
+                PvP
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_tier" bind:value={browserState.current.vendors.showTier}
-                >Tier</CheckboxInput
-            >
+            <CheckboxInput name="show_tier" bind:value={browserState.current.vendors.showTier}>
+                Tier
+            </CheckboxInput>
         </button>
 
         <span>Faction:</span>
@@ -332,14 +356,16 @@
         <button>
             <CheckboxInput
                 name="show_alliance"
-                bind:value={browserState.current.vendors.showAlliance}>Alliance</CheckboxInput
+                bind:value={browserState.current.vendors.showAlliance}
             >
+                Alliance
+            </CheckboxInput>
         </button>
 
         <button>
-            <CheckboxInput name="show_horde" bind:value={browserState.current.vendors.showHorde}
-                >Horde</CheckboxInput
-            >
+            <CheckboxInput name="show_horde" bind:value={browserState.current.vendors.showHorde}>
+                Horde
+            </CheckboxInput>
         </button>
 
         {@render selectAllNone()}

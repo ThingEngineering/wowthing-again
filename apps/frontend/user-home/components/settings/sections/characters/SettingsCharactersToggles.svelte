@@ -175,15 +175,19 @@
                                 name="ignore_character_{character.id}"
                                 bind:bindGroup={ignoredCharacters}
                                 disabled={hiddenCharacters.includes(idString)}
-                                value={idString}>Ignore</GroupedCheckbox
+                                value={idString}
                             >
+                                Ignore
+                            </GroupedCheckbox>
                         </td>
                         <td class="hide">
                             <GroupedCheckbox
                                 name="hide_character_{character.id}"
                                 bind:bindGroup={hiddenCharacters}
-                                value={idString}>Hide</GroupedCheckbox
+                                value={idString}
                             >
+                                Hide
+                            </GroupedCheckbox>
                         </td>
                     </tr>
                 {/each}

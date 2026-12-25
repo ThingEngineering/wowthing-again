@@ -139,9 +139,9 @@
                 <span class="item-level pill abs-center">{equippedItem.itemLevel}</span>
 
                 {#if upgradeData?.[0] > 0}
-                    {const upgradeString = $derived(wowthingData.static.sharedStringById.get(
-                        upgradeData[0]
-                    ))}
+                    {const upgradeString = $derived(
+                        wowthingData.static.sharedStringById.get(upgradeData[0])
+                    )}
                     {const percent = $derived((upgradeData[1] / upgradeData[2]) * 100)}
                     <span
                         class={[

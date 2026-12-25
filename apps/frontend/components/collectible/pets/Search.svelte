@@ -77,15 +77,17 @@
             <Checkbox
                 name="no_max_level"
                 bind:value={browserState.current['collectible-pets'].searchNoMaxLevel}
-                >No level 25</Checkbox
             >
+                No level 25
+            </Checkbox>
         </button>
         <button>
             <Checkbox
                 name="no_rare"
                 bind:value={browserState.current['collectible-pets'].searchNoRare}
-                >No rare quality</Checkbox
             >
+                No rare quality
+            </Checkbox>
         </button>
     </div>
 
