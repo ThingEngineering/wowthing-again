@@ -3,8 +3,7 @@
     import { ItemClass } from '@/enums/item-class';
     import { ItemQuality } from '@/enums/item-quality';
     import { LookupType } from '@/enums/lookup-type';
-    import { RewardType } from '@/enums/reward-type';
-    import { armorTypeIcons, rewardTypeIcons } from '@/shared/icons/mappings';
+    import { armorTypeIcons, lookupTypeIcons } from '@/shared/icons/mappings';
     import { wowthingData } from '@/shared/stores/data';
     import { characterNamesFromIds } from '@/utils/characters/character-names-from-ids';
 
@@ -48,6 +47,7 @@
                 ret.linkType = 'npc';
             }
         } else if (
+            lookupType === LookupType.Decor ||
             lookupType === LookupType.Illusion ||
             lookupType === LookupType.Quest ||
             lookupType === LookupType.Recipe ||
@@ -119,15 +119,9 @@
         <CollectedIcon />
     {/if}
 
-    {#if lookupType === LookupType.Mount || lookupType === LookupType.Pet || lookupType === LookupType.Toy}
+    {#if lookupTypeIcons[lookupType]}
         <div class="icon icon-class quality1 drop-shadow">
-            <IconifyWrapper
-                icon={lookupType === LookupType.Mount
-                    ? rewardTypeIcons[RewardType.Mount]
-                    : lookupType === LookupType.Pet
-                      ? rewardTypeIcons[RewardType.Pet]
-                      : rewardTypeIcons[RewardType.Toy]}
-            />
+            <IconifyWrapper icon={lookupTypeIcons[lookupType]} />
         </div>
     {:else if armorType !== ArmorType.None}
         <div class="icon icon-class quality1 drop-shadow">
