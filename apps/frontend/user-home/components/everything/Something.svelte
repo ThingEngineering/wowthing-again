@@ -52,6 +52,9 @@
             padding: 0 calc(var(--padding-size) * 2);
         }
     }
+    .collection + .collection {
+        border-top: 1px solid var(--border-color);
+    }
 </style>
 
 <div class="wrapper-column">
@@ -92,7 +95,7 @@
 
     {#if dbThings.length > 0}
         <div class="collection thing-container">
-            <SectionTitle title="Drops" count={stats.overall}>
+            <SectionTitle title="Drops and Rewards" count={stats.overall}>
                 <div class="stats flex-wrapper">
                     {#if stats.lfr.total > 0}
                         <div>
