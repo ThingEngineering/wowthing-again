@@ -186,6 +186,29 @@ export const extraCategories: ExtraAchievementCategory[] = [
                 overrideName: 'Raids',
                 overrideSlug: 'raids',
             },
+            {
+                targetSlug: 'pet-battles/battle',
+                nameType: 1,
+                onlyAchievementIds: true,
+                achievementIds: [
+                    6588, // Northrend Safari
+                    6605, // Taming Northrend
+                    6615, // Northrend Tamer
+                    11320, // Raiding with Leashes IV: Wrath of the Lick King
+                    // Family Battler
+                    60942, // Aquatic
+                    60951, // Beast
+                    60943, // Critter
+                    60944, // Dragonkin
+                    60948, // Elemental
+                    60949, // Flying
+                    60950, // Humanoid
+                    60952, // Magic
+                    60953, // Mechanical
+                    60954, // Undead
+                    60956,
+                ],
+            },
             null,
             { targetSlug: 'expansion-features/argent-tournament', nameType: 2 },
         ],
