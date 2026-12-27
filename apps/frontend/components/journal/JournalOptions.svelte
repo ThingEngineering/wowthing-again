@@ -25,6 +25,7 @@
             state.showPets ? 'P' : '-',
             state.showRecipes ? 'R' : '-',
             state.showTokens ? 'O' : '-',
+            state.showConvertible ? 'C' : '-',
             state.showTrash ? 'T' : '-',
         ];
         if (!byMisc.some((c) => c === '-')) {
