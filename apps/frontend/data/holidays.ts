@@ -1,3 +1,5 @@
+import type { DurationLike } from 'luxon';
+
 import { Holiday } from '@/enums/holiday';
 import { getNumberKeyedEntries } from '@/utils/get-number-keyed-entries';
 
@@ -284,6 +286,24 @@ export const fancyHolidays: FancyHoliday[] = [
         shortName: 'Anni',
         everything: 'anniversary',
     },
+
+    // SL Maw Assaults
+    {
+        holiday: Holiday.SlAssaultKyrian,
+        shortName: ':covenant-kyrian: Maw',
+    },
+    {
+        holiday: Holiday.SlAssaultNecrolord,
+        shortName: ':covenant-necrolord: Maw',
+    },
+    {
+        holiday: Holiday.SlAssaultNightFae,
+        shortName: ':covenant-night-fae: Maw',
+    },
+    {
+        holiday: Holiday.SlAssaultVenthyr,
+        shortName: ':covenant-venthyr: Maw',
+    },
 ];
 
 export const callingQuestToHoliday: Record<number, Holiday> = {
@@ -310,3 +330,10 @@ export const callingQuestToHoliday: Record<number, Holiday> = {
 export const holidayToCallingQuest = Object.fromEntries(
     getNumberKeyedEntries(callingQuestToHoliday).map(([questId, holiday]) => [holiday, questId])
 );
+
+export const worldQuestToHoliday: Record<number, [holiday: Holiday, minusTime: DurationLike]> = {
+    63543: [Holiday.SlAssaultNecrolord, { days: 3, hours: 12 }],
+    63822: [Holiday.SlAssaultVenthyr, { days: 3, hours: 12 }],
+    63823: [Holiday.SlAssaultNightFae, { days: 3, hours: 12 }],
+    63824: [Holiday.SlAssaultKyrian, { days: 3, hours: 12 }],
+};
