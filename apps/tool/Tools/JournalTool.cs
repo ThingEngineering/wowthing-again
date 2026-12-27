@@ -425,6 +425,11 @@ public class JournalTool
 
         foreach (var (instanceId, dataInstance) in dataInstanceMap)
         {
+            if (dataInstance.Encounters == null)
+            {
+                continue;
+            }
+
             var instanceEncounters = encountersByInstanceId[instanceId];
 
             if (dataInstance.Encounters.ContainsKey("shared-drops"))
@@ -661,7 +666,7 @@ public class JournalTool
 
                         // DataInstances
                         if (!string.IsNullOrEmpty(encounterSlug) &&
-                            dataInstance != null &&
+                            dataInstance?.Encounters != null &&
                             dataInstance.Encounters.TryGetValue(encounterSlug, out var dataInstanceEncounter))
                         {
                             foreach (var dataContent in dataInstanceEncounter.Contents.EmptyIfNull())
