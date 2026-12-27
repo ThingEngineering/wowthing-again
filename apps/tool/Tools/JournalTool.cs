@@ -594,6 +594,7 @@ public class JournalTool
                     var instanceData = new OutJournalInstance
                     {
                         Id = instance.ID,
+                        QuestAreaId = dataInstance?.QuestAreaId ?? 0,
                         Name = GetString(StringType.WowJournalInstanceName, language, instance.ID),
                         Slug = GetString(StringType.WowJournalInstanceName, Language.enUS, instance.ID).Slugify(),
                     };
