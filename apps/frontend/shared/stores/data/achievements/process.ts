@@ -50,28 +50,13 @@ export function processAchievementsData(rawData: RawAchievements): DataAchieveme
     for (const extraCategory of extraCategories) {
         const reputations = ret.categories.find((cat) => cat?.slug === 'reputation');
         let slugCat: AchievementDataCategory;
-        if (extraCategory.slug === 'outland-cup') {
+        if (extraCategory.hidden) {
+            const [id, name] = extraCategory.hidden;
             slugCat = {
-                id: 1_000_001,
-                name: 'Outland Cup',
-                slug: 'outland-cup-hidden',
-                achievementIds: [],
-                children: [],
-            };
-        } else if (extraCategory.slug === 'northrend-cup') {
-            slugCat = {
-                id: 1_000_002,
-                name: 'Northrend Cup',
-                slug: 'northrend-cup-hidden',
-                achievementIds: [],
-                children: [],
-            };
-        } else if (extraCategory.slug === 'turbulent-timeways') {
-            slugCat = {
-                id: 1_000_003,
-                name: 'Turbulent Timeways',
-                slug: 'turbulent-timeways-hidden',
-                achievementIds: [],
+                id,
+                name,
+                slug: `${extraCategory.slug}-hidden`,
+                achievementIds: extraCategory.achievementIds,
                 children: [],
             };
         } else {

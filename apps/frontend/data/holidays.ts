@@ -291,18 +291,22 @@ export const fancyHolidays: FancyHoliday[] = [
     {
         holiday: Holiday.SlAssaultKyrian,
         shortName: ':covenant-kyrian: Maw',
+        everything: 'maw-assault-kyrian',
     },
     {
         holiday: Holiday.SlAssaultNecrolord,
         shortName: ':covenant-necrolord: Maw',
+        everything: 'maw-assault-necrolord',
     },
     {
         holiday: Holiday.SlAssaultNightFae,
         shortName: ':covenant-night-fae: Maw',
+        everything: 'maw-assault-night-fae',
     },
     {
         holiday: Holiday.SlAssaultVenthyr,
         shortName: ':covenant-venthyr: Maw',
+        everything: 'maw-assault-venthyr',
     },
 ];
 
