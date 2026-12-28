@@ -353,3 +353,164 @@ test "without a scan nothing is called missing, and the search is kept until dat
         assert jget(hunt_section(r, "reputations"), "purses").len() == 0 && jget(hunt_section(r, "all"), "unsure").len() == 7
     }
 }
+
+test "vendor offers enforce faction, race, class, reputation fallbacks, RNG containers and event tags" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-elig-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        let cat = "$root/catalog/v1-1"
+        std.sys.Fs.make_dir_all(cat)?
+        std.sys.Fs.make_dir_all("$root/bnet")?
+        std.sys.write_text("$root/catalog/active.json", r#"{"locale":"frFR","generation":1}"#)?
+        std.sys.write_text("$cat/static.json", r#"{
+            "rawRealms":[[1621,3,1302,"Archimonde","archimonde","frFR","Archimonde"]],
+            "rawMounts":[
+                [201,0,100,"Proto-drake vert",[44707]],
+                [202,0,101,"Mammouth des glaces A",[43958]],
+                [203,0,102,"Mammouth des glaces H",[44080]],
+                [204,0,103,"Drake rouge",[43955]],
+                [205,0,104,"Sabre-de-lune rapide",[46744]],
+                [206,0,105,"Grand kodo doré",[46750]],
+                [207,0,106,"Vorquin écarlate",[201702]],
+                [208,0,107,"Griffon noir vorace",[206674]],
+                [209,0,108,"Monture Remix",[250728]],
+                [210,0,109,"Monture Fête",[250729]],
+                [211,0,110,"Monture Inconnue",[250730]]
+            ],
+            "rawPets":[],
+            "rawToys":[[310,0,136928,"Orbe de thaumaturge"],[311,0,136929,"Jouet Mage-Démoniste"]],
+            "rawCurrencies":[[241,0,0,0,0,0,0,0,"Sceau de champion",""],[3252,0,0,0,0,0,0,0,"Bronze",""]],
+            "rawReputations":[
+                [81,0,0,0,0,0,0,0,false,"Les Pitons-du-Tonnerre",[],[42000]],
+                [69,0,0,0,0,0,0,0,false,"Darnassus",[],[42000]],
+                [1091,2,0,0,0,0,0,0,false,"L'Accord du Repos du ver",[],[42000]],
+                [1119,2,0,0,0,0,0,0,false,"Les Fils de Hodir",[],[42000]]
+            ],
+            "reputationTiers":{"0":{"names":["Amical","Honoré","Révéré","Exalté"],"minValues":[3000,9000,21000,42000]}},
+            "instancesRaw":[],"heirlooms":[],"illusions":{},"characterClasses":{},"characterRaces":{},"rawCampaigns":[],"rawQuestLines":[],"rawTransmogSets":[]
+        }"#)?
+        // Items with delta-encoded IDs, classMasks [0, 16 (Priest), 384 (Mage+Warlock)], raceMasks [0, 6130900291295379456 (Alliance64), 98304 (Dracthyr)].
+        let raw_item = std.text.join([
+            r#"{"names":["Proto","MamA","MamH","Drake","Sabre","Kodo","Vorquin","Griffon","Remix","Fête","Inconnue","Orbe de thaumaturge","Jouet Mage-Démoniste"],"#,
+            r#""classMasks":[0,16,384],"raceMasks":[0,6130900291295379456,98304],"classIdSubclassIdInventoryTypes":[[15,0,0]],"rawItems":["#,
+            r#"[43955,3,0,0,0,4,0,0,2,0,0,0,[],[]],"#,
+            r#"[3,1,0,1,0,4,0,4,2,0,0,0,[],[]],"#,
+            r#"[122,2,0,0,0,4,0,8,2,0,0,0,[],[]],"#,
+            r#"[627,0,0,0,0,4,0,0,2,0,0,0,[],[]],"#,
+            r#"[2037,4,0,1,0,4,0,0,2,0,0,0,[],[]],"#,
+            r#"[6,5,0,0,0,4,0,0,2,0,0,0,[],[]],"#,
+            r#"[90178,11,1,0,0,3,0,0,6,0,0,0,[],[]],"#,
+            r#"[1,12,2,0,0,3,0,0,6,0,0,0,[],[]],"#,
+            r#"[64773,6,0,0,0,4,0,0,9,0,0,0,[],[]],"#,
+            r#"[4972,7,0,1,0,4,0,256,9,0,0,0,[],[]],"#,
+            r#"[44054,8,0,0,0,4,0,0,6,0,0,0,[],[]],"#,
+            r#"[1,9,0,0,0,4,0,0,2,0,0,0,[],[]],"#,
+            r#"[1,10,0,0,0,4,0,0,2,0,0,0,[],[]]]}"#,
+        ], "")
+        std.sys.write_text("$cat/item.json", raw_item)?
+        write_item_index(cat, raw_item)?
+        std.sys.write_text("$cat/journal.json", r#"{"itemExpansion":{},"tiers":[]}"#)?
+        std.sys.write_text("$cat/manual.json", r#"{
+            "progressSets":[],"rawZoneMapSets":[],"rawReputationSets":[],
+            "rawSharedVendors":[
+                [200559,"Treysh",[],{"09-dragonflight/forbidden_reach":[["35.4","59.4"]]},[[207,2,0,4,0,[[0,40]]]],[]],
+                [208346,"Warden Krizzik",[],{"09-dragonflight/thaldraszus":[["51","56.6"]]},[[208,2,0,4,0,[[0,10]]]],[]]
+            ]
+        }"#)?
+        std.sys.write_text("$cat/db.json", r#"{
+            "mapsById":{"1":"02-wrath-of-the-lich-king/sholazar_basin","2":"02-wrath-of-the-lich-king/storm_peaks","3":"02-wrath-of-the-lich-king/dragonblight","4":"02-wrath-of-the-lich-king/icecrown"},
+            "requirementsById":{"34":"reputation: 0 revered","35":"reputation: 0 exalted"},
+            "tagsById":{"20":"event:argent-tournament","151":"event:brewfest","155":"event:remix-legion"},
+            "rawThings":[
+                [6,31910,0,0,0,0,0,0,"Geen",0,[],[],[[1,[]]],[[1,44707,0,0,[34],0,[[0,3]]]],[]],
+                [6,32540,0,0,0,0,0,0,"Lillehoff",0,[],[],[[2,[]]],[[1,43958,0,0,[34],0,[[0,1000]]],[1,44080,0,0,[34],0,[[0,800]]]],[]],
+                [6,32533,0,0,0,0,0,0,"Cielstrasza",0,[],[],[[3,[]]],[[1,43955,0,0,[35],0,[[0,2000]]]],[]],
+                [6,33653,0,0,0,0,0,0,"Rook Hawkfist",0,[],[20],[[4,[]]],[[1,46744,0,0,[],0,[[0,500]]],[1,46744,0,0,[],0,[[0,500],[241,5]]]],[]],
+                [6,33556,0,0,0,0,0,0,"Doru Thunderhorn",0,[],[20],[[4,[]]],[[1,46750,0,0,[],0,[[0,500]]],[1,46750,0,0,[],0,[[0,500],[241,5]]]],[]],
+                [6,11536,0,0,0,0,0,0,"Miranda",0,[],[],[[1,[]]],[[1,136928,0,0,[],0,[[0,50]]],[1,136929,0,0,[],0,[[0,50]]]],[]],
+                [6,241182,0,0,0,0,0,0,"Remix Vendor",0,[],[155],[[1,[]]],[[1,250728,0,0,[],0,[[0,10]]]],[]],
+                [6,99001,0,0,0,0,0,0,"Brewfest Vendor",0,[],[151],[[1,[]]],[[1,250729,0,0,[],0,[[0,10]]]],[]],
+                [6,99002,0,0,0,0,0,0,"Mystery Rep",0,[],[],[[1,[]]],[[1,250730,0,0,[35],0,[[0,10]]]],[]]
+            ]
+        }"#)?
+        // One Horde Blood Elf Mage (race 10, class 8): rich in gold & seals, NO reputations yet.
+        std.sys.write_text("$root/bnet/eu.json", r#"{
+            "source":"Battle.net","region":"eu","importedAt":1798450000,
+            "characters":[
+                {"blizzardId":1001,"name":"Leaniah","realmId":1621,"realmName":"Archimonde","classId":8,"raceId":10,"faction":"Horde","level":80,"collectorGuid":"Player-1302-000003E9"}
+            ],
+            "account":{"mountIds":[],"toyIds":[],"heirlooms":{},"petsBySpecies":{},"appearanceIds":[]}
+        }"#)?
+        std.sys.write_text("$root/collector.lua", """
+            WWTCSaved = {
+                chars = {
+                    ["Player-1302-000003E9"] = {
+                        lastSeen = 1798450500, level = 80, copper = 50000000, weeklyReset = 1798603199,
+                        currencies = { [241] = "10:0:0:0:0:0:10" }
+                    }
+                }
+            }
+            """)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r = hunt_report(root, "eu", 1798450600)?
+
+        // 1. Geen's Mysterious Egg RNG drop is excluded altogether.
+        assert deal_named(r, "Proto-drake vert").state.is_empty()
+        // 2. Lillehoff & Cielstrasza enforce Sons of Hodir (1119) & Wyrmrest (1091) standing instead of dropping rep 0.
+        assert deal_named(r, "Mammouth des glaces A").state.is_empty()
+        assert deal_named(r, "Mammouth des glaces H").state.is_empty()
+        assert deal_named(r, "Drake rouge").state.is_empty()
+        // 3. Unknown vendor with `reputation: 0 exalted` never passes as Affordable.
+        assert deal_named(r, "Monture Inconnue").state.is_empty()
+        // 4. Alliance-only saber (Rook Hawkfist) and neutral vendor Alliance mount (Warden Krizzik) are rejected for Horde.
+        assert deal_named(r, "Sabre-de-lune rapide").state.is_empty()
+        assert deal_named(r, "Griffon noir vorace").state.is_empty()
+        // 5. Horde Blood Elf without Thunder Bluff Exalted is NOT told to buy Doru Thunderhorn's Kodo.
+        assert deal_named(r, "Grand kodo doré").state.is_empty()
+        // 6. Dracthyr-only Vorquin (Treysh) is rejected for a Blood Elf.
+        assert deal_named(r, "Vorquin écarlate").state.is_empty()
+        // 7. Priest-only toy (classMask 16) is rejected for Mage; Mage+Warlock toy (classMask 384) IS accepted!
+        assert deal_named(r, "Orbe de thaumaturge").state.is_empty()
+        let md = deal_named(r, "Jouet Mage-Démoniste")
+        assert md.state == "ready" && md.sure && md.who == "Leaniah"
+        // 8. Retired Legion Remix vendor is excluded; seasonal Brewfest vendor is flagged unsure ("holiday").
+        assert deal_named(r, "Monture Remix").state.is_empty()
+        let fest = deal_named(r, "Monture Fête")
+        assert fest.state == "ready" && !fest.sure && fest.note == "holiday"
+
+        // Now add a Horde Tauren (race 6, native to Thunder Bluff -> freeRace exempt!) and Sons of Hodir Revered on Leaniah.
+        std.sys.write_text("$root/bnet/eu.json", r#"{
+            "source":"Battle.net","region":"eu","importedAt":1798450000,
+            "characters":[
+                {"blizzardId":1001,"name":"Leaniah","realmId":1621,"realmName":"Archimonde","classId":8,"raceId":10,"faction":"Horde","level":80,"collectorGuid":"Player-1302-000003E9"},
+                {"blizzardId":1002,"name":"Baine","realmId":1621,"realmName":"Archimonde","classId":1,"raceId":6,"faction":"Horde","level":80,"collectorGuid":"Player-1302-000003EA"}
+            ],
+            "account":{"mountIds":[],"toyIds":[],"heirlooms":{},"petsBySpecies":{},"appearanceIds":[]}
+        }"#)?
+        std.sys.write_text("$root/collector.lua", """
+            WWTCSaved = {
+                chars = {
+                    ["Player-1302-000003E9"] = {
+                        lastSeen = 1798450500, level = 80, copper = 50000000, weeklyReset = 1798603199,
+                        reputationsV2 = { "1119:21000" },
+                        currencies = { [241] = "10:0:0:0:0:0:10" }
+                    },
+                    ["Player-1302-000003EA"] = {
+                        lastSeen = 1798450500, level = 80, copper = 10000000, weeklyReset = 1798603199,
+                        currencies = { [241] = "10:0:0:0:0:0:10" }
+                    }
+                }
+            }
+            """)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r2 = hunt_report(root, "eu", 1798450600)?
+        // Horde mammoth opens on Leaniah, Alliance mammoth stays hidden for Horde-only account.
+        let mam_h = deal_named(r2, "Mammouth des glaces H")
+        assert mam_h.state == "ready" && mam_h.sure && mam_h.who == "Leaniah" && mam_h.standings.len() == 1 && mam_h.standings[0].id == 1119
+        assert deal_named(r2, "Mammouth des glaces A").state.is_empty()
+        // Kodo opens for Tauren Baine (native race) with real 500g + 5 Seals price and argent-tournament doubt!
+        let kodo = deal_named(r2, "Grand kodo doré")
+        assert kodo.state == "ready" && !kodo.sure && kodo.note == "argent-tournament" && kodo.who == "Baine" && kodo.prices.len() == 2
+    }
+}
