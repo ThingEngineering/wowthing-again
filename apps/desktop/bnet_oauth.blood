@@ -1,0 +1,790 @@
+namespace wowthing
+
+// Battle.net OAuth 2.0 client (Authorization Code + PKCE S256 + Client Credentials).
+// Secrets and tokens are passed to curl exclusively over stdin (-K -), never in
+// argv, URLs, logs, or status output. Private state lives in <root>/bnet/ (0700)
+// written atomically with mode 0600 via std.sys.Fs.write.
+const BNET_DEFAULT_REDIRECT: str = "http://127.0.0.1:49173/oauth/callback"
+const BNET_OAUTH_AUTHORIZE: str = "https://oauth.battle.net/authorize"
+const BNET_OAUTH_TOKEN: str = "https://oauth.battle.net/token"
+const BNET_OAUTH_USERINFO: str = "https://oauth.battle.net/userinfo"
+const BNET_DEFAULT_SCOPE: str = "wow.profile openid"
+const BNET_PENDING_TTL: i64 = 1800
+const BNET_TOKEN_SKEW: i64 = 60
+const BNET_MAX_CALLBACK_BYTES: u64 = 16384
+
+@derive(std.Json)
+struct BnetClient {
+    clientId: str = ""
+    clientSecret: str = ""
+    redirectUri: str = "http://127.0.0.1:49173/oauth/callback"
+}
+
+@derive(std.Json)
+struct BnetToken {
+    accessToken: str = ""
+    tokenType: str = ""
+    scope: str = ""
+    expiresAt: i64 = 0
+    obtainedAt: i64 = 0
+    refreshToken: str = ""
+    battleTag: str = ""
+    sub: str = ""
+}
+
+@derive(std.Json)
+struct BnetTokens {
+    user: BnetToken = BnetToken {}
+    app: BnetToken = BnetToken {}
+}
+
+@derive(std.Json)
+struct PendingOAuth {
+    state: str = ""
+    verifier: str = ""
+    redirectUri: str = ""
+    scope: str = ""
+    createdAt: i64 = 0
+    expiresAt: i64 = 0
+}
+
+struct RedirectTarget {
+    uri: str = ""
+    loopback: bool = false
+    port: u16 = 0u16
+    path: str = ""
+}
+
+@derive(Eq, Show)
+enum CallbackResult {
+    Code(str),
+    Denied(str),
+    Ignore,
+    BadRequest(str),
+}
+
+fn valid_client_id(id: str) -> bool {
+    if id.is_empty() || id.len() > 512 { return false }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if b < 33 || b > 126 || b == ':' { return false }
+    }
+    true
+}
+
+fn valid_client_secret(secret: str) -> bool {
+    if secret.is_empty() || secret.len() > 512 { return false }
+    for i in 0..secret.len() {
+        let b = secret.byte(i)
+        if b < 33 || b > 126 { return false }
+    }
+    true
+}
+
+fn curl_quote(value: str) -> str fails { ImportError } {
+    let out = std.bytes.Bytes.with_capacity(value.len() + 2)
+    out.push_byte('"')
+    for i in 0..value.len() {
+        let b = value.byte(i)
+        if b < 32 || b >= 127 { fail .Invalid }
+        if b == '\\' || b == '"' { out.push_byte('\\') }
+        out.push_byte(b)
+    }
+    out.push_byte('"')
+    out.to_str() catch { _ => fail .Invalid }
+}
+
+fn curl_config_bearer(url: str, token: str) -> str fails { ImportError } {
+    if !url.starts_with("https://") || !token_valid(token) { fail .Invalid }
+    let header = curl_quote("Authorization: Bearer $token")?
+    let target = curl_quote(url)?
+    "header = $header\nurl = $target\n"
+}
+
+fn curl_config_token(client: BnetClient, form_body: str) -> str fails { ImportError } {
+    if !valid_client_id(client.clientId) || !valid_client_secret(client.clientSecret) || form_body.is_empty() {
+        fail .Invalid
+    }
+    let creds = curl_quote("${client.clientId}:${client.clientSecret}")?
+    let data = curl_quote(form_body)?
+    let target = curl_quote(BNET_OAUTH_TOKEN)?
+    "request = \"POST\"\nuser = $creds\nheader = \"Content-Type: application/x-www-form-urlencoded\"\nheader = \"Accept: application/json\"\ndata = $data\nurl = $target\n"
+}
+
+priv fn curl_pipe(config: str, follow_redirects: bool) -> str
+    needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    let sys = std.sys.Env.var("SystemRoot") ?? ""
+    let client = if sys.is_empty() { "/usr/bin/curl" } else { "$sys\\System32\\curl.exe" }
+    let cmd = std.sys.command(client)
+    cmd.timeout_ns = 100_000_000_000
+    cmd.args = ["-q", "--fail", "--silent", "--compressed", "--proto", "=https", "--connect-timeout", "12",
+        "--max-time", "90", "--max-filesize", "67108864"]
+    if follow_redirects {
+        cmd.args.push("--location")
+        cmd.args.push("--max-redirs")
+        cmd.args.push("3")
+    }
+    cmd.args.push("-K")
+    cmd.args.push("-")
+    let child = std.sys.spawn_stdin(cmd) catch { _ => fail .Unreadable }
+    let bs: [u8] = config
+    let wrote: Result<(), std.sys.IoError> = try std.sys.PipeChild.write_all(mut child, bs)
+    if wrote is .Err(_) {
+        std.sys.PipeChild.abort(move child)
+        fail .Unreadable
+    }
+    let out = std.sys.PipeChild.close(move child) catch { _ => fail .Unreadable }
+    if !(out.status is .Code { code: 0 }) { fail .Unreadable }
+    if out.stdout.len() > 64 * 1024 * 1024 { fail .TooLarge }
+    move out.stdout
+}
+
+fn fetch_bearer(url: str, token: str) -> str needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    let cfg = curl_config_bearer(url, token)?
+    curl_pipe(cfg, false)?
+}
+
+priv fn post_oauth_token(client: BnetClient, form_body: str) -> str
+    needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    let cfg = curl_config_token(client, form_body)?
+    curl_pipe(cfg, false)?
+}
+
+fn parse_redirect(uri: str) -> RedirectTarget fails { ImportError } {
+    if uri.is_empty() || uri.len() > 512 { fail .Invalid }
+    let parsed = std.url.parse_view(uri) catch { _ => fail .Invalid }
+    if !parsed.userinfo.is_empty() || parsed.query is .Some(_) || parsed.fragment is .Some(_) { fail .Invalid }
+    if parsed.path.is_empty() || !parsed.path.starts_with("/") { fail .Invalid }
+    if std.text.eq_ignore_ascii_case(parsed.scheme, "http") {
+        let local = parsed.host == "127.0.0.1" || std.text.eq_ignore_ascii_case(parsed.host, "localhost")
+        let .Some(port) = parsed.port else { fail .Invalid }
+        if !local || port == 0u16 { fail .Invalid }
+        return RedirectTarget { uri: uri.clone(), loopback: true, port, path: parsed.path.to_owned() }
+    }
+    if std.text.eq_ignore_ascii_case(parsed.scheme, "https") {
+        if parsed.host.is_empty() { fail .Invalid }
+        return RedirectTarget { uri: uri.clone(), loopback: false, port: parsed.port ?? 443u16, path: parsed.path.to_owned() }
+    }
+    fail .Invalid
+}
+
+fn random_url_token(n: u64) -> str needs { std.sys.Random } fails { ImportError } {
+    if n < 16 || n > 128 { fail .Invalid }
+    let raw = std.sys.Random.bytes(n) catch { _ => fail .Storage }
+    std.enc.base64_str(raw.view_of(), .UrlNoPad)
+}
+
+fn pkce_challenge(verifier: str) -> str {
+    let bs: [u8] = verifier
+    let digest = std.crypto.sha256(bs)
+    std.enc.base64_str(digest, .UrlNoPad)
+}
+
+struct AuthorizeRequest {
+    clientId: str
+    redirectUri: str
+    scope: str
+    state: str
+    challenge: str
+}
+
+priv struct CodeGrant {
+    code: str
+    redirectUri: str
+    verifier: str
+    scope: str
+}
+
+fn build_authorize_url(req: AuthorizeRequest) -> str fails { ImportError } {
+    if !valid_client_id(req.clientId) || req.state.is_empty() || req.challenge.is_empty() || req.scope.is_empty() {
+        fail .Invalid
+    }
+    let _ = parse_redirect(req.redirectUri)?
+    let out = "$BNET_OAUTH_AUTHORIZE?client_id="
+    std.url.encode_component(mut out, req.clientId)
+    out.push("&redirect_uri=")
+    std.url.encode_component(mut out, req.redirectUri)
+    out.push("&response_type=code&scope=")
+    std.url.encode_component(mut out, req.scope)
+    out.push("&state=")
+    std.url.encode_component(mut out, req.state)
+    out.push("&code_challenge=")
+    std.url.encode_component(mut out, req.challenge)
+    out.push("&code_challenge_method=S256")
+    move out
+}
+
+fn build_form_body(pairs: Vec<(str, str)>) -> str {
+    let out = ""
+    for i in 0..pairs.len() {
+        if i > 0 { out.push("&") }
+        let (k, v) = pairs[i]
+        std.url.encode_form(mut out, k)
+        out.push("=")
+        std.url.encode_form(mut out, v)
+    }
+    move out
+}
+
+priv fn ensure_bnet_dir(root: str) needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() { fail .Invalid }
+    std.sys.Fs.make_dir_all(root) catch { _ => fail .Storage }
+    if !(std.sys.Fs.exists("$root/bnet") ?? false) {
+        std.sys.Fs.create_dir_mode("$root/bnet", 448) catch { _ => fail .Storage }
+    }
+}
+
+priv fn write_private_file(root: str, file: str, text: str) needs { std.sys.Fs } fails { ImportError } {
+    ensure_bnet_dir(root)?
+    let buf = std.bytes.Bytes.with_capacity(text.len())
+    buf.push_str(text)
+    // std.sys.Fs.write uses save_atomic: exclusive temp file (mode 0600 on POSIX), fsync, atomic rename.
+    std.sys.Fs.write("$root/bnet/$file", buf.into_vec()) catch { _ => fail .Storage }
+}
+
+priv fn read_small_text(path: str, limit: u64) -> str needs { std.sys.Fs } fails { ImportError } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, limit) catch { _ => fail .Unreadable }
+    bytes.to_str() catch { _ => fail .Invalid }
+}
+
+fn save_bnet_client(root: str, client: BnetClient) needs { std.sys.Fs } fails { ImportError } {
+    if !valid_client_id(client.clientId) || !valid_client_secret(client.clientSecret) { fail .Invalid }
+    let _ = parse_redirect(client.redirectUri)?
+    write_private_file(root, "client.json", std.json.encode(client))?
+}
+
+fn load_bnet_client(root: str) -> BnetClient needs { std.sys.Fs, std.sys.Env } fails { ImportError } {
+    let env_id = (std.sys.Env.var("WOWTHING_BNET_CLIENT_ID") ?? "").trim()
+    let env_secret = (std.sys.Env.var("WOWTHING_BNET_CLIENT_SECRET") ?? "").trim()
+    if !env_id.is_empty() || !env_secret.is_empty() {
+        let redirect = (std.sys.Env.var("WOWTHING_BNET_REDIRECT_URI") ?? "").trim()
+        if redirect.is_empty() { redirect = BNET_DEFAULT_REDIRECT.clone() }
+        if !valid_client_id(env_id) || !valid_client_secret(env_secret) { fail .Invalid }
+        let _ = parse_redirect(redirect)?
+        return BnetClient { clientId: move env_id, clientSecret: move env_secret, redirectUri: move redirect }
+    }
+    if root.is_empty() { fail .Empty }
+    let path = "$root/bnet/client.json"
+    if !(std.sys.Fs.exists(path) ?? false) { fail .Empty }
+    let text = read_small_text(path, 65536)?
+    let client = std.json.decode<BnetClient>(text) catch { _ => fail .Invalid }
+    if client.redirectUri.is_empty() { client.redirectUri = BNET_DEFAULT_REDIRECT.clone() }
+    if !valid_client_id(client.clientId) || !valid_client_secret(client.clientSecret) { fail .Invalid }
+    let _ = parse_redirect(client.redirectUri)?
+    move client
+}
+
+fn save_bnet_tokens(root: str, tokens: BnetTokens) needs { std.sys.Fs } fails { ImportError } {
+    write_private_file(root, "tokens.json", std.json.encode(tokens))?
+}
+
+fn load_bnet_tokens(root: str) -> BnetTokens needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() { return BnetTokens {} }
+    let path = "$root/bnet/tokens.json"
+    if !(std.sys.Fs.exists(path) ?? false) { return BnetTokens {} }
+    let text = read_small_text(path, 65536)?
+    std.json.decode<BnetTokens>(text) catch { _ => fail .Invalid }
+}
+
+fn save_pending_oauth(root: str, pending: PendingOAuth) needs { std.sys.Fs } fails { ImportError } {
+    write_private_file(root, "pending.json", std.json.encode(pending))?
+}
+
+fn load_pending_oauth(root: str) -> PendingOAuth needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() { fail .Empty }
+    let path = "$root/bnet/pending.json"
+    if !(std.sys.Fs.exists(path) ?? false) { fail .Empty }
+    let text = read_small_text(path, 16384)?
+    std.json.decode<PendingOAuth>(text) catch { _ => fail .Invalid }
+}
+
+priv fn remove_if_exists(path: str) needs { std.sys.Fs } fails { ImportError } {
+    if std.sys.Fs.exists(path) ?? false {
+        std.sys.Fs.remove(path) catch { _ => fail .Storage }
+    }
+}
+
+fn BnetToken.usable(t: BnetToken, now: i64) -> bool {
+    token_valid(t.accessToken) && t.expiresAt > now + BNET_TOKEN_SKEW
+}
+
+fn parse_token_response(raw: str, now: i64, default_scope: str) -> BnetToken fails { ImportError } {
+    let doc = std.json.Value.parse(raw) catch { _ => fail .Invalid }
+    if !doc.is_object() { fail .Invalid }
+    let access = field_text(doc, "access_token")
+    let kind = field_text(doc, "token_type")
+    let ttl = number(doc, "expires_in")
+    let scope = field_text(doc, "scope")
+    let refresh = field_text(doc, "refresh_token")
+    let sub = field_text(doc, "sub")
+    if !token_valid(access) || !std.text.eq_ignore_ascii_case(kind, "bearer") || ttl <= 0 || ttl > 31_536_000 {
+        fail .Invalid
+    }
+    if !refresh.is_empty() && !token_valid(refresh) { fail .Invalid }
+    BnetToken {
+        accessToken: move access,
+        tokenType: "bearer",
+        scope: if scope.is_empty() { default_scope.clone() } else { move scope },
+        expiresAt: now + ttl,
+        obtainedAt: now,
+        refreshToken: move refresh,
+        sub: move sub,
+    }
+}
+
+priv fn fetch_userinfo(token: str) -> (str, str) needs { std.sys.Process, std.sys.Env } {
+    let raw: Option<str> = try fetch_bearer(BNET_OAUTH_USERINFO, token)
+    let .Some(text) = raw else { return ("", "") }
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(text)
+    let .Some(doc) = parsed else { return ("", "") }
+    (field_text(doc, "battletag"), field_text(doc, "sub"))
+}
+
+priv fn load_tokens_or_empty(root: str) -> BnetTokens needs { std.sys.Fs } {
+    let saved: Option<BnetTokens> = try load_bnet_tokens(root)
+    saved ?? BnetTokens {}
+}
+
+priv fn exchange_auth_code(client: BnetClient, grant: CodeGrant, now: i64) -> BnetToken
+    needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    let body = build_form_body([
+        ("grant_type", "authorization_code"),
+        ("code", grant.code.clone()),
+        ("redirect_uri", grant.redirectUri.clone()),
+        ("code_verifier", grant.verifier.clone()),
+    ])
+    let raw = post_oauth_token(client, body)?
+    let token = parse_token_response(raw, now, grant.scope)?
+    let (tag, sub) = fetch_userinfo(token.accessToken)
+    if !tag.is_empty() { token.battleTag = move tag }
+    if !sub.is_empty() && token.sub.is_empty() { token.sub = move sub }
+    move token
+}
+
+priv fn exchange_client_credentials(client: BnetClient, now: i64) -> BnetToken
+    needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    let raw = post_oauth_token(client, "grant_type=client_credentials")?
+    parse_token_response(raw, now, "")?
+}
+
+priv fn exchange_refresh_token(client: BnetClient, prev: BnetToken, now: i64) -> BnetToken
+    needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    if !token_valid(prev.refreshToken) { fail .Empty }
+    let body = build_form_body([
+        ("grant_type", "refresh_token"),
+        ("refresh_token", prev.refreshToken.clone()),
+    ])
+    let raw = post_oauth_token(client, body)?
+    let next = parse_token_response(raw, now, prev.scope)?
+    if next.refreshToken.is_empty() { next.refreshToken = prev.refreshToken.clone() }
+    if next.battleTag.is_empty() { next.battleTag = prev.battleTag.clone() }
+    if next.sub.is_empty() { next.sub = prev.sub.clone() }
+    move next
+}
+
+fn resolve_user_token(root: str, now: i64) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    let env_token = (std.sys.Env.var("WOWTHING_BNET_TOKEN") ?? "").trim()
+    if !env_token.is_empty() {
+        if !token_valid(env_token) { fail .Invalid }
+        return move env_token
+    }
+    let tokens = load_bnet_tokens(root)?
+    if tokens.user.usable(now) { return tokens.user.accessToken.clone() }
+    if !tokens.user.refreshToken.is_empty() {
+        let client = load_bnet_client(root)?
+        let fresh = exchange_refresh_token(client, tokens.user, now)?
+        let access = fresh.accessToken.clone()
+        tokens.user = move fresh
+        save_bnet_tokens(root, tokens)?
+        return move access
+    }
+    fail .Empty
+}
+
+fn resolve_app_token(root: str, now: i64) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    let env_token = (std.sys.Env.var("WOWTHING_BNET_TOKEN") ?? "").trim()
+    if !env_token.is_empty() {
+        if !token_valid(env_token) { fail .Invalid }
+        return move env_token
+    }
+    let tokens = load_bnet_tokens(root)?
+    if tokens.app.usable(now) { return tokens.app.accessToken.clone() }
+    let client: Option<BnetClient> = try load_bnet_client(root)
+    if client is .Some(c) {
+        let fresh = exchange_client_credentials(c, now)?
+        let access = fresh.accessToken.clone()
+        tokens.app = move fresh
+        save_bnet_tokens(root, tokens)?
+        return move access
+    }
+    if tokens.user.usable(now) { return tokens.user.accessToken.clone() }
+    fail .Empty
+}
+
+fn verify_callback_query(query: str, expected_state: str) -> CallbackResult {
+    if expected_state.is_empty() { return .BadRequest("missing expected state") }
+    let code = ""
+    let state = ""
+    let oauth_err = ""
+    let at: u64 = 0
+    loop {
+        let param = std.url.next_param(query, mut at) catch {
+            NotFound {} => break
+            std.Malformed { .. } => return .BadRequest("malformed callback query")
+        }
+        if param.key == "code" { code = move param.value }
+        else if param.key == "state" { state = move param.value }
+        else if param.key == "error" { oauth_err = move param.value }
+    }
+    if !oauth_err.is_empty() { return .Denied("authorization denied") }
+    let sb: [u8] = state
+    let eb: [u8] = expected_state
+    if state.is_empty() || !std.crypto.ct_eq(sb, eb) { return .BadRequest("state mismatch") }
+    if code.is_empty() || code.len() > 2048 || !token_valid(code) { return .BadRequest("missing authorization code") }
+    .Code(move code)
+}
+
+fn parse_manual_callback(input: str, expected_redirect: str, expected_state: str) -> CallbackResult {
+    let trimmed = input.trim()
+    if trimmed.len() >= 2 && trimmed.starts_with("\"") && trimmed.ends_with("\"") {
+        trimmed = trimmed[1..trimmed.len() - 1].trim()
+    }
+    let got = std.url.parse_view(trimmed) catch { std.Malformed { .. } => return .BadRequest("invalid callback URL") }
+    let want = std.url.parse_view(expected_redirect) catch { std.Malformed { .. } => return .BadRequest("invalid redirect URI") }
+    if !std.text.eq_ignore_ascii_case(got.scheme, want.scheme)
+        || !std.text.eq_ignore_ascii_case(got.host, want.host)
+        || got.port != want.port
+        || got.path != want.path {
+        return .BadRequest("callback URL does not match configured redirect URI")
+    }
+    let .Some(q) = got.query else { return .BadRequest("callback URL has no query parameters") }
+    verify_callback_query(q.to_owned(), expected_state)
+}
+
+fn parse_http_callback(raw: str, expected_path: str, expected_state: str) -> CallbackResult {
+    let end = raw.find("\n") catch { NotFound {} => raw.len() }
+    let line = raw[0..end].trim()
+    let parts = line.split(" ")
+    if parts.len() != 3 || !parts[2].starts_with("HTTP/1.") { return .BadRequest("malformed HTTP request") }
+    if parts[0] != "GET" { return .BadRequest("method not allowed") }
+    let target = parts[1]
+    let path = target.clone()
+    let query = ""
+    let qpos: Option<u64> = try target.find("?")
+    if qpos is .Some(i) {
+        path = target[0..i].clone()
+        query = target[i + 1..target.len()].clone()
+    }
+    if path != expected_path { return .Ignore }
+    verify_callback_query(query, expected_state)
+}
+
+priv fn http_reply(status: str, body: str) -> str {
+    let len = body.len()
+    "HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: $len\r\n\r\n$body"
+}
+
+priv fn send_all_nonblocking(fd: std.os.Fd, text: str, timeout_ms: u64) -> bool
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    let tx = std.bytes.Bytes.with_capacity(text.len())
+    tx.push_str(text)
+    let poller = std.sys.Poll.open() catch { std.sys.IoError { .. } => return false }
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: 2 }, std.sys.Interest.of(.Writable)) catch { std.sys.IoError { .. } => return false }
+    defer { let _ = try std.sys.Poll.deregister_fd(mut poller, fd.borrow()) }
+    let events = Vec.new<std.sys.PollEvent>()
+    let timer = std.time.Timer.start()
+    let sent: u64 = 0
+    while sent < tx.len() {
+        let elapsed = timer.elapsed_ms()
+        if elapsed >= timeout_ms { return false }
+        let n = std.sys.Net.send_from(fd, tx, sent) catch {
+            std.sys.IoError { kind, .. } if kind is .WouldBlock => {
+                let rem = (timeout_ms - elapsed) * 1_000_000
+                let _ = std.sys.Poll.wait(mut poller, mut events, .Some(std.num.min<u64>(rem, 250_000_000))) catch { std.sys.IoError { .. } => return false }
+                continue
+            }
+            std.sys.IoError { .. } => return false
+        }
+        if n == 0 { return false }
+        sent += n
+    }
+    true
+}
+
+priv fn read_http_request(fd: std.os.Fd, timeout_ms: u64) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ImportError } {
+    let poller = std.sys.Poll.open() catch { _ => fail .Unreadable }
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) catch { _ => fail .Unreadable }
+    defer { let _ = try std.sys.Poll.deregister_fd(mut poller, fd.borrow()) }
+    let events = Vec.new<std.sys.PollEvent>()
+    let buf = std.bytes.Bytes.with_capacity(2048)
+    let timer = std.time.Timer.start()
+    while buf.len() < BNET_MAX_CALLBACK_BYTES {
+        let elapsed = timer.elapsed_ms()
+        if elapsed >= timeout_ms { break }
+        let room = BNET_MAX_CALLBACK_BYTES - buf.len()
+        let n = std.sys.Net.recv_upto(fd, mut buf, room) catch {
+            std.sys.IoError { kind, .. } if kind is .WouldBlock => {
+                let rem = (timeout_ms - elapsed) * 1_000_000
+                let _ = std.sys.Poll.wait(mut poller, mut events, .Some(std.num.min<u64>(rem, 250_000_000))) catch { std.sys.IoError { .. } => fail .Unreadable }
+                continue
+            }
+            _ => fail .Unreadable
+        }
+        if n == 0 { break }
+        let text: Option<str> = try buf.to_str()
+        if text is .Some(s) && (s.contains("\r\n\r\n") || s.contains("\n\n")) { return move s }
+    }
+    buf.to_str() catch { _ => fail .Invalid }
+}
+
+fn wait_loopback_on(listener: std.os.Fd, expected_path: str, expected_state: str, timeout_ms: u64) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { ImportError } {
+    std.sys.Net.set_nonblocking(listener, true) catch { _ => fail .Unreadable }
+    let poller = std.sys.Poll.open() catch { _ => fail .Unreadable }
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable)) catch { _ => fail .Unreadable }
+    defer { let _ = try std.sys.Poll.deregister_fd(mut poller, listener.borrow()) }
+    let events = Vec.new<std.sys.PollEvent>()
+    let timer = std.time.Timer.start()
+    loop {
+        let elapsed = timer.elapsed_ms()
+        if elapsed >= timeout_ms { fail .Unreadable }
+        let client = std.sys.Net.accept_nonblocking(listener) catch {
+            std.sys.IoError { kind, .. } if kind is .WouldBlock => {
+                let rem = (timeout_ms - elapsed) * 1_000_000
+                let _ = std.sys.Poll.wait(mut poller, mut events, .Some(std.num.min<u64>(rem, 500_000_000))) catch { std.sys.IoError { .. } => fail .Unreadable }
+                continue
+            }
+            _ => fail .Unreadable
+        }
+        defer std.sys.Net.close_quiet(move client)
+        let req: Option<str> = try read_http_request(client, 5000)
+        let .Some(raw) = req else {
+            let _ = send_all_nonblocking(client, http_reply("400 Bad Request", "<!doctype html><title>WoWthing Desktop</title><p>Invalid request.</p>"), 2000)
+            continue
+        }
+        match parse_http_callback(raw, expected_path, expected_state) {
+            .Ignore => {
+                let _ = send_all_nonblocking(client, http_reply("404 Not Found", "<!doctype html><title>WoWthing Desktop</title><p>Not found.</p>"), 2000)
+            }
+            .Code(code) => {
+                let _ = send_all_nonblocking(client, http_reply("200 OK", "<!doctype html><meta charset=utf-8><title>WoWthing Desktop</title><h1>Battle.net connected</h1><p>Authorization complete. You may close this tab and return to WoWthing Desktop.</p>"), 3000)
+                return move code
+            }
+            .Denied(_) => {
+                let _ = send_all_nonblocking(client, http_reply("400 Bad Request", "<!doctype html><meta charset=utf-8><title>WoWthing Desktop</title><h1>Authorization cancelled</h1><p>Battle.net did not grant access. You may close this tab.</p>"), 3000)
+                fail .Unreadable
+            }
+            .BadRequest(_) => {
+                let _ = send_all_nonblocking(client, http_reply("400 Bad Request", "<!doctype html><meta charset=utf-8><title>WoWthing Desktop</title><h1>Invalid callback</h1><p>State check failed. Restart login from WoWthing Desktop.</p>"), 3000)
+                fail .Invalid
+            }
+        }
+    }
+}
+
+priv fn safe_authorize_url(url: str) -> bool {
+    if !url.starts_with("$BNET_OAUTH_AUTHORIZE?") || url.len() > 4096 { return false }
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b < 33 || b > 126 || b == '\'' || b == '"' || b == '`' || b == '$' { return false }
+    }
+    true
+}
+
+priv fn open_browser_url(url: str) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if !safe_authorize_url(url) { return false }
+    if std.os.target() is .Windows {
+        let sys = std.sys.Env.var("SystemRoot") ?? ""
+        if sys.is_empty() { return false }
+        let cmd = std.sys.command("$sys\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+        cmd.args = ["-NoProfile", "-NonInteractive", "-Command", "Start-Process '$url'"]
+        cmd.stdout = std.sys.Stream.Null
+        cmd.stderr = std.sys.Stream.Null
+        cmd.timeout_ns = 5_000_000_000
+        let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+        return ran is .Some(_)
+    }
+    let display = std.sys.Env.var("DISPLAY") ?? ""
+    let wayland = std.sys.Env.var("WAYLAND_DISPLAY") ?? ""
+    if display.is_empty() && wayland.is_empty() { return false }
+    if !(std.sys.Fs.exists("/usr/bin/xdg-open") ?? false) { return false }
+    let cmd = std.sys.command("/usr/bin/xdg-open")
+    cmd.args = [url.clone()]
+    cmd.stdout = std.sys.Stream.Null
+    cmd.stderr = std.sys.Stream.Null
+    cmd.timeout_ns = 5_000_000_000
+    let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    ran is .Some(_)
+}
+
+priv fn token_summary(t: BnetToken, now: i64, include_user_fields: bool) -> std.json.Value {
+    let present = !t.accessToken.is_empty()
+    let valid = t.usable(now)
+    let remaining = if present && t.expiresAt > now { t.expiresAt - now } else { 0 }
+    let obj = std.json.object()
+    obj.push("present", jbool(present))
+    obj.push("valid", jbool(valid))
+    obj.push("expired", jbool(present && !valid))
+    obj.push("expiresAt", if t.expiresAt > 0 { jint(t.expiresAt) } else { .Null })
+    obj.push("expiresIn", jint(remaining))
+    if !t.scope.is_empty() { obj.push("scope", jtext(t.scope)) }
+    if include_user_fields {
+        obj.push("hasRefreshToken", jbool(!t.refreshToken.is_empty()))
+        if !t.battleTag.is_empty() { obj.push("battleTag", jtext(t.battleTag)) }
+    }
+    obj.finish()
+}
+
+fn bnet_status(root: str, now: i64) -> std.json.Value needs { std.sys.Fs, std.sys.Env } {
+    let client: Option<BnetClient> = try load_bnet_client(root)
+    let tokens = load_tokens_or_empty(root)
+    let pending: Option<PendingOAuth> = try load_pending_oauth(root)
+    let env_token = token_valid((std.sys.Env.var("WOWTHING_BNET_TOKEN") ?? "").trim())
+    let out = std.json.object()
+    out.push("clientConfigured", jbool(client is .Some(_)))
+    out.push("redirectUri", jtext(match client { .Some(c) => c.redirectUri.clone(), .None => BNET_DEFAULT_REDIRECT.clone() }))
+    out.push("envTokenPresent", jbool(env_token))
+    out.push("pendingLogin", jbool(match pending { .Some(p) => p.expiresAt > now, .None => false }))
+    out.push("user", token_summary(tokens.user, now, true))
+    out.push("app", token_summary(tokens.app, now, false))
+    out.finish()
+}
+
+fn bnet_config_save(root: str, input: BnetClient, verify_app: bool, now: i64)
+    -> std.json.Value needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    let uri = if input.redirectUri.trim().is_empty() { BNET_DEFAULT_REDIRECT.clone() } else { input.redirectUri.trim() }
+    let client = BnetClient {
+        clientId: input.clientId.trim(),
+        clientSecret: input.clientSecret.trim(),
+        redirectUri: move uri,
+    }
+    save_bnet_client(root, client)?
+    if verify_app {
+        let app_tok = exchange_client_credentials(client, now)?
+        let tokens = load_tokens_or_empty(root)
+        tokens.app = move app_tok
+        save_bnet_tokens(root, tokens)?
+    }
+    bnet_status(root, now)
+}
+
+fn bnet_app_auth(root: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    let client = load_bnet_client(root)?
+    let app_tok = exchange_client_credentials(client, now)?
+    let tokens = load_tokens_or_empty(root)
+    tokens.app = move app_tok
+    save_bnet_tokens(root, tokens)?
+    bnet_status(root, now)
+}
+
+fn bnet_start_manual(root: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Random } fails { ImportError } {
+    let client = load_bnet_client(root)?
+    let state = random_url_token(24)?
+    let verifier = random_url_token(32)?
+    let challenge = pkce_challenge(verifier)
+    let url = build_authorize_url(AuthorizeRequest {
+        clientId: client.clientId.clone(),
+        redirectUri: client.redirectUri.clone(),
+        scope: BNET_DEFAULT_SCOPE.clone(),
+        state: state.clone(),
+        challenge: move challenge,
+    })?
+    let pending = PendingOAuth {
+        state: move state,
+        verifier: move verifier,
+        redirectUri: client.redirectUri.clone(),
+        scope: BNET_DEFAULT_SCOPE.clone(),
+        createdAt: now,
+        expiresAt: now + BNET_PENDING_TTL,
+    }
+    save_pending_oauth(root, pending)?
+    let out = std.json.object()
+    out.push("authorizeUrl", jtext(url))
+    out.push("redirectUri", jtext(client.redirectUri))
+    out.push("scope", jtext(BNET_DEFAULT_SCOPE))
+    out.push("expiresAt", jint(now + BNET_PENDING_TTL))
+    out.finish()
+}
+
+fn bnet_complete_manual(root: str, callback_url: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    let client = load_bnet_client(root)?
+    let pending = load_pending_oauth(root)?
+    if pending.expiresAt <= now {
+        remove_if_exists("$root/bnet/pending.json")?
+        fail .Changed
+    }
+    let code = match parse_manual_callback(callback_url, pending.redirectUri, pending.state) {
+        .Code(c) => move c
+        .Denied(_) => { remove_if_exists("$root/bnet/pending.json")?; fail .Unreadable }
+        _ => fail .Invalid
+    }
+    remove_if_exists("$root/bnet/pending.json")?
+    let grant = CodeGrant {
+        code: move code,
+        redirectUri: pending.redirectUri.clone(),
+        verifier: pending.verifier.clone(),
+        scope: pending.scope.clone(),
+    }
+    let user_tok = exchange_auth_code(client, grant, now)?
+    let tokens = load_tokens_or_empty(root)
+    tokens.user = move user_tok
+    save_bnet_tokens(root, tokens)?
+    bnet_status(root, now)
+}
+
+fn bnet_login_interactive(root: str, open_browser: bool, timeout_secs: u64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Stdio }
+    fails { ImportError } {
+    let client = load_bnet_client(root)?
+    let target = parse_redirect(client.redirectUri)?
+    if !target.loopback { fail .Invalid }
+    let state = random_url_token(24)?
+    let verifier = random_url_token(32)?
+    let challenge = pkce_challenge(verifier)
+    let url = build_authorize_url(AuthorizeRequest {
+        clientId: client.clientId.clone(),
+        redirectUri: client.redirectUri.clone(),
+        scope: BNET_DEFAULT_SCOPE.clone(),
+        state: state.clone(),
+        challenge: move challenge,
+    })?
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(target.port), std.sys.ListenOptions { reuse_addr: true, backlog: 8 }) catch { _ => fail .Unreadable }
+    defer std.sys.Net.close_quiet(move listener)
+    std.sys.Stdio.eprintln("Open this Battle.net authorization URL in your browser:")
+    std.sys.Stdio.eprintln(url)
+    if open_browser {
+        let _ = open_browser_url(url)
+    }
+    std.sys.Stdio.eprintln("Waiting for callback on ${target.uri} ...")
+    let code = wait_loopback_on(listener, target.path, state, timeout_secs * 1000)?
+    let done_at = clock_seconds()
+    let grant = CodeGrant {
+        code: move code,
+        redirectUri: target.uri.clone(),
+        verifier: move verifier,
+        scope: BNET_DEFAULT_SCOPE.clone(),
+    }
+    let user_tok = exchange_auth_code(client, grant, done_at)?
+    let tokens = load_tokens_or_empty(root)
+    tokens.user = move user_tok
+    save_bnet_tokens(root, tokens)?
+    bnet_status(root, done_at)
+}
+
+fn bnet_logout(root: str, remove_client: bool, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env } fails { ImportError } {
+    if root.is_empty() { fail .Invalid }
+    remove_if_exists("$root/bnet/tokens.json")?
+    remove_if_exists("$root/bnet/pending.json")?
+    if remove_client { remove_if_exists("$root/bnet/client.json")? }
+    bnet_status(root, now)
+}

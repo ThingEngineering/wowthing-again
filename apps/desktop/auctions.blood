@@ -93,11 +93,11 @@ fn market_report(q: Market, text: str) -> std.json.Value fails { ImportError } {
     result.finish()
 }
 
-fn auction_search(q: Market, file: str) -> std.json.Value
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+fn auction_search(root: str, q: Market, file: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
     if !file.is_empty() { return market_report(q, bounded_text(file)?)? }
-    if !token_valid(std.sys.Env.var("WOWTHING_BNET_TOKEN") ?? "") { fail .Empty }
+    let token = resolve_app_token(root, clock_seconds())?
     let path = if q.commodities { "auctions/commodities" } else { "connected-realm/${q.realm}/auctions" }
-    let raw = fetch_data("https://${q.area}.api.blizzard.com/data/wow/$path?namespace=dynamic-${q.area}", true)?
+    let raw = fetch_bearer("https://${q.area}.api.blizzard.com/data/wow/$path?namespace=dynamic-${q.area}", token)?
     market_report(q, raw)?
 }

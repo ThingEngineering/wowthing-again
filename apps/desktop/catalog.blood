@@ -111,27 +111,13 @@ priv fn check_part(part: str, raw: str) -> i64 fails { ImportError } {
 
 // Blood starts the OS HTTPS client directly, without a shell. Disable user
 // curl configuration. Only the public catalog follows HTTPS redirects.
-fn fetch_data(url: str, authenticated: bool) -> str needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+fn fetch_data(url: str) -> str needs { std.sys.Process, std.sys.Env } fails { ImportError } {
     let sys = std.sys.Env.var("SystemRoot") ?? ""
     let client = if sys.is_empty() { "/usr/bin/curl" } else { "$sys\\System32\\curl.exe" }
     let cmd = std.sys.command(client)
     cmd.timeout_ns = 100_000_000_000
     cmd.args = ["-q", "--fail", "--silent", "--compressed", "--proto", "=https", "--connect-timeout", "12",
-        "--max-time", "90", "--max-filesize", "67108864"]
-    if authenticated {
-        // curl 8.3+ expands the environment variable internally. The token is
-        // never interpolated into the command line, URL, persisted data or log.
-        cmd.args.push("--variable")
-        cmd.args.push("%WOWTHING_BNET_TOKEN")
-        cmd.args.push("--expand-header")
-        cmd.args.push("Authorization: Bearer {{WOWTHING_BNET_TOKEN}}")
-    } else {
-        cmd.args.push("--location")
-        cmd.args.push("--max-redirs")
-        cmd.args.push("3")
-    }
-    cmd.args.push("--url")
-    cmd.args.push(url.clone())
+        "--max-time", "90", "--max-filesize", "67108864", "--location", "--max-redirs", "3", "--url", url.clone()]
     let out = std.sys.Process.run(cmd) catch { _ => fail .Unreadable }
     if out.stdout.len() > 64 * 1024 * 1024 { fail .TooLarge }
     move out.stdout
@@ -143,7 +129,7 @@ priv fn stage_catalog(dest: str, source: str, c: Catalog) -> std.json.Value
     summary.push("locale", jtext(c.locale))
     for part in catalog_parts() {
         let raw = if source.is_empty() {
-            fetch_data("https://wowthing.org/api/$part-${c.locale}.00000000000000000000000000000000.json", false)?
+            fetch_data("https://wowthing.org/api/$part-${c.locale}.00000000000000000000000000000000.json")?
         } else { bounded_text("$source/$part.json")? }
         let count = check_part(part, raw)?
         if part == "item" { write_item_index(dest, raw)? }
@@ -151,7 +137,7 @@ priv fn stage_catalog(dest: str, source: str, c: Catalog) -> std.json.Value
         summary.push(part, jint(count))
     }
     let table = if source.is_empty() {
-        fetch_data("https://raw.githubusercontent.com/ThingEngineering/wow-dumps/main/enUS/itemmodifiedappearance.csv", false)?
+        fetch_data("https://raw.githubusercontent.com/ThingEngineering/wow-dumps/main/enUS/itemmodifiedappearance.csv")?
     } else { bounded_text("$source/itemmodifiedappearance.csv")? }
     let rows = read_appearance_table(table)?
     std.sys.Fs.write_atomic("$dest/itemmodifiedappearance.csv", table) catch { _ => fail .Storage }

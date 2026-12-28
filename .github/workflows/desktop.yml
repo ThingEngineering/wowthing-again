@@ -96,6 +96,15 @@ jobs:
           if ($market.lowestBuyout -ne 45000) { throw 'Auction mismatch' }
           $filtered = (.\dist\wowthing.exe --site examples/site.json home --settings examples/settings.json | Out-String) | ConvertFrom-Json
           if ($filtered.references.classes.'8' -ne 'Mage') { throw 'Account settings mismatch' }
+          $env:WOWTHING_BNET_CLIENT_ID = 'demo-client-id'
+          $env:WOWTHING_BNET_CLIENT_SECRET = 'demo-client-secret'
+          $cfg = (.\dist\wowthing.exe --bnet-config | Out-String) | ConvertFrom-Json
+          if (-not $cfg.clientConfigured) { throw 'OAuth config mismatch' }
+          $manual = (.\dist\wowthing.exe --bnet-login --manual | Out-String) | ConvertFrom-Json
+          if (-not $manual.authorizeUrl.StartsWith('https://oauth.battle.net/authorize?')) { throw 'OAuth authorize URL mismatch' }
+          Remove-Item Env:WOWTHING_BNET_CLIENT_ID, Env:WOWTHING_BNET_CLIENT_SECRET
+          $logout = (.\dist\wowthing.exe --bnet-logout --all | Out-String) | ConvertFrom-Json
+          if ($logout.clientConfigured -or $logout.pendingLogin) { throw 'OAuth logout mismatch' }
           Copy-Item ../../LICENSE, README.md, "$env:RUNNER_TEMP\toolchain\THIRD-PARTY-NOTICES.md", "$env:RUNNER_TEMP\toolchain\UNICODE-LICENSE.txt" dist/
           Copy-Item docs -Recurse -Destination dist/docs
           Copy-Item examples -Recurse -Destination dist/examples
@@ -123,6 +132,10 @@ jobs:
           dist/wowthing --find sources 5678 | jq -e '.total == 3'
           dist/wowthing --auctions eu 200 5678 examples/auctions.json | jq -e '.lowestBuyout == 45000'
           dist/wowthing --site examples/site.json home --settings examples/settings.json | jq -e '.references.classes."8" == "Mage"'
+          WOWTHING_BNET_CLIENT_ID=demo-client-id WOWTHING_BNET_CLIENT_SECRET=demo-client-secret dist/wowthing --bnet-config | jq -e '.clientConfigured == true'
+          dist/wowthing --bnet-login --manual | jq -e '.authorizeUrl | startswith("https://oauth.battle.net/authorize?")'
+          dist/wowthing --bnet-status | jq -e '.clientConfigured == true and .pendingLogin == true'
+          dist/wowthing --bnet-logout --all | jq -e '.clientConfigured == false and .pendingLogin == false'
           # A failed refresh must leave both snapshots usable.
           mkdir "$RUNNER_TEMP/partial"
           cp examples/catalog/{static,item}.json examples/bnet/{profile,mounts}.json "$RUNNER_TEMP/partial/"

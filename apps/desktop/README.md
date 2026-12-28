@@ -77,20 +77,34 @@ For real data run `./wowthing --sync frFR` without a folder. Replace `frFR` with
 
 Missing scans and empty Collector lists remain unknown. An explicitly empty Web or Battle.net collection counts as empty. A pet species counts once and reports copies and highest level. Set completion groups alternatives by equipment slot and applies class, faction and quality restrictions. Collector set ownership uses `transmogSourcesSquishV2` and the public source table. Its legacy appearance list remains available in the raw report. Counts cover the selected catalog and can differ from the site's curated groups and personal filters.
 
-### Battle.net and auctions
+### Battle.net OAuth and auctions
 
 ```sh
+./wowthing --bnet-config --client-id-file /path/to/client_id --client-secret-file /path/to/client_secret --verify
+./wowthing --bnet-login --sync eu
+./wowthing --bnet-status
 ./wowthing --bnet eu examples/bnet
 ./wowthing --profile eu
 ./wowthing --collection pets owned --bnet eu
 ./wowthing --auctions eu 200 5678 examples/auctions.json
 ```
 
+Register `http://127.0.0.1:49173/oauth/callback` in the [Battle.net Developer Portal](https://develop.battle.net/access/clients), then configure your client once with `--bnet-config` (using `--client-id-file`/`--client-secret-file` or `WOWTHING_BNET_CLIENT_ID`/`WOWTHING_BNET_CLIENT_SECRET`). Pass `--verify` or run `--bnet-app-auth` to test the client-credentials grant immediately. Secrets and tokens are stored under `<data_dir>/bnet/` (`0700` directory, `0600` atomic files on POSIX) and passed to the OS `curl` binary exclusively via stdin (`-K -`), never on the command line or in status output.
+
+For user account data (`wow.profile` and `openid` scopes), run `--bnet-login` on a desktop to open the browser and receive the loopback callback on `127.0.0.1:49173` with `state` and PKCE S256 verification. On a headless or remote host, use the two-step flow:
+
+```sh
+./wowthing --bnet-login --manual
+./wowthing --bnet-complete --sync eu   # reads the redirected callback URL from stdin (or --callback-file PATH)
+```
+
+Use `--bnet-status` to inspect token validity without exposing secrets, and `--bnet-logout` (`--all` to also delete saved client credentials) to clear stored auth state.
+
 The folder import accepts `profile.json`, `mounts.json`, `pets.json`, `heirlooms.json`, `toys.json` and `transmogs.json` from the account profile API. It writes one normalized snapshot per region after validating all six responses. `--profile REGION` reads this local snapshot. With a catalog and roster present it can link a character by region, realm or connected realm, and the hexadecimal character ID in the GUID. It keeps Web IDs separate and leaves the roster unchanged.
 
 `--auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]` aggregates prices in copper. The file can be a saved Blizzard auctions response or a WoWthing Web `auctions/specific` array. Use the connected realm ID from `--find realms`. For regional commodities the price is per unit. Bid-only listings are separate. The black market uses its own Collector report.
 
-Omitting the folder or file for `--bnet` or `--auctions` requests live Blizzard data in `eu`, `us`, `kr` or `tw`. Online queries require the OS curl executable and [curl 8.3+ variable expansion](https://curl.se/docs/manpage.html#--variable) for authenticated requests. The app reads an existing access token from the process environment variable `WOWTHING_BNET_TOKEN`. Account data requires [user authorization with the wow.profile scope](https://us.forums.blizzard.com/en/blizzard/t/world-of-warcraft-api-update-visions-of-nzoth/3461). Interactive login and token refresh are still pending. Keep client secrets out of the app, the command line and sample files. Clear the variable after use. Each input is limited to 64 MiB, which can exclude large auction markets.
+Omitting the folder or file for `--bnet` or `--auctions` requests live Blizzard data in `eu`, `us`, `kr` or `tw` using the OS `curl` executable over HTTPS (without following redirects on authenticated calls). `--bnet` uses `WOWTHING_BNET_TOKEN` if set, otherwise the saved user OAuth token (refreshing automatically when a refresh token is present). `--auctions` uses `WOWTHING_BNET_TOKEN` if set, otherwise caches and renews a `client_credentials` app token automatically from your configured client. Keep client secrets and tokens out of Git, the command line and sample files. Each input is limited to 64 MiB, which can exclude large auction markets.
 
 ### Read a saved WoWthing Web response
 

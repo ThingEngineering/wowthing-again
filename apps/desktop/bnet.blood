@@ -21,12 +21,18 @@ fn token_valid(token: str) -> bool {
     true
 }
 
-priv fn bnet_part(area: str, folder: str, part: str) -> std.json.Value
+priv struct BnetSource {
+    area: str
+    folder: str
+    token: str
+}
+
+priv fn bnet_part(src: BnetSource, part: str) -> std.json.Value
     needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
-    if !folder.is_empty() { return catalog_files(folder, part)? }
+    if !src.folder.is_empty() { return catalog_files(src.folder, part)? }
     let endpoint = if part == "profile" { "" } else { "/collections/$part" }
-    let url = "https://$area.api.blizzard.com/profile/user/wow$endpoint?namespace=profile-$area"
-    let text = fetch_data(url, true)?
+    let url = "https://${src.area}.api.blizzard.com/profile/user/wow$endpoint?namespace=profile-${src.area}"
+    let text = fetch_bearer(url, src.token)?
     std.json.Value.parse(text) catch { _ => fail .Invalid }
 }
 
@@ -139,15 +145,16 @@ fn bnet_cache(root: str, area: str) -> std.json.Value needs { std.sys.Fs } fails
 fn bnet_sync(root: str, area: str, folder: str) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } fails { ImportError } {
     if root.is_empty() || region_id(area) == 0 { fail .Invalid }
-    if folder.is_empty() && !token_valid(std.sys.Env.var("WOWTHING_BNET_TOKEN") ?? "") { fail .Empty }
-    let profile = bnet_part(area, folder, "profile")?
+    let token = if folder.is_empty() { resolve_user_token(root, clock_seconds())? } else { "" }
+    let src = BnetSource { area: area.clone(), folder: folder.clone(), token: move token }
+    let profile = bnet_part(src, "profile")?
     let roster = bnet_roster(profile)?
     let account = std.json.object()
     let summary = std.json.object()
     summary.push("region", jtext(area))
     summary.push("characters", jint(roster.len().to_i64()))
     for part in ["mounts", "pets", "toys", "heirlooms", "transmogs"] {
-        let response = bnet_part(area, folder, part)?
+        let response = bnet_part(src, part)?
         let field = if part == "transmogs" { "slots" } else { part.clone() }
         let rows = jget(response, field)
         let data = match part {
@@ -175,12 +182,8 @@ fn bnet_sync(root: str, area: str, folder: str) -> std.json.Value
     snapshot.push("importedAt", jint(clock_seconds()))
     snapshot.push("characters", roster)
     snapshot.push("account", account.finish())
-    std.sys.Fs.make_dir_all(root) catch { _ => fail .Storage }
-    if !(std.sys.Fs.exists("$root/bnet") ?? false) {
-        std.sys.Fs.create_dir_mode("$root/bnet", 448) catch { _ => fail .Storage }
-    }
     let encoded = std.json.encode(snapshot.finish())
     if encoded.len() > 67108864 { fail .TooLarge }
-    std.sys.Fs.write_atomic("$root/bnet/$area.json", encoded) catch { _ => fail .Storage }
+    write_private_file(root, "$area.json", encoded)?
     summary.finish()
 }

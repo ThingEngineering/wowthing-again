@@ -1,0 +1,137 @@
+namespace wowthing
+
+test "PKCE S256 challenge matches RFC 7636 Appendix B and authorize URL encodes params" {
+    let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    assert pkce_challenge(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+    let url = build_authorize_url(AuthorizeRequest {
+        clientId: "client123", redirectUri: BNET_DEFAULT_REDIRECT, scope: BNET_DEFAULT_SCOPE,
+        state: "st_1", challenge: pkce_challenge(verifier),
+    })?
+    assert url.starts_with("https://oauth.battle.net/authorize?")
+    assert url.contains("client_id=client123")
+    assert url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A49173%2Foauth%2Fcallback")
+    assert url.contains("response_type=code")
+    assert url.contains("scope=wow.profile%20openid")
+    assert url.contains("state=st_1")
+    assert url.contains("code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    assert url.contains("code_challenge_method=S256")
+    assert safe_authorize_url(url)
+    assert (try build_authorize_url(AuthorizeRequest { clientId: "bad:id", redirectUri: BNET_DEFAULT_REDIRECT, scope: "wow.profile", state: "st", challenge: "ch" })) is .Err(.Invalid)
+    assert (try build_authorize_url(AuthorizeRequest { clientId: "ok", redirectUri: "http://example.com/cb", scope: "wow.profile", state: "st", challenge: "ch" })) is .Err(.Invalid)
+}
+
+test "redirect URI validation allows loopback http with port and https without query" {
+    let local = parse_redirect("http://127.0.0.1:49173/oauth/callback")?
+    assert local.loopback && local.port == 49173u16 && local.path == "/oauth/callback"
+    let host = parse_redirect("http://localhost:8080/cb")?
+    assert host.loopback && host.port == 8080u16 && host.path == "/cb"
+    let tls = parse_redirect("https://example.org/auth/callback")?
+    assert !tls.loopback && tls.path == "/auth/callback"
+    assert (try parse_redirect("http://127.0.0.1/oauth/callback")) is .Err(.Invalid)
+    assert (try parse_redirect("http://127.0.0.1:0/oauth/callback")) is .Err(.Invalid)
+    assert (try parse_redirect("http://127.0.0.1:49173/oauth/callback?a=1")) is .Err(.Invalid)
+    assert (try parse_redirect("http://user@127.0.0.1:49173/oauth/callback")) is .Err(.Invalid)
+    assert (try parse_redirect("javascript:alert(1)")) is .Err(.Invalid)
+}
+
+test "curl stdin configs escape quotes and reject control characters" {
+    let bearer = curl_config_bearer("https://eu.api.blizzard.com/profile/user/wow?namespace=profile-eu", "tok_123")?
+    assert bearer.contains("header = \"Authorization: Bearer tok_123\"")
+    assert bearer.contains("url = \"https://eu.api.blizzard.com/profile/user/wow?namespace=profile-eu\"")
+    assert (try curl_config_bearer("http://eu.api.blizzard.com/profile", "tok")) is .Err(.Invalid)
+    assert (try curl_config_bearer("https://eu.api.blizzard.com/p", "bad\ntoken")) is .Err(.Invalid)
+    let client = BnetClient { clientId: "id_abc", clientSecret: "sec\"\\xyz", redirectUri: BNET_DEFAULT_REDIRECT }
+    let cfg = curl_config_token(client, "grant_type=client_credentials")?
+    assert cfg.contains("request = \"POST\"")
+    assert cfg.contains("user = \"id_abc:sec\\\"\\\\xyz\"")
+    assert cfg.contains("data = \"grant_type=client_credentials\"")
+    assert (try curl_quote("line1\nline2")) is .Err(.Invalid)
+}
+
+test "callback parsers verify constant-time state, reject errors, and match redirect URI" {
+    let ok = parse_http_callback("GET /oauth/callback?code=AUTH_CODE_1&state=STATE_OK HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", "/oauth/callback", "STATE_OK")
+    assert ok == .Code("AUTH_CODE_1")
+    assert parse_http_callback("GET /favicon.ico HTTP/1.1\r\n\r\n", "/oauth/callback", "STATE_OK") == .Ignore
+    assert parse_http_callback("POST /oauth/callback?code=A&state=STATE_OK HTTP/1.1\r\n\r\n", "/oauth/callback", "STATE_OK") is .BadRequest(_)
+    assert parse_http_callback("GET /oauth/callback?code=A&state=WRONG HTTP/1.1\r\n\r\n", "/oauth/callback", "STATE_OK") is .BadRequest(_)
+    assert parse_http_callback("GET /oauth/callback?error=access_denied&state=STATE_OK HTTP/1.1\r\n\r\n", "/oauth/callback", "STATE_OK") is .Denied(_)
+
+    let manual = parse_manual_callback("  \"http://127.0.0.1:49173/oauth/callback?state=S1&code=C%2B1\" \n", BNET_DEFAULT_REDIRECT, "S1")
+    assert manual == .Code("C+1")
+    assert parse_manual_callback("http://127.0.0.1:9999/oauth/callback?state=S1&code=C1", BNET_DEFAULT_REDIRECT, "S1") is .BadRequest(_)
+    assert parse_manual_callback("http://127.0.0.1:49173/oauth/callback?state=BAD&code=C1", BNET_DEFAULT_REDIRECT, "S1") is .BadRequest(_)
+}
+
+test "loopback OAuth server ignores favicon requests and returns verified code" {
+    provide { std.sys.Host } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { reuse_addr: true, backlog: 8 })?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        let c1 = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        defer std.sys.Net.close_quiet(move c1)
+        std.sys.Net.send(c1, b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")?
+
+        let c2 = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        defer std.sys.Net.close_quiet(move c2)
+        std.sys.Net.send(c2, b"GET /oauth/callback?code=LIVE_TEST_CODE&state=NONCE_42 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")?
+
+        let code = wait_loopback_on(listener, "/oauth/callback", "NONCE_42", 5000)?
+        assert code == "LIVE_TEST_CODE"
+
+        let r1 = std.bytes.Bytes.new()
+        let _ = std.sys.Net.recv(c1, mut r1)?
+        assert r1.to_str()?.starts_with("HTTP/1.1 404 Not Found")
+
+        let r2 = std.bytes.Bytes.new()
+        let _ = std.sys.Net.recv(c2, mut r2)?
+        let resp2 = r2.to_str()?
+        assert resp2.starts_with("HTTP/1.1 200 OK")
+        assert resp2.contains("Content-Security-Policy: default-src 'none'")
+    }
+}
+
+test "OAuth token parsing, private storage, status redaction and logout work offline" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-oauth-")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+
+        let now: i64 = 1_750_000_000
+        let tok = parse_token_response(r#"{"access_token":"SECRET_TOK_VALUE","token_type":"bearer","expires_in":86399,"scope":"wow.profile openid","refresh_token":"SECRET_REF_VALUE","sub":"999"}"#, now, "wow.profile")?
+        assert tok.usable(now) && tok.usable(now + 86300) && !tok.usable(now + 86350)
+        assert tok.refreshToken == "SECRET_REF_VALUE"
+        assert (try parse_token_response(r#"{"access_token":"x","token_type":"mac","expires_in":100}"#, now, "")) is .Err(.Invalid)
+        assert (try parse_token_response(r#"{"access_token":"x","token_type":"bearer","expires_in":0}"#, now, "")) is .Err(.Invalid)
+
+        let saved = bnet_config_save(root, BnetClient { clientId: "CLIENT_ID_VAL", clientSecret: "SUPER_SECRET_VAL", redirectUri: "" }, false, now)?
+        assert jget(saved, "clientConfigured") == jbool(true)
+        assert !saved.encode().contains("SUPER_SECRET_VAL")
+
+        let manual = bnet_start_manual(root, now)?
+        let auth_url = field_text(manual, "authorizeUrl")
+        assert auth_url.starts_with("https://oauth.battle.net/authorize?")
+        assert !auth_url.contains("SUPER_SECRET_VAL")
+        assert jget(bnet_status(root, now), "pendingLogin") == jbool(true)
+
+        let tokens = BnetTokens { user: tok }
+        tokens.user.battleTag = "Hero#1234"
+        save_bnet_tokens(root, tokens)?
+
+        let st = bnet_status(root, now)
+        let encoded = st.encode()
+        assert !encoded.contains("SECRET_TOK_VALUE") && !encoded.contains("SECRET_REF_VALUE") && !encoded.contains("SUPER_SECRET_VAL")
+        assert at_path(st, "user/valid") == jbool(true)
+        assert at_path(st, "user/hasRefreshToken") == jbool(true)
+        assert at_path(st, "user/battleTag") == jtext("Hero#1234")
+        assert resolve_user_token(root, now)? == "SECRET_TOK_VALUE"
+
+        let after_logout = bnet_logout(root, false, now)?
+        assert jget(after_logout, "clientConfigured") == jbool(true)
+        assert at_path(after_logout, "user/present") == jbool(false)
+        assert jget(after_logout, "pendingLogin") == jbool(false)
+
+        let after_wipe = bnet_logout(root, true, now)?
+        assert jget(after_wipe, "clientConfigured") == jbool(false)
+    }
+}

@@ -9,7 +9,7 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 * **Collector** lit la dernière sauvegarde importée avec `--import`. Les rapports bruts restent accessibles sans catalogue.
 * **Web** lit une réponse JSON du site avec `--site`. Les réglages facultatifs restent liés au fichier choisi.
 * **Catalogue** utilise sept fichiers publics de WoWthing et la table des apparences de [wow-dumps](https://github.com/ThingEngineering/wow-dumps). Une mise à jour complète avec `--sync frFR` permet ensuite les recherches locales.
-* **Battle.net** traite un profil et cinq réponses de collections avec `--bnet`, depuis un dossier ou à l’aide d’un jeton existant. Les tests reproductibles utilisent des réponses synthétiques.
+* **Battle.net** gère la configuration OAuth (`--bnet-config`), la connexion interactive avec `state` et PKCE S256 (`--bnet-login` ou flux en deux étapes `--bnet-login --manual` / `--bnet-complete`), les jetons applicatifs `client_credentials` (`--bnet-app-auth`, renouvelés automatiquement pour `--auctions`) ainsi que le profil et les cinq réponses de collections avec `--bnet`. Les secrets et jetons transitent uniquement via stdin vers `curl` (`-K -`) et sont stockés en mode `0600` dans `bnet/`. Les tests reproductibles utilisent des réponses synthétiques et un serveur loopback local.
 
 | Rubrique | Disponible | À compléter pour la parité |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 
 ## Ce qui reste à vérifier
 
-1. **Identité et synchronisation**. La connexion interactive Battle.net, le renouvellement des jetons et la synchronisation privée avec le site restent à développer. Les identifiants internes du site sont conservés séparément. Le rapprochement local ne modifie aucun personnage.
+1. **Identité et synchronisation**. La connexion OAuth Battle.net (boucle locale `127.0.0.1:49173` + mode manuel en deux étapes, PKCE S256 et jetons `client_credentials`) est en place en ligne de commande. L’intégration dans l’interface graphique, les endpoints par personnage (équipement, hauts faits, quêtes, réputations) et la synchronisation privée avec le site restent à développer. Les identifiants internes du site sont conservés séparément. Le rapprochement local ne modifie aucun personnage.
 2. **Couverture des données**. Une liste absente ou vide du Collector laisse la progression inconnue. Un export Web explicitement vide ou une réponse Battle.net vide peut établir une collection vide. Le catalogue peut être plus récent que la sauvegarde et contenir du contenu indisponible.
 3. **Comparaison avec le site**. L’import d’une vraie sauvegarde a permis de vérifier le décodage des sources et des inventaires. Il reste à comparer des relevés simultanés du même compte, avec les mêmes préférences et la même version du jeu, puis à vérifier les changements de semaine et les comptes multiples.
 4. **Réseau et plateformes**. Les tests automatisés utilisent des exemples locaux et vérifient les deux exécutables. Les requêtes authentifiées et les marchés dépassant 64 Mio restent à valider ou à adapter. Les nouveaux écrans viendront après le travail fonctionnel.
