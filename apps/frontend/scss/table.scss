@@ -46,7 +46,10 @@ $table-striped-hl-bg: lighten($table-hl-bg, 3%);
         width: var(--calc-width);
 
         &.max-width {
-            max-width: calc(var(--calc-left) + var(--calc-right) + var(--max-width, var(--calc-width)));
+            max-width: calc(
+                var(--calc-left) + var(--calc-right) +
+                    var(--max-width, var(--calc-width))
+            );
         }
 
         &:first-child {

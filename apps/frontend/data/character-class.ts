@@ -75,11 +75,11 @@ export const classByArmorTypeString: Record<string, PlayableClass[]> = Object.fr
     Object.entries(classByArmorType).map(([armorType, classes]) => [
         ArmorType[parseInt(armorType)].toLowerCase(),
         classes,
-    ]),
+    ])
 );
 
 export const classIdToArmorType: Record<number, ArmorType> = Object.fromEntries(
     Object.entries(classByArmorType)
         .map(([armorType, classIds]) => classIds.map((classId) => [classId, parseInt(armorType)]))
-        .flat(),
+        .flat()
 );

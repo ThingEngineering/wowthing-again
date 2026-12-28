@@ -497,15 +497,15 @@
         </div>
 
         <div class="radio-container border">
-            <Checkbox bind:value={$historyState.tooltipCombineSmall} name="tooltip_combine_small"
-                >Combine &lt;10k tooltip values</Checkbox
-            >
+            <Checkbox bind:value={$historyState.tooltipCombineSmall} name="tooltip_combine_small">
+                Combine &lt;10k tooltip values
+            </Checkbox>
         </div>
 
         <div class="radio-container border">
-            <Checkbox bind:value={$historyState.totalOnly} name="total_only"
-                >Only show total</Checkbox
-            >
+            <Checkbox bind:value={$historyState.totalOnly} name="total_only">
+                Only show total
+            </Checkbox>
         </div>
     </div>
 

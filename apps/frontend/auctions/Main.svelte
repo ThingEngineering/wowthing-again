@@ -26,6 +26,7 @@
                 loadDb: false,
                 loadJournal: false,
                 loadManual: false,
+                loadQuests: false,
             }),
         ]);
 

@@ -52,20 +52,26 @@
             <a
                 class="b-l m-l"
                 href="#/items/convertible"
-                use:active={{ path: /^\/items\/convertible/ }}>Convertible</a
+                use:active={{ path: /^\/items\/convertible/ }}
             >
+                Convertible
+            </a>
             <a href="#/items/tokens" use:active={{ path: /^\/items\/tokens/ }}>Tokens</a>
 
             {#if !sharedState.public}
-                <a class="b-l m-l" href="#/items/warbank" use:active={{ path: /^\/items\/warbank/ }}
-                    >Warbank</a
+                <a
+                    class="b-l m-l"
+                    href="#/items/warbank"
+                    use:active={{ path: /^\/items\/warbank/ }}
                 >
-                <a href="#/items/guild-banks" use:active={{ path: /^\/items\/guild-banks/ }}
-                    >Guild Banks</a
-                >
-                <a class="b-l m-l" href="#/items/search" use:active={{ path: /^\/items\/search/ }}
-                    >Search</a
-                >
+                    Warbank
+                </a>
+                <a href="#/items/guild-banks" use:active={{ path: /^\/items\/guild-banks/ }}>
+                    Guild Banks
+                </a>
+                <a class="b-l m-l" href="#/items/search" use:active={{ path: /^\/items\/search/ }}>
+                    Search
+                </a>
             {/if}
         </nav>
 
@@ -74,8 +80,9 @@
                 <Checkbox
                     name="current_expansion"
                     bind:value={browserState.current.convertible.includePurchases}
-                    >Include purchased items</Checkbox
                 >
+                    Include purchased items
+                </Checkbox>
             </div>
         {/if}
     </div>

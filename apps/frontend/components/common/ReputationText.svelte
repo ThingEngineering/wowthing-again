@@ -29,6 +29,6 @@
     }
 </style>
 
-<span class={`reputation${tier.tier}`}
-    >{toNiceNumber(tier.value)} / {toNiceNumber(tier.maxValue)}</span
->
+<span class={`reputation${tier.tier}`}>
+    {toNiceNumber(tier.value)} / {toNiceNumber(tier.maxValue)}
+</span>

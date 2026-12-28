@@ -96,7 +96,9 @@
                     {#if quest?.costs?.length > 0}
                         <td class={['costs', { faded: have }]}>
                             {#each quest.costs as { amount, currencyId, itemId }}
-                                {const text = $derived(`{priceShort:${amount}|${itemId ? itemId + 1000000 : currencyId}}`)}
+                                {const text = $derived(
+                                    `{priceShort:${amount}|${itemId ? itemId + 1000000 : currencyId}}`
+                                )}
                                 <ParsedText {text} />
                             {/each}
                         </td>
@@ -134,10 +136,11 @@
 
             {#if totalCosts.size > 0}
                 {#each totalCosts as costId}
-                    {const amount =
-                        $derived(costId > 1000000
+                    {const amount = $derived(
+                        costId > 1000000
                             ? character.getItemCount(costId - 1000000)
-                            : character.currencies?.[costId]?.quantity || 0)}
+                            : character.currencies?.[costId]?.quantity || 0
+                    )}
                     <ParsedText text={`{priceShort:${amount}|${costId}}`} />
                 {/each}
             {/if}

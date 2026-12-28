@@ -52,6 +52,9 @@
             padding: 0 calc(var(--padding-size) * 2);
         }
     }
+    .collection + .collection {
+        border-top: 1px solid var(--border-color);
+    }
 </style>
 
 <div class="wrapper-column">
@@ -65,31 +68,34 @@
                 <CheckboxInput
                     name="show_collected"
                     bind:value={browserState.current.everything.showCollected}
-                    >Collected</CheckboxInput
                 >
+                    Collected
+                </CheckboxInput>
             </button>
 
             <button>
                 <CheckboxInput
                     name="show_completed_groups"
                     bind:value={browserState.current.everything.showCompletedGroups}
-                    >Completed Groups</CheckboxInput
                 >
+                    Completed Groups
+                </CheckboxInput>
             </button>
 
             <button class="m-l">
                 <CheckboxInput
                     name="show_expensive_timewalking"
                     bind:value={browserState.current.vendors.showExpensiveTimewalking}
-                    >Timewalking $$$</CheckboxInput
                 >
+                    Timewalking $$$
+                </CheckboxInput>
             </button>
         </div>
     </div>
 
     {#if dbThings.length > 0}
         <div class="collection thing-container">
-            <SectionTitle title="Drops" count={stats.overall}>
+            <SectionTitle title="Drops and Rewards" count={stats.overall}>
                 <div class="stats flex-wrapper">
                     {#if stats.lfr.total > 0}
                         <div>

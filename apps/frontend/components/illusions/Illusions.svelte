@@ -76,8 +76,9 @@
             <CheckboxInput
                 name="highlight_missing"
                 bind:value={browserState.current.illusions.highlightMissing}
-                >Highlight missing</CheckboxInput
             >
+                Highlight missing
+            </CheckboxInput>
         </button>
 
         <!-- <span>Show:</span>

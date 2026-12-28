@@ -73,8 +73,6 @@
                     thingData.quality =
                         thing.quality || wowthingData.items.items.get(thing.id)?.quality || 0;
 
-                    if (group.name === 'Decor') console.log($state.snapshot(thing));
-
                     if (thing.type === RewardType.Decor) {
                         thingData.linkType = 'decor';
                         thingData.linkId = thing.id;

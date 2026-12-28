@@ -146,34 +146,36 @@
             <span>Show:</span>
 
             <button>
-                <Checkbox name="show_completed" bind:value={$achievementState.showCompleted}
-                    >Completed</Checkbox
-                >
+                <Checkbox name="show_completed" bind:value={$achievementState.showCompleted}>
+                    Completed
+                </Checkbox>
             </button>
 
             <button>
-                <Checkbox name="show_incomplete" bind:value={$achievementState.showIncomplete}
-                    >Incomplete</Checkbox
-                >
+                <Checkbox name="show_incomplete" bind:value={$achievementState.showIncomplete}>
+                    Incomplete
+                </Checkbox>
             </button>
 
             <button class="faction0 new-group">
-                <Checkbox name="show_alliance" bind:value={$achievementState.showAlliance}
-                    >Alliance</Checkbox
-                >
+                <Checkbox name="show_alliance" bind:value={$achievementState.showAlliance}>
+                    Alliance
+                </Checkbox>
             </button>
 
             <button class="faction1">
-                <Checkbox name="show_horde" bind:value={$achievementState.showHorde}>Horde</Checkbox
-                >
+                <Checkbox name="show_horde" bind:value={$achievementState.showHorde}>
+                    Horde
+                </Checkbox>
             </button>
 
             <button class="new-group">
                 <Checkbox
                     name="show_all_characters"
                     bind:value={$achievementState.showAllCharacters}
-                    >All character progress</Checkbox
                 >
+                    All character progress
+                </Checkbox>
             </button>
 
             {#if category && userState.achievements.categories[category.id]?.totalPoints}

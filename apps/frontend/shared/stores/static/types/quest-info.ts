@@ -6,7 +6,7 @@ export class StaticDataQuestInfo {
         public type: QuestInfoType,
         public flags: QuestInfoFlags,
         public professionId: number,
-        public name: string,
+        public name: string
     ) {}
 }
 export type StaticDataQuestInfoArray = ConstructorParameters<typeof StaticDataQuestInfo>;

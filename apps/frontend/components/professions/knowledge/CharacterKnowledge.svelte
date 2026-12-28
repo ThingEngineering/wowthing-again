@@ -46,9 +46,12 @@
 <td>
     {#if professions[profession]}
         {const [staticProfession, characterProfession] = $derived(professions[profession])}
-        {const staticSubProfession =
-            $derived(staticProfession.expansionSubProfession[expansionSlugMap[expansionSlug].id])}
-        {const charStats = $derived(characterProfession?.subProfessionTraitStats?.[staticSubProfession.id])}
+        {const staticSubProfession = $derived(
+            staticProfession.expansionSubProfession[expansionSlugMap[expansionSlug].id]
+        )}
+        {const charStats = $derived(
+            characterProfession?.subProfessionTraitStats?.[staticSubProfession.id]
+        )}
         <div
             class="flex-wrapper"
             data-tooltip={`${charStats?.have || 0} / ${charStats?.total || 0} knowledge`}

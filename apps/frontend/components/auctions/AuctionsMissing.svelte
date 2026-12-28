@@ -169,9 +169,9 @@
         {#snippet renderPaginated(paginated)}
             <div class="wrapper" bind:this={wrapperDiv}>
                 {#each paginated as item (item.id)}
-                    {const auctions = $derived($auctionState.limitToBestRealms
-                        ? item.auctions.slice(0, 5)
-                        : item.auctions)}
+                    {const auctions = $derived(
+                        $auctionState.limitToBestRealms ? item.auctions.slice(0, 5) : item.auctions
+                    )}
                     {const ignored = $derived($auctionState.ignored[slug1]?.[item.id] === true)}
                     <table class={['table table-striped', { ignored }]}>
                         <thead>
@@ -197,21 +197,24 @@
                         {#if !ignored}
                             <tbody>
                                 {#each auctions as auction (auction)}
-                                    {const connectedRealm =
-                                        $derived(wowthingData.static.connectedRealmById.get(
+                                    {const connectedRealm = $derived(
+                                        wowthingData.static.connectedRealmById.get(
                                             auction.connectedRealmId
-                                        ))}
-                                    {const ageInMinutes = $derived(Math.floor(
-                                        timeState.time
-                                            .diff(
-                                                DateTime.fromSeconds(
-                                                    updated[auction.connectedRealmId] || 1000
+                                        )
+                                    )}
+                                    {const ageInMinutes = $derived(
+                                        Math.floor(
+                                            timeState.time
+                                                .diff(
+                                                    DateTime.fromSeconds(
+                                                        updated[auction.connectedRealmId] || 1000
+                                                    )
                                                 )
-                                            )
-                                            .toMillis() /
-                                            1000 /
-                                            60
-                                    ))}
+                                                .toMillis() /
+                                                1000 /
+                                                60
+                                        )
+                                    )}
                                     <tr>
                                         <td
                                             class="realm text-overflow"

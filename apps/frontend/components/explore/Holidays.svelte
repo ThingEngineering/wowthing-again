@@ -135,7 +135,9 @@
                             </div>
 
                             {#each regionHoliday.holiday.startDates as startDate, startDateIndex (startDate)}
-                                {const modifiedStartDate = $derived(changeToRegion(region, startDate))}
+                                {const modifiedStartDate = $derived(
+                                    changeToRegion(region, startDate)
+                                )}
                                 <div
                                     class={[
                                         'time',

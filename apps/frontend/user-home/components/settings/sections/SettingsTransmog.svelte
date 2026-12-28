@@ -29,8 +29,10 @@
     <div class="setting">
         <Checkbox
             name="transmog_completionistMode"
-            bind:value={settingsState.value.transmog.completionistMode}>Completionist Mode</Checkbox
+            bind:value={settingsState.value.transmog.completionistMode}
         >
+            Completionist Mode
+        </Checkbox>
         <p>
             <strong class="status-shrug">WARNING!</strong>
             This will only treat a transmog item appearance as collected if you have collected that exact
@@ -42,8 +44,10 @@
         <Checkbox
             name="transmog_completionistSets"
             disabled={!settingsState.value.transmog.completionistMode}
-            bind:value={settingsState.value.transmog.completionistSets}>Completionist Sets</Checkbox
+            bind:value={settingsState.value.transmog.completionistSets}
         >
+            Completionist Sets
+        </Checkbox>
         <p>Sets will require you to collect every appearance for every slot.</p>
     </div>
 </div>
@@ -57,20 +61,26 @@
         <Checkbox
             name="transmog_showMage"
             bind:value={settingsState.value.transmog.showMage}
-            textClass="class-mage">Mage</Checkbox
+            textClass="class-mage"
         >
+            Mage
+        </Checkbox>
 
         <Checkbox
             name="transmog_showPriest"
             bind:value={settingsState.value.transmog.showPriest}
-            textClass="class-priest">Priest</Checkbox
+            textClass="class-priest"
         >
+            Priest
+        </Checkbox>
 
         <Checkbox
             name="transmog_showWarlock"
             bind:value={settingsState.value.transmog.showWarlock}
-            textClass="class-warlock">Warlock</Checkbox
+            textClass="class-warlock"
         >
+            Warlock
+        </Checkbox>
     </div>
 
     <div class="transmog-type">
@@ -79,23 +89,31 @@
         <Checkbox
             name="transmog_showDemonHunter"
             bind:value={settingsState.value.transmog.showDemonHunter}
-            textClass="class-demon-hunter">Demon Hunter</Checkbox
+            textClass="class-demon-hunter"
         >
+            Demon Hunter
+        </Checkbox>
         <Checkbox
             name="transmog_showDruid"
             bind:value={settingsState.value.transmog.showDruid}
-            textClass="class-druid">Druid</Checkbox
+            textClass="class-druid"
         >
+            Druid
+        </Checkbox>
         <Checkbox
             name="transmog_showMonk"
             bind:value={settingsState.value.transmog.showMonk}
-            textClass="class-monk">Monk</Checkbox
+            textClass="class-monk"
         >
+            Monk
+        </Checkbox>
         <Checkbox
             name="transmog_showRogue"
             bind:value={settingsState.value.transmog.showRogue}
-            textClass="class-rogue">Rogue</Checkbox
+            textClass="class-rogue"
         >
+            Rogue
+        </Checkbox>
     </div>
 
     <div class="transmog-type">
@@ -104,18 +122,24 @@
         <Checkbox
             name="transmog_showEvoker"
             bind:value={settingsState.value.transmog.showEvoker}
-            textClass="class-evoker">Evoker</Checkbox
+            textClass="class-evoker"
         >
+            Evoker
+        </Checkbox>
         <Checkbox
             name="transmog_showHunter"
             bind:value={settingsState.value.transmog.showHunter}
-            textClass="class-hunter">Hunter</Checkbox
+            textClass="class-hunter"
         >
+            Hunter
+        </Checkbox>
         <Checkbox
             name="transmog_showShaman"
             bind:value={settingsState.value.transmog.showShaman}
-            textClass="class-shaman">Shaman</Checkbox
+            textClass="class-shaman"
         >
+            Shaman
+        </Checkbox>
     </div>
 
     <div class="transmog-type">
@@ -124,18 +148,24 @@
         <Checkbox
             name="transmog_showDeathKnight"
             bind:value={settingsState.value.transmog.showDeathKnight}
-            textClass="class-death-knight">Death Knight</Checkbox
+            textClass="class-death-knight"
         >
+            Death Knight
+        </Checkbox>
         <Checkbox
             name="transmog_showPaladin"
             bind:value={settingsState.value.transmog.showPaladin}
-            textClass="class-paladin">Paladin</Checkbox
+            textClass="class-paladin"
         >
+            Paladin
+        </Checkbox>
         <Checkbox
             name="transmog_showWarrior"
             bind:value={settingsState.value.transmog.showWarrior}
-            textClass="class-warrior">Warrior</Checkbox
+            textClass="class-warrior"
         >
+            Warrior
+        </Checkbox>
     </div>
 
     <div class="separator"></div>
@@ -146,13 +176,17 @@
         <Checkbox
             name="transmog_showAllianceOnly"
             bind:value={settingsState.value.transmog.showAllianceOnly}
-            textClass="faction-alliance">Alliance only</Checkbox
+            textClass="faction-alliance"
         >
+            Alliance only
+        </Checkbox>
 
         <Checkbox
             name="transmog_showHordeOnly"
             bind:value={settingsState.value.transmog.showHordeOnly}
-            textClass="faction-horde">Horde only</Checkbox
+            textClass="faction-horde"
         >
+            Horde only
+        </Checkbox>
     </div>
 </div>

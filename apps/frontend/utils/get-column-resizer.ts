@@ -13,7 +13,7 @@ export function getColumnResizer(
     widthElement: HTMLElement,
     resizeableElement: HTMLElement,
     tagName: string,
-    options?: Partial<ColumnResizerOptions>,
+    options?: Partial<ColumnResizerOptions>
 ) {
     rootFontSize ||= parseInt(getComputedStyle(document.documentElement).fontSize);
 
@@ -63,6 +63,6 @@ export function getColumnResizer(
             resizeableElement.style.width = finalWidth;
         },
         100,
-        { maxWait: 250 },
+        { maxWait: 250 }
     );
 }

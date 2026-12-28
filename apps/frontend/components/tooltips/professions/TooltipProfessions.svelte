@@ -81,9 +81,9 @@
                     <tr>
                         <td class="name">{name}</td>
                         {#if max > 0}
-                            <td class="number {getPercentClass((current / max) * 100)}"
-                                >{current}</td
-                            >
+                            <td class="number {getPercentClass((current / max) * 100)}">
+                                {current}
+                            </td>
                             <td class="separator">/</td>
                             <td class="number {getPercentClass((current / max) * 100)}">{max}</td>
                         {:else}

@@ -23,15 +23,13 @@
 </style>
 
 {#each settingsState.activeView.homeCurrencies as currencyId (currencyId)}
-    {const currency =
-        $derived(currencyId < 1000000 ? wowthingData.static.currencyById.get(currencyId) : undefined)}
+    {const currency = $derived(
+        currencyId < 1000000 ? wowthingData.static.currencyById.get(currencyId) : undefined
+    )}
     {const itemId = $derived(currencyId > 1000000 ? currencyId - 1000000 : 0)}
-    {const { amount, amountRaw, percent, tooltip, weekAmount, weekMax } = $derived(getCurrencyData(
-        $timeStore,
-        character,
-        currency,
-        itemId
-    ))}
+    {const { amount, amountRaw, percent, tooltip, weekAmount, weekMax } = $derived(
+        getCurrencyData($timeStore, character, currency, itemId)
+    )}
     {#if amount}
         {const checkAmount = $derived(weekMax ? weekAmount : amountRaw)}
         {const good = $derived(currencyGood[currencyId] || weekMax || 0)}

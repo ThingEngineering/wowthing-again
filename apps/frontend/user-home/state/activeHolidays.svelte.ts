@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 
-import { callingQuestToHoliday, holidayIds } from '@/data/holidays';
+import { callingQuestToHoliday, holidayIds, worldQuestToHoliday } from '@/data/holidays';
 import { emissaryQuestToHoliday } from '@/data/reputation';
 import { Expansion } from '@/enums/expansion';
 import { Region } from '@/enums/region';
@@ -125,21 +125,41 @@ class ActiveHolidays {
             for (const [expansion, quests] of getNumberKeyedEntries(dynamicData.emissaryQuests)) {
                 const validQuests = quests.filter((eq) => eq.expiresAt > currentTime);
 
-                for (const emissaryQuest of validQuests) {
+                for (const validQuest of validQuests) {
                     const emissaryHoliday =
                         expansion === Expansion.Shadowlands
-                            ? callingQuestToHoliday[emissaryQuest.questId]
-                            : emissaryQuestToHoliday[emissaryQuest.questId];
+                            ? callingQuestToHoliday[validQuest.questId]
+                            : emissaryQuestToHoliday[validQuest.questId];
                     if (emissaryHoliday) {
                         activeHolidays[emissaryHoliday] = {
                             holiday: null,
                             startDateIndex: -1,
-                            startDate: emissaryQuest.expiresAt.minus({ days: 3 }),
-                            endDate: emissaryQuest.expiresAt,
+                            startDate: validQuest.expiresAt.minus({ days: 3 }),
+                            endDate: validQuest.expiresAt,
                             soon: false,
                         };
                     } else {
-                        console.warn('invalid holiday?', { emissaryQuest, emissaryHoliday });
+                        console.warn('invalid holiday?', {
+                            emissaryQuest: validQuest,
+                            emissaryHoliday,
+                        });
+                    }
+                }
+            }
+
+            // fake holidays for world quests
+            for (const worldQuests of Object.values(dynamicData.worldQuests)) {
+                for (const worldQuest of worldQuests) {
+                    const [worldQuestHoliday, minusTime] =
+                        worldQuestToHoliday[worldQuest.questId] || [];
+                    if (worldQuestHoliday) {
+                        activeHolidays[worldQuestHoliday] = {
+                            holiday: null,
+                            startDateIndex: -1,
+                            startDate: worldQuest.expires.minus(minusTime),
+                            endDate: worldQuest.expires,
+                            soon: false,
+                        };
                     }
                 }
             }

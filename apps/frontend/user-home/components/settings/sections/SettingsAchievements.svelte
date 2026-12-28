@@ -14,8 +14,9 @@
         <Checkbox
             name="privacy_public"
             bind:value={settingsState.value.achievements.showCharactersIfCompleted}
-            >Always show criteria</Checkbox
         >
+            Always show criteria
+        </Checkbox>
         <p>Always show criteria and the list of characters even if the achievement is completed.</p>
     </div>
 </div>

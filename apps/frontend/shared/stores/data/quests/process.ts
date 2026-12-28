@@ -12,9 +12,21 @@ export function processQuestsData(rawData: RawQuests) {
     for (const questArray of rawData.rawQuests) {
         const obj = new DataQuest(...questArray);
         ret.questById.set(obj.id, obj);
-    }
 
-    console.log(ret);
+        if (obj.areaId > 0) {
+            if (!ret.questIdsByAreaId.has(obj.areaId)) {
+                ret.questIdsByAreaId.set(obj.areaId, []);
+            }
+            ret.questIdsByAreaId.get(obj.areaId).push(obj.id);
+        }
+
+        if (obj.categoryId > 0) {
+            if (!ret.questIdsByCategoryId.has(obj.categoryId)) {
+                ret.questIdsByCategoryId.set(obj.categoryId, []);
+            }
+            ret.questIdsByCategoryId.get(obj.categoryId).push(obj.id);
+        }
+    }
 
     console.timeEnd('processQuestsData');
     return ret;

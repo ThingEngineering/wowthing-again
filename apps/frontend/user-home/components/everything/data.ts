@@ -168,11 +168,34 @@ export const everythingData: Record<string, EverythingData> = {
         achievementsKey: ['outland-cup-hidden'],
         vendorsKey: ['world-events', 'skyriding-cups'],
     },
+
     //
     anniversary: {
         name: 'Anniversary',
         tag: 'event:anniversary',
         achievementsKey: ['world-events', 'anniversary-celebration'],
         vendorsKey: ['world-events', 'anniversary'],
+    },
+
+    // SL Maw Assaults
+    'maw-assault-kyrian': {
+        name: 'Maw Assault: Kyrian',
+        tag: 'event:maw-assault-kyrian',
+        achievementsKey: ['maw-assault-kyrian-hidden'],
+    },
+    'maw-assault-necrolord': {
+        name: 'Maw Assault: Necrolord',
+        tag: 'event:maw-assault-necrolord',
+        achievementsKey: ['maw-assault-necrolord-hidden'],
+    },
+    'maw-assault-night-fae': {
+        name: 'Maw Assault: Night Fae',
+        tag: 'event:maw-assault-night-fae',
+        achievementsKey: ['maw-assault-night-fae-hidden'],
+    },
+    'maw-assault-venthyr': {
+        name: 'Maw Assault: Venthyr',
+        tag: 'event:maw-assault-venthyr',
+        achievementsKey: ['maw-assault-venthyr-hidden'],
     },
 };

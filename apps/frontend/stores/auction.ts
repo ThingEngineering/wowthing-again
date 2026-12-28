@@ -26,7 +26,7 @@ export class AuctionDataStore extends WritableFancyStore<AuctionData> {
 
     private recurseChildren(
         categoryMap: Record<number, AuctionCategory>,
-        category: AuctionCategory,
+        category: AuctionCategory
     ) {
         categoryMap[category.id] = category;
         for (const childCategory of category.children || []) {

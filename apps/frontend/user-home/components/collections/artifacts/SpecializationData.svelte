@@ -90,11 +90,13 @@
             </thead>
             <tbody>
                 {#each artifact.appearanceSets as appearanceSet, setIndex}
-                    {const faded =
-                        $derived(setIndex >= 4 &&
-                        !userState.general.hasAppearanceBySource.has(
-                            artifactItemId * 1000 + appearanceSet.appearances[0].appearanceModifier
-                        ))}
+                    {const faded = $derived(
+                        setIndex >= 4 &&
+                            !userState.general.hasAppearanceBySource.has(
+                                artifactItemId * 1000 +
+                                    appearanceSet.appearances[0].appearanceModifier
+                            )
+                    )}
                     <tr>
                         <td class={['appearance-set text-overflow', { faded }]}>
                             <ParsedText
@@ -102,9 +104,12 @@
                             />
                         </td>
                         {#each appearanceSet.appearances as appearance, appearanceIndex}
-                            {const sourceId =
-                                $derived((artifactItemId || 0) * 1000 + appearance.appearanceModifier)}
-                            {const userHas = $derived(userState.general.hasAppearanceBySource.has(sourceId))}
+                            {const sourceId = $derived(
+                                (artifactItemId || 0) * 1000 + appearance.appearanceModifier
+                            )}
+                            {const userHas = $derived(
+                                userState.general.hasAppearanceBySource.has(sourceId)
+                            )}
                             <td
                                 class={[
                                     'appearance',
@@ -117,10 +122,9 @@
                                 style:background={`#${appearance.swatchColor.substring(0, 6)}${userHas ? '7F' : '3F'}`}
                             >
                                 {#if setIndex >= 4 && appearanceIndex > 0 && !userHas && !faded}
-                                    {const [need, have, text, character] = $derived(unlockProgress(
-                                        setIndex,
-                                        appearanceIndex
-                                    ))}
+                                    {const [need, have, text, character] = $derived(
+                                        unlockProgress(setIndex, appearanceIndex)
+                                    )}
                                     <div
                                         class="quality1 drop-shadow"
                                         data-tooltip="{character

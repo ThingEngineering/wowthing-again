@@ -191,8 +191,9 @@
                         {/if}
                         <span
                             class={getPercentClass((featureData.rank / featureData.maxRank) * 100)}
-                            >Rank {featureData.rank}</span
                         >
+                            Rank {featureData.rank}
+                        </span>
                     </div>
                 </div>
 

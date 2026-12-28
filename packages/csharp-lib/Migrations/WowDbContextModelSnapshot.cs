@@ -3592,6 +3592,10 @@ namespace Wowthing.Lib.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("category_id");
 
+                    b.Property<short>("Flags")
+                        .HasColumnType("smallint")
+                        .HasColumnName("flags");
+
                     b.Property<bool>("IsDaily")
                         .HasColumnType("boolean")
                         .HasColumnName("is_daily");
@@ -3611,6 +3615,10 @@ namespace Wowthing.Lib.Migrations
                     b.Property<short>("MinimumLevel")
                         .HasColumnType("smallint")
                         .HasColumnName("minimum_level");
+
+                    b.Property<short>("TypeId")
+                        .HasColumnType("smallint")
+                        .HasColumnName("type_id");
 
                     b.HasKey("Id")
                         .HasName("pk_wow_quest");

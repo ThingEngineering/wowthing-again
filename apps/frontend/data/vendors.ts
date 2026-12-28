@@ -22,5 +22,5 @@ export const costOrder: number[] = [
 ];
 
 export const costOrderMap: Record<number, number> = Object.fromEntries(
-    costOrder.map((value, index) => [value, index]),
+    costOrder.map((value, index) => [value, index])
 );

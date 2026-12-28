@@ -9,6 +9,8 @@ export class DataQuests {
     public categoryNames: RawQuests['categoryNames'];
 
     public questById: Map<number, DataQuest> = new Map();
+    public questIdsByAreaId: Map<number, number[]> = new Map();
+    public questIdsByCategoryId: Map<number, number[]> = new Map();
 }
 
 export class DataQuest {

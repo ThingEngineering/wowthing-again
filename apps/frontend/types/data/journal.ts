@@ -24,6 +24,7 @@ export interface JournalDataTier {
 
 export interface JournalDataInstance {
     id: number;
+    questAreaId?: number;
     name: string;
     slug: string;
     bonusIds?: Record<number, number>;

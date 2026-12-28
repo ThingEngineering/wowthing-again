@@ -18,7 +18,7 @@ export function getCharacterRested(now: DateTime, character: Character): [string
 
     let restedPercent = Math.min(
         maxPercent,
-        Math.round((character.restedExperience / experiencePerLevel[character.level]) * 100),
+        Math.round((character.restedExperience / experiencePerLevel[character.level]) * 100)
     );
 
     // Calculate earned since last seen

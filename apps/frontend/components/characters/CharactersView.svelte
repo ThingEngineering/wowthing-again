@@ -107,10 +107,10 @@
                 {character.name}
 
                 {#if character.guildId}
-                    <span class="guild-name"
-                        >&lt;{userState.general.guildById[character.guildId]?.name ||
-                            'Unknown Guild'}&gt;</span
-                    >
+                    <span class="guild-name">
+                        &lt;{userState.general.guildById[character.guildId]?.name ||
+                            'Unknown Guild'}&gt;
+                    </span>
                 {/if}
 
                 <span>{Region[character.realm.region]}-{character.realm.name}</span>
@@ -133,12 +133,12 @@
                     href="#{baseUrl}/specializations"
                     use:active
                 >Specializations</a> -->
-                <a href="#{baseUrl}/professions" use:active={`${baseUrl}/professions/*`}
-                    >Professions</a
-                >
-                <a href="#{baseUrl}/shadowlands" use:active={`${baseUrl}/shadowlands/*`}
-                    >Shadowlands</a
-                >
+                <a href="#{baseUrl}/professions" use:active={`${baseUrl}/professions/*`}>
+                    Professions
+                </a>
+                <a href="#{baseUrl}/shadowlands" use:active={`${baseUrl}/shadowlands/*`}>
+                    Shadowlands
+                </a>
             </nav>
         {/key}
 

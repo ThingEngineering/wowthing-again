@@ -146,9 +146,9 @@
                             <table class="table table-striped">
                                 <thead>
                                     <tr>
-                                        <th class="item" style="text-align: center" colspan="3"
-                                            >My Pets</th
-                                        >
+                                        <th class="item" style="text-align: center" colspan="3">
+                                            My Pets
+                                        </th>
                                     </tr>
                                 </thead>
                                 <tbody>

@@ -109,6 +109,7 @@ export { default as gameStrongbox } from '~icons/game-icons/strongbox';
 export { default as gameTeslaTurret } from '~icons/game-icons/tesla-turret';
 export { default as gameThorHammer } from '~icons/game-icons/thor-hammer';
 export { default as gameThumbUp } from '~icons/game-icons/thumb-up';
+export { default as gameToadTeeth } from '~icons/game-icons/toad-teeth';
 export { default as gameTotemHead } from '~icons/game-icons/totem-head';
 export { default as gameTreasureMap } from '~icons/game-icons/treasure-map';
 export { default as gameTreeFace } from '~icons/game-icons/tree-face';

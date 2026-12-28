@@ -174,24 +174,24 @@
                 <RadioGroup bind:value={$auctionState.region} name="region" options={regions} />
 
                 {#if $auctionState.region === '3'}
-                    <Checkbox name="include_russia" bind:value={$auctionState.includeRussia}
-                        >Include RU</Checkbox
-                    >
+                    <Checkbox name="include_russia" bind:value={$auctionState.includeRussia}>
+                        Include RU
+                    </Checkbox>
                 {/if}
             </div>
 
             {#if params.slug1 === 'missing'}
                 <div class="options-group">
-                    <Checkbox name="all_realms" bind:value={$auctionState.allRealms}
-                        >All realms</Checkbox
-                    >
+                    <Checkbox name="all_realms" bind:value={$auctionState.allRealms}>
+                        All realms
+                    </Checkbox>
                 </div>
 
                 {#if params.slug2 && !params.slug2.startsWith('appearance-') && params.slug2 !== 'recipes'}
                     <div class="options-group">
-                        <Checkbox name="hide_ignored" bind:value={$auctionState.hideIgnored}
-                            >Hide ignored</Checkbox
-                        >
+                        <Checkbox name="hide_ignored" bind:value={$auctionState.hideIgnored}>
+                            Hide ignored
+                        </Checkbox>
                     </div>
                 {/if}
             {/if}
@@ -200,13 +200,15 @@
                 <div class="options-group">
                     <Checkbox
                         name="limit_to_cheapest_realm"
-                        bind:value={$auctionState.limitToCheapestRealm}>Only cheapest</Checkbox
+                        bind:value={$auctionState.limitToCheapestRealm}
                     >
+                        Only cheapest
+                    </Checkbox>
                 </div>
                 <div class="options-group">
-                    <Checkbox name="show_dont_have" bind:value={$auctionState.showDontHave}
-                        >Don't have</Checkbox
-                    >
+                    <Checkbox name="show_dont_have" bind:value={$auctionState.showDontHave}>
+                        Don't have
+                    </Checkbox>
 
                     <Checkbox name="show_have" bind:value={$auctionState.showHave}>Have</Checkbox>
                 </div>
@@ -215,19 +217,22 @@
                     <Checkbox
                         name="current_expansion"
                         bind:value={browserState.current.auctions.commoditiesCurrentExpansion}
-                        >Current expansion only</Checkbox
                     >
+                        Current expansion only
+                    </Checkbox>
                 </div>
             {:else}
                 <div class="options-group">
-                    <Checkbox name="include_bids" bind:value={$auctionState.includeBids}
-                        >Include bids</Checkbox
-                    >
+                    <Checkbox name="include_bids" bind:value={$auctionState.includeBids}>
+                        Include bids
+                    </Checkbox>
 
                     <Checkbox
                         name="limit_to_best_realms"
-                        bind:value={$auctionState.limitToBestRealms}>Only top 5</Checkbox
+                        bind:value={$auctionState.limitToBestRealms}
                     >
+                        Only top 5
+                    </Checkbox>
                 </div>
             {/if}
 
@@ -236,21 +241,24 @@
                     Extra pets:
                     <Checkbox
                         name="extra_pets_ignore_journal"
-                        bind:value={$auctionState.extraPetsIgnoreJournal}>Ignore journal</Checkbox
+                        bind:value={$auctionState.extraPetsIgnoreJournal}
                     >
+                        Ignore journal
+                    </Checkbox>
                 </div>
             {:else if actualSlug === 'missing-pets'}
                 <div class="options-group">
-                    <Checkbox name="pets_max_level" bind:value={$auctionState.missingPetsMaxLevel}
-                        >Only level 25</Checkbox
-                    >
+                    <Checkbox name="pets_max_level" bind:value={$auctionState.missingPetsMaxLevel}>
+                        Only level 25
+                    </Checkbox>
 
                     <Checkbox
                         name="pets_need_max_level"
                         disabled={!$auctionState.missingPetsMaxLevel}
                         bind:value={$auctionState.missingPetsNeedMaxLevel}
-                        >If missing level 25</Checkbox
                     >
+                        If missing level 25
+                    </Checkbox>
                 </div>
             {/if}
         </div>
@@ -349,8 +357,10 @@
             <div class="options-group border">
                 <Checkbox
                     name="transmog_show_crafted"
-                    bind:value={$auctionState.missingTransmogShowCrafted}>Crafted</Checkbox
+                    bind:value={$auctionState.missingTransmogShowCrafted}
                 >
+                    Crafted
+                </Checkbox>
 
                 <!-- <Checkbox
                     name="transmog_show_raid"

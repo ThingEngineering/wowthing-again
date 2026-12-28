@@ -69,9 +69,9 @@
                 <tr>
                     <td class="id">{renameRequest.id}</td>
                     <td class="name">{renameRequest.userName}</td>
-                    <td class={['name', { 'status-fail': renameRequest.inUse }]}
-                        >{renameRequest.desiredAccountName}</td
-                    >
+                    <td class={['name', { 'status-fail': renameRequest.inUse }]}>
+                        {renameRequest.desiredAccountName}
+                    </td>
                     <td class="action status-success">
                         {#if !renameRequest.inUse}
                             <IconifyWrapper

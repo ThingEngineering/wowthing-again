@@ -6,38 +6,38 @@ import { groupBy } from 'lodash';
 export const reputationMap: Partial<Record<Reputation, ReputationData>> = {
     // This is actually a Legion emissary, bit of a hack
     [Reputation.WrathKirinTor]: {
-        emissaryHoliday: Holiday.EmissaryKirinTor,
+        emissaryHoliday: Holiday.LegionEmissaryKirinTor,
         emissaryQuestId: 43179,
         icon: 'achievement/8208',
     },
 
     [Reputation.LegionHighmountainTribe]: {
-        emissaryHoliday: Holiday.EmissaryHighmountainTribes,
+        emissaryHoliday: Holiday.LegionEmissaryHighmountainTribes,
         emissaryQuestId: 42233,
         icon: 'item/146944', // Insignia
     },
     [Reputation.LegionTheNightfallen]: {
-        emissaryHoliday: Holiday.EmissaryNightfallen,
+        emissaryHoliday: Holiday.LegionEmissaryNightfallen,
         emissaryQuestId: 42421,
         icon: 'item/146946', // Insignia
     },
     [Reputation.LegionDreamweavers]: {
-        emissaryHoliday: Holiday.EmissaryDreamweavers,
+        emissaryHoliday: Holiday.LegionEmissaryDreamweavers,
         emissaryQuestId: 42170,
         icon: 'item/146942', // Insignia
     },
     [Reputation.LegionTheWardens]: {
-        emissaryHoliday: Holiday.EmissaryWardens,
+        emissaryHoliday: Holiday.LegionEmissaryWardens,
         emissaryQuestId: 42422,
         icon: 'item/146945', // Insignia
     },
     [Reputation.LegionCourtOfFarondis]: {
-        emissaryHoliday: Holiday.EmissaryCourtFarondis,
+        emissaryHoliday: Holiday.LegionEmissaryCourtFarondis,
         emissaryQuestId: 42420,
         icon: 'item/146943', // Insignia
     },
     [Reputation.LegionValarjar]: {
-        emissaryHoliday: Holiday.EmissaryValarjar,
+        emissaryHoliday: Holiday.LegionEmissaryValarjar,
         emissaryQuestId: 42234,
         icon: 'item/146941', // Insignia
     },
@@ -48,7 +48,7 @@ export const reputationMap: Partial<Record<Reputation, ReputationData>> = {
         icon: 'item/142369', // Ivory Hawkstrider
     },
     [Reputation.LegionArmiesOfLegionfall]: {
-        emissaryHoliday: Holiday.EmissaryArmiesLegionfall,
+        emissaryHoliday: Holiday.LegionEmissaryArmiesLegionfall,
         emissaryQuestId: 48641,
         icon: 'item/146950', // Insignia
     },
@@ -74,68 +74,68 @@ export const reputationMap: Partial<Record<Reputation, ReputationData>> = {
         icon: 'achievement/11941',
     },
     [Reputation.LegionArmyOfTheLight]: {
-        emissaryHoliday: Holiday.EmissaryArmyLight,
+        emissaryHoliday: Holiday.LegionEmissaryArmyLight,
         emissaryQuestId: 48639,
         icon: 'item/152957', // Insignia
     },
     [Reputation.LegionArgussianReach]: {
-        emissaryHoliday: Holiday.EmissaryArgussianReach,
+        emissaryHoliday: Holiday.LegionEmissaryArgussianReach,
         emissaryQuestId: 48642,
         icon: 'item/152960', // Insignia
     },
 
     [Reputation.BfaZandalariEmpire]: {
-        emissaryHoliday: Holiday.EmissaryProudmooreZandalari,
+        emissaryHoliday: Holiday.BfaEmissaryProudmooreZandalari,
         emissaryQuestId: 50599,
         icon: 'item/238818', // Commendation
     },
     [Reputation.BfaTalanjisExpedition]: {
-        emissaryHoliday: Holiday.EmissaryStormsTalanjis,
+        emissaryHoliday: Holiday.BfaEmissaryStormsTalanjis,
         emissaryQuestId: 50602,
         icon: 'item/238816', // Commendation
     },
     [Reputation.BfaTheHonorbound]: {
-        emissaryHoliday: Holiday.EmissaryLegionHonorbound,
+        emissaryHoliday: Holiday.BfaEmissaryLegionHonorbound,
         emissaryQuestId: 50606,
         icon: 'item/238819', // Commendation
     },
     [Reputation.BfaVoldunai]: {
-        emissaryHoliday: Holiday.EmissaryEmbersVoldunai,
+        emissaryHoliday: Holiday.BfaEmissaryEmbersVoldunai,
         emissaryQuestId: 50603,
         icon: 'item/238817', // Commendation
     },
     [Reputation.Bfa7thLegion]: {
-        emissaryHoliday: Holiday.EmissaryLegionHonorbound,
+        emissaryHoliday: Holiday.BfaEmissaryLegionHonorbound,
         emissaryQuestId: 50605,
         icon: 'item/238806', // Commendation
     },
     [Reputation.BfaProudmooreAdmiralty]: {
-        emissaryHoliday: Holiday.EmissaryProudmooreZandalari,
+        emissaryHoliday: Holiday.BfaEmissaryProudmooreZandalari,
         emissaryQuestId: 50598,
         icon: 'item/238804', // Commendation
     },
     [Reputation.BfaOrderOfEmbers]: {
-        emissaryHoliday: Holiday.EmissaryEmbersVoldunai,
+        emissaryHoliday: Holiday.BfaEmissaryEmbersVoldunai,
         emissaryQuestId: 50600,
         icon: 'item/238803', // Commendation
     },
     [Reputation.BfaStormsWake]: {
-        emissaryHoliday: Holiday.EmissaryStormsTalanjis,
+        emissaryHoliday: Holiday.BfaEmissaryStormsTalanjis,
         emissaryQuestId: 50601,
         icon: 'item/238805', // Commendation
     },
     [Reputation.BfaTortollanSeekers]: {
-        emissaryHoliday: Holiday.EmissaryTortollans,
+        emissaryHoliday: Holiday.BfaEmissaryTortollans,
         emissaryQuestId: 50604,
         icon: 'item/238822', // Commendation
     },
     [Reputation.BfAChampionsOfAzeroth]: {
-        emissaryHoliday: Holiday.EmissaryChampionsAzeroth,
+        emissaryHoliday: Holiday.BfaEmissaryChampionsAzeroth,
         emissaryQuestId: 50562,
         icon: 'item/238821', // Commendation
     },
     [Reputation.BfaTheUnshackled]: {
-        emissaryHoliday: Holiday.EmissaryWavebladeUnshackled,
+        emissaryHoliday: Holiday.BfaEmissaryWavebladeUnshackled,
         emissaryQuestId: 56120,
         icon: 'item/238820', // Commendation
     },
@@ -161,7 +161,7 @@ export const reputationMap: Partial<Record<Reputation, ReputationData>> = {
         icon: 'item/238823', // Commendation
     },
     [Reputation.BfaWavebladeAnkoan]: {
-        emissaryHoliday: Holiday.EmissaryWavebladeUnshackled,
+        emissaryHoliday: Holiday.BfaEmissaryWavebladeUnshackled,
         emissaryQuestId: 56119,
         icon: 'item/238809', // Commendation
     },

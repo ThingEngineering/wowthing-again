@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Wowthing.Lib.Constants;
+using Wowthing.Lib.Enums;
 
 namespace Wowthing.Lib.Models.Wow;
 
@@ -11,8 +12,10 @@ public class WowQuest
     public int CategoryId { get; set; }
     public short MinimumLevel { get; set; }
     public short MaximumLevel { get; set; }
+    public short TypeId { get; set; }
     public bool IsDaily { get; set; }
     public bool IsWeekly { get; set; }
+    public WowQuestFlags Flags { get; set; }
 
     public DateTime LastApiCheck { get; set; } = MiscConstants.DefaultDateTime;
 
