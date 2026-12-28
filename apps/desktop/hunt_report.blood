@@ -144,7 +144,7 @@ fn hunt_report(root: str, area: str, now: i64) -> HuntReport needs { std.sys.Fs,
         "rawCurrencies", "instancesRaw",
     ])
     let ifields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "item", [
-        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest", "itemConversionEntries",
+        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest", "itemConversionEntries", "itemRequiredSkills",
     ])
     let jfields = catalog_fields(folder, "journal", ["itemExpansion", "tiers"])?
     let mfields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "manual", [

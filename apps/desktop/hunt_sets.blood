@@ -408,6 +408,7 @@ fn hunt_sets_from_raw(w: HuntWorld, book: LootBook, tokens: TokenBook, raw_sets:
             name: family.variants[0].name.clone(), classId: family.classId, raidId: raid,
             side: if (family.flags & 4) != 0 { "alliance" } else if (family.flags & 8) != 0 { "horde" } else { "" },
         }
+        if !set.side.is_empty() && !has_faction(w, faction_code(set.side)) { continue }
         let lacking = Set.new<i64>()
         let season: i64 = 0
         for o in order {
@@ -441,7 +442,7 @@ fn hunt_sets_from_raw(w: HuntWorld, book: LootBook, tokens: TokenBook, raw_sets:
         }
         if lacking.len() == 0 { continue }
         choose_rank(mut set)
-        let seats = hunters_of(w, set.classId)
+        let seats = hunters_of_side(w, set.classId, set.side)
         set.who = names_of(w, seats)
         let coin = catalyst_coin(season)
         if coin > 0 { for i in seats { set.charges = std.num.max<i64>(set.charges, w.crew[i].wallet.get(coin) ?? 0) } }

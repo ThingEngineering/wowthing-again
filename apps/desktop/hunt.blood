@@ -12,6 +12,12 @@ struct Hunter {
     raceId: i64 = 0
     // 1 alliance, 2 horde, 0 unknown
     faction: i64 = 0
+    // Active Shadowlands covenant: 1 Kyrian, 2 Venthyr, 3 Night Fae, 4 Necrolord, 0 none/unknown.
+    covenantId: i64 = 0
+    // Covenant ID -> unique sanctum feature rank (Path of Ascension, Ember Court, Conservatory, Abomination Stitching).
+    covenantUnique: Map<i64, i64> = Map.new<i64, i64>()
+    // Learned profession skillLine ID -> current skill level.
+    skills: Map<i64, i64> = Map.new<i64, i64>()
     copper: i64 = 0
     wallet: Map<i64, i64> = Map.new<i64, i64>()
     // Soulbound stacks, for this character only.
@@ -230,7 +236,10 @@ fn load_hunt_world_with_coins(mut w: HuntWorld, root: str, book: TokenBook, now:
             for m in move mrows { mems.insert(move m.guid, move m.account) }
             let scs = sql.query_as<Scan>("""
                 SELECT owner, field, scanned, data FROM scans
-                WHERE field IN ('equipmentV2','items','currencies','reputationsV2','paragons','warbank','reputations')
+                WHERE field IN (
+                    'equipmentV2','items','currencies','reputationsV2','paragons','warbank','reputations',
+                    'activeCovenantId','covenants','professions'
+                )
                 """, [])?
             (move rows, move mems, move scs)
         }
@@ -301,6 +310,28 @@ fn load_hunt_world_with_coins(mut w: HuntWorld, root: str, book: TokenBook, now:
             }
             "reputationsV2" => read_points(mut w.crew[at].reps, val)
             "paragons" => read_chests(mut w, at.to_i64(), val)
+            "activeCovenantId" => {
+                let cid = raw.as_i64() ?? 0
+                if cid > 0 { w.crew[at].covenantId = cid }
+            }
+            "covenants" => {
+                if raw is .List { items: covs } {
+                    for j in 0..covs.len() { read_covenant(mut w.crew[at], covs.get(j)) }
+                } else if raw is .Object { values: covs, .. } {
+                    for j in 0..covs.len() { read_covenant(mut w.crew[at], covs.get(j)) }
+                }
+            }
+            "professions" => {
+                if val is .Object { keys, values } {
+                    for j in 0..keys.len() {
+                        let sid = literal(keys.get(j))
+                        let pr = values.get(j)
+                        if sid > 0 && number(pr, "maxSkill") > 0 {
+                            w.crew[at].skills.insert(sid, number(pr, "currentSkill"))
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -332,12 +363,37 @@ fn cost_name(w: HuntWorld, cost: i64) -> str {
     w.coins.get(cost) ?? "#$cost"
 }
 
-// Characters of a class, best level first.
-fn hunters_of(w: HuntWorld, class_id: i64) -> Vec<u64> {
+// Characters of a class (optionally matching a faction side), best level first.
+fn hunters_of(w: HuntWorld, class_id: i64) -> Vec<u64> { hunters_of_side(w, class_id, "") }
+
+fn hunters_of_side(w: HuntWorld, class_id: i64, side: str) -> Vec<u64> {
+    let fac = faction_code(side)
     let out = Vec.new<u64>()
-    for i in 0..w.crew.len() { if w.crew[i].classId == class_id { out.push(i) } }
+    for i in 0..w.crew.len() {
+        if w.crew[i].classId != class_id { continue }
+        if fac > 0 && w.crew[i].faction > 0 && w.crew[i].faction != fac { continue }
+        out.push(i)
+    }
     out.sort_by { a, b => w.crew[b].level.cmp(w.crew[a].level) }
     move out
+}
+
+// True when at least one character belongs to `fac`, or when no character faction is known yet.
+fn has_faction(w: HuntWorld, fac: i64) -> bool {
+    if fac <= 0 { return true }
+    let any_known = false
+    for c in w.crew {
+        if c.faction == fac { return true }
+        if c.faction > 0 { any_known = true }
+    }
+    !any_known
+}
+
+priv fn read_covenant(mut ch: Hunter, cov: std.json.Value) {
+    let cid = number(cov, "id")
+    if cid <= 0 { return }
+    let urank = number(jget(cov, "unique"), "rank")
+    if urank > 0 { ch.covenantUnique.insert(cid, urank) }
 }
 
 fn names_of(w: HuntWorld, seats: Vec<u64>) -> Vec<str> {

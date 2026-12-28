@@ -145,6 +145,12 @@ priv struct Deal {
     raceMask: i64 = 0
     // 1 alliance, 2 horde, 0 both
     faction: i64 = 0
+    // Shadowlands covenant (1 Kyrian, 2 Venthyr, 3 Night Fae, 4 Necrolord, 0 none).
+    covenant: i64 = 0
+    // Requires the covenant's unique sanctum feature (Abomination Stitching, Ember Court, Conservatory).
+    needSanctum: bool = false
+    // Required profession skill lines: (skillLineId, minSkill).
+    skills: Vec<(i64, i64)> = []
     // Native race exempt from the first city reputation requirement (e.g. Tauren for Thunder Bluff).
     freeRace: i64 = 0
     looks: Vec<i64> = []
@@ -169,6 +175,8 @@ struct Ledger {
     illusionOf: Map<i64, i64> = Map.new<i64, i64>()
     // Hidden quest an item completes, for the ones that open an option for good.
     unlockOf: Map<i64, i64> = Map.new<i64, i64>()
+    // Required profession skill line from item.json (itemId -> (skillLineId, minSkill)).
+    skillOf: Map<i64, (i64, i64)> = Map.new<i64, (i64, i64)>()
     canon: Map<i64, i64> = Map.new<i64, i64>()
     factions: Map<i64, FactionDef> = Map.new<i64, FactionDef>()
     // Holdings per cost, one entry per character.
@@ -191,7 +199,7 @@ fn learn(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
         "rawMounts", "rawPets", "rawDecor", "rawTransmogSets", "reputationTiers", "rawReputations",
     ])
     let it_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "item", [
-        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest",
+        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest", "itemConversionEntries", "itemRequiredSkills",
     ])
     learn_from_raw(mut book, sf_opt, it_opt)
 }
@@ -241,6 +249,7 @@ fn learn_from_raw(mut book: Ledger, static_fields: Option<Vec<Option<std.json.Va
         if itf[1] is .Some(v) { read_teachers(mut book.illusionOf, v) }
         if itf[2] is .Some(v) { read_teachers(mut book.canon, v) }
         if itf[3] is .Some(v) { read_teachers(mut book.unlockOf, v) }
+        if itf.len() > 5 && itf[5] is .Some(v) { read_skill_reqs(mut book.skillOf, v) }
     }
     let wanted = Set.new<i64>()
     for item in book.ensemble.keys_view() { let _ = wanted.insert(book.ensemble.get(item) ?? 0) }
@@ -290,10 +299,48 @@ priv fn read_teachers(mut into: Map<i64, i64>, doc: std.json.Value) {
     }
 }
 
+priv fn read_skill_reqs(mut into: Map<i64, (i64, i64)>, doc: std.json.Value) {
+    if doc is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let pair = values.get(i)
+            let skill = row_num(pair, 0)
+            let rank = row_num(pair, 1)
+            if skill > 0 { into.insert(literal(keys.get(i)), (skill, rank)) }
+        }
+    }
+}
+
 // Points a level asks for; -1 when the catalog cannot tell.
+// Matches RewardReputation: 1..4 Friendly..Exalted, 10..14 Friendship (Acquaintance..BestFriend),
+// 20..23 Preferred..Esteemed, 30..33 Low..Maximum, 40..45 DragonAcquaintance..DragonTrueFriend,
+// >100 Renown N (or 1-based tier N on non-renown tiered factions such as Archivists' Codex & Captain Tokka).
 priv fn points_for(def: FactionDef, level: i64) -> i64 {
-    if level > 100 { return if def.renown > 0 { (level - 100) * def.step } else { -1 } }
     let n = def.marks.len().to_i64()
+    if level > 100 {
+        let step = level - 100
+        if def.renown > 0 { return step * def.step }
+        if n > 0 && def.marks[0] >= 0 && step >= 1 && step <= n {
+            return def.marks[(step - 1).to_u64()]
+        }
+        return -1
+    }
+    if n == 0 { return -1 }
+    if level >= 10 && level <= 14 {
+        let at = level - 9
+        return if at >= 0 && at < n { def.marks[at.to_u64()] } else { -1 }
+    }
+    if level >= 20 && level <= 23 {
+        let at = level - 19
+        return if at >= 0 && at < n { def.marks[at.to_u64()] } else { -1 }
+    }
+    if level >= 30 && level <= 33 {
+        let at = level - 29
+        return if at >= 0 && at < n { def.marks[at.to_u64()] } else { -1 }
+    }
+    if level >= 40 && level <= 45 {
+        let at = level - 40
+        return if at >= 0 && at < n { def.marks[at.to_u64()] } else { -1 }
+    }
     // Exalted is the last mark, friendly the fourth from the end.
     let at = n - 5 + level
     if level < 1 || at < 0 || at >= n { return -1 }
@@ -339,7 +386,8 @@ fn identify(book: Ledger, w: HuntWorld, code: i64, id: i64) -> (str, i64) {
             if book.illusionOf.contains(id) { return ("illusions", id) }
             if item_pos(w.items, id) is .Some(at) {
                 let item = w.items[at]
-                if (item.itemClass == 2 || item.itemClass == 4) && item.appearances.len() > 1 { return ("appearances", id) }
+                // Skip non-transmoggable armor/weapons (ItemFlags.CannotTransmogToThisItem = 2).
+                if (item.itemClass == 2 || item.itemClass == 4) && (item.flags & 2) == 0 && item.appearances.len() > 1 { return ("appearances", id) }
             }
             ("", id)
         }
@@ -441,10 +489,11 @@ priv fn weigh(mut book: Ledger, w: HuntWorld, deal: Deal) {
     let (status, gain) = reward_state(book, w, kind, id, deal.looks)
     if status == "owned" { return }
 
-    // Combine vendor deal restrictions with the underlying item's own class, faction and race masks.
+    // Combine vendor deal restrictions with the underlying item's own class, faction, race and skill masks.
     let class_mask = deal.classMask & 8191
     let faction = deal.faction
     let race_mask = deal.raceMask
+    let req_skills = deal.skills.clone()
     let item_ids = Vec.new<i64>()
     if deal.code == 9 || deal.code >= 4 { item_ids.push(deal.id) }
     else if deal.code == 2 && book.mountItems.get_view(deal.id) is .Some(mi) {
@@ -457,17 +506,23 @@ priv fn weigh(mut book: Ledger, w: HuntWorld, deal: Deal) {
         let cm_open = false
         let rm_union: i64 = 0
         let rm_open = false
+        let sk_open = false
+        let sk_first: (i64, i64) = (0, 0)
         let found = false
         for iid in item_ids {
             let .Some(at) = item_pos(w.items, iid) else { continue }
             found = true
             let item = w.items[at]
+            if kind == "appearances" && (item.flags & 2) != 0 { return }
             let ifac = item_faction(item)
             if ifac == 0 { fac_open = true } else { fac_union = fac_union | ifac }
             let icm = item.classMask & 8191
             if icm == 0 || icm == 8191 { cm_open = true } else { cm_union = cm_union | icm }
             if item.raceMask == 0 || item.raceMask == -1 || item.raceMask == ALLIANCE_RACE_MASK_64 { rm_open = true }
             else { rm_union = rm_union | item.raceMask }
+            if book.skillOf.lookup(iid) is .Some(sk) {
+                if sk_first.0 == 0 { sk_first = sk }
+            } else { sk_open = true }
         }
         if found {
             if !cm_open && cm_union > 0 && cm_union != 8191 {
@@ -483,6 +538,7 @@ priv fn weigh(mut book: Ledger, w: HuntWorld, deal: Deal) {
                 race_mask = if race_mask != 0 { race_mask & rm_union } else { rm_union }
                 if race_mask == 0 { return }
             }
+            if !sk_open && sk_first.0 > 0 { req_skills.push(sk_first) }
         }
     }
     if class_mask == 8191 { class_mask = 0 }
@@ -501,6 +557,12 @@ priv fn weigh(mut book: Ledger, w: HuntWorld, deal: Deal) {
         if class_mask > 0 && (ch.classId <= 0 || (class_mask & class_bit(ch.classId)) == 0) { continue }
         if faction > 0 && ch.faction != faction { continue }
         if race_mask != 0 && !race_matches_mask(ch.raceId, race_mask) { continue }
+        if deal.covenant > 0 && ch.covenantId != deal.covenant { continue }
+        if deal.needSanctum && deal.covenant > 0 && (ch.covenantUnique.get(deal.covenant) ?? 0) <= 0 { continue }
+        let skill_ok = for (sid, smin) in req_skills {
+            if (ch.skills.get(sid) ?? -1) < smin { break false }
+        } else { true }
+        if !skill_ok { continue }
         if ch.level < deal.minLevel { continue }
         let part: i64 = 1000
         let rest: i64 = 0
@@ -625,6 +687,52 @@ priv fn manual_vendor_rep_fallback(npc_id: i64) -> i64 {
     }
 }
 
+priv fn locations_covenant(places: std.json.Value) -> i64 {
+    if places is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let zone = keys.get(i).lower()
+            if zone.ends_with("/elysian_hold") { return 1 }
+            if zone.ends_with("/sinfall_2") { return 2 }
+            if zone.ends_with("/heart_of_the_forest") { return 3 }
+            if zone.ends_with("/seat_of_the_primus") { return 4 }
+        }
+    }
+    0
+}
+
+priv fn apply_manual_vendor_note(mut deal: Deal, note: str, npc_id: i64) {
+    let low = note.trim().lower()
+    if low.contains("elite") {
+        deal.note = "pvp-elite"
+        deal.doubt = true
+        return
+    }
+    if low.contains("random spawn") {
+        deal.note = "rare-spawn"
+        deal.doubt = true
+        return
+    }
+    if low.contains("abomination stitching") || low.contains("ember court") || low.contains("queen's conservatory")
+        || low.contains("court concierge") || low.contains("the party herald") {
+        deal.needSanctum = true
+        deal.note = "sanctum"
+        deal.doubt = true
+        return
+    }
+    if low.starts_with("requires ") || low.starts_with("complete the ") || low.starts_with("complete a ") {
+        deal.note = "condition"
+        deal.doubt = true
+        return
+    }
+    // Covenant renown & armor quartermasters whose manual.json sales omit the Renown requirement.
+    match npc_id {
+        172176 | 174710 | 174914 | 174937 | 175311 | 175406 | 175418 | 175823 => {
+            if deal.reps.is_empty() { deal.note = "renown"; deal.doubt = true }
+        }
+        _ => {}
+    }
+}
+
 priv fn manual_offers_from_raw(mut book: Ledger, w: HuntWorld, doc: std.json.Value) {
     let .List { items: vendors } = doc else { return }
     for i in 0..vendors.len() {
@@ -633,6 +741,8 @@ priv fn manual_offers_from_raw(mut book: Ledger, w: HuntWorld, doc: std.json.Val
         let npc_id = row_num(vendor, 0)
         let places = element(vendor, 3)
         let vfac = locations_faction(places)
+        let vcov = locations_covenant(places)
+        let vnote = if vendor.len() > 6 { row_str(vendor, 6) } else { "" }
         // Treysh (Forbidden Reach) sells Vorquin mounts to Dracthyr only (races 52 & 70 => mask 98304).
         let vrace: i64 = if npc_id == 200559 { 98304 } else { 0 }
         let sales = element(vendor, 4)
@@ -641,7 +751,7 @@ priv fn manual_offers_from_raw(mut book: Ledger, w: HuntWorld, doc: std.json.Val
             let code = row_num(sale, 1)
             let cid = row_num(sale, 0)
             let deal = Deal {
-                code, id: cid, classMask: row_num(sale, 4), raceMask: vrace, faction: vfac,
+                code, id: cid, classMask: row_num(sale, 4), raceMask: vrace, faction: vfac, covenant: vcov,
                 costs: pair_list(element(sale, 5)), vendor: row_str(vendor, 1), place: first_place(places),
             }
             let rep = element(sale, 6)
@@ -654,6 +764,7 @@ priv fn manual_offers_from_raw(mut book: Ledger, w: HuntWorld, doc: std.json.Val
             if npc_id == 160470 && code == 2 && cid == 1425 && deal.reps.is_empty() { deal.reps.push((2407, 4)) }
             let looks = element(sale, 7)
             for k in 0..looks.len() { deal.looks.push(element(looks, k).as_i64() ?? 0) }
+            apply_manual_vendor_note(mut deal, vnote, npc_id)
             if sale.len() > 9 { apply_manual_note(mut deal, row_str(sale, 9)) }
             note_season(mut deal)
             weigh(mut book, w, deal)
@@ -699,11 +810,25 @@ priv fn argent_city_quartermaster(npc_id: i64) -> (i64, i64, i64) {
     }
 }
 
+// Decode DbDataThingLocation packed coordinates: >200_000_000 = Horde, >100_000_000 = Alliance.
+priv fn db_locations_faction(locs: std.json.Value) -> i64 {
+    let mask: i64 = 0
+    if locs is .List { items } {
+        for i in 0..items.len() {
+            let packed = row_num(items.get(i), 1)
+            if packed > 200_000_000 { mask = mask | 2 }
+            else if packed > 100_000_000 { mask = mask | 1 }
+            else if packed > 0 { mask = mask | 3 }
+        }
+    }
+    if mask == 1 || mask == 2 { mask } else { 0 }
+}
+
 priv fn db_vendor_faction(npc_id: i64) -> i64 {
     let (at_fac, _, _) = argent_city_quartermaster(npc_id)
     if at_fac > 0 { return at_fac }
     match npc_id {
-        32773 | 95470 | 167030 => 1
+        32773 | 95470 | 167030 | 257295 => 1
         32565 | 95471 | 167081 => 2
         _ => 0
     }
@@ -733,15 +858,28 @@ priv fn add_requirement(mut deal: Deal, text: str, w: HuntWorld, npc_id: i64) {
                 "honored" => 2
                 "revered" => 3
                 "exalted" => 4
-                _ => if words[2].starts_with("renown-") { 100 + literal(words[2].replace("renown-", "")) } else { literal(words[2]) }
+                _ => if words[2].starts_with("renown-") { 100 + literal(words[2].replace("renown-", "")) } else {
+                    let raw_rank = literal(words[2])
+                    // Numeric friendship rank in db.json (e.g. "reputation 1358 3" = Friend -> RewardReputation 12).
+                    if raw_rank >= 1 && raw_rank <= 5 { 9 + raw_rank } else { raw_rank }
+                }
             }
             // Keep rep_id == 0 rather than silently dropping it so unknown factions never pass as Affordable.
             deal.reps.push((rep_id, level))
         }
         "level" => deal.minLevel = id
         "quest" => if !w.st.completedQuests.contains(id) { deal.note = text.clone(); deal.doubt = true }
+        "profession" => {
+            if words.len() >= 4 {
+                let skill_id = literal(words[2])
+                let min_skill = literal(words[3])
+                if skill_id > 0 { deal.skills.push((skill_id, min_skill)); return }
+            }
+            deal.note = "profession"
+            deal.doubt = true
+        }
         "armor" => {}
-        "holiday" => { deal.note = text.clone(); deal.doubt = true }
+        "holiday" => { deal.note = "holiday"; deal.doubt = true }
         _ => { deal.note = text.clone(); deal.doubt = true }
     }
 }
@@ -760,6 +898,10 @@ priv fn apply_db_tags(tags_by_id: std.json.Value, tag_ids: std.json.Value, mut d
         if tag == "trading-post" { deal.note = "trading-post"; deal.doubt = true }
         else if tag == "event:darkmoon-faire" { deal.note = "darkmoon"; deal.doubt = true }
         else if tag == "event:argent-tournament" { deal.note = "argent-tournament"; deal.doubt = true }
+        else if tag.starts_with("profession:") {
+            if deal.skills.is_empty() && deal.note.is_empty() { deal.note = "profession" }
+            if deal.skills.is_empty() { deal.doubt = true }
+        }
         else if tag.starts_with("event:") && tag != "event:revisited-horrific-visions" {
             if deal.note.is_empty() { deal.note = "holiday" }
             deal.doubt = true
@@ -780,13 +922,17 @@ priv fn database_offers(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
         // 6: a vendor; other rows are quests, chests and rares.
         if row_num(thing, 0) != 6 { continue }
         let npc_id = row_num(thing, 1)
-        let place = map_title(field_text(maps, "${row_num(element(element(thing, 12), 0), 0)}"))
-        let vfac = db_vendor_faction(npc_id)
+        let locs = element(thing, 12)
+        let place = map_title(field_text(maps, "${row_num(element(locs, 0), 0)}"))
+        let lfac = db_locations_faction(locs)
+        let vfac = if lfac > 0 { lfac } else { db_vendor_faction(npc_id) }
         let (_, at_city_rep, at_native_race) = argent_city_quartermaster(npc_id)
         let stock = element(thing, 13)
         for j in 0..stock.len() {
             let row = element(stock, j)
             let item_id = row_num(row, 1)
+            let track_q = row_num(row, 2)
+            if track_q > 0 && w.st.completedQuests.contains(track_q) { continue }
             if is_rng_container_drop(npc_id, item_id) { continue }
             let costs = pair_list(element(row, 6))
             // Argent Tournament city quartermasters have duplicate broken 400g/500g gold-only mount rows
@@ -802,12 +948,17 @@ priv fn database_offers(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
             // Vendors whose upstream db.json entries omit reputation or phased quest-chain unlocks.
             if npc_id == 235621 { deal.note = "renown"; deal.doubt = true }
             else if npc_id == 53881 || npc_id == 53882 { deal.note = "condition"; deal.doubt = true }
-            else if npc_id == 85984 && item_id == 86596 { deal.reps.push((1358, 4)) }
+            else if npc_id == 85984 && item_id == 86596 { deal.reps.push((1358, 14)) }
             else if npc_id == 176064 && item_id == 183740 { deal.reps.push((2407, 4)) }
             else if npc_id == 176064 && item_id == 180857 { deal.reps.push((2407, 3)) }
             note_season(mut deal)
             requirement_list(names, element(thing, 10), mut deal, w, npc_id)
             requirement_list(names, element(row, 4), mut deal, w, npc_id)
+            if !apply_db_tags(tags, element(row, 5), mut deal) { continue }
+            if !row_str(row, 3).trim().is_empty() {
+                if deal.note.is_empty() { deal.note = "condition" }
+                deal.doubt = true
+            }
             weigh(mut book, w, deal)
         }
     }
@@ -990,7 +1141,7 @@ fn hunt_shop(w: HuntWorld) -> HuntShop needs { std.sys.Fs } {
         "rawMounts", "rawPets", "rawDecor", "rawTransmogSets", "reputationTiers", "rawReputations",
     ])
     let it_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "item", [
-        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest",
+        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest", "itemConversionEntries", "itemRequiredSkills",
     ])
     let man_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "manual", [
         "rawSharedVendors", "rawReputationSets",

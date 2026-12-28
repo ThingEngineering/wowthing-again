@@ -440,7 +440,7 @@ test "vendor offers enforce faction, race, class, reputation fallbacks, RNG cont
             "characters":[
                 {"blizzardId":1001,"name":"Leaniah","realmId":1621,"realmName":"Archimonde","classId":8,"raceId":10,"faction":"Horde","level":80,"collectorGuid":"Player-1302-000003E9"}
             ],
-            "account":{"mountIds":[],"toyIds":[],"heirlooms":{},"petsBySpecies":{},"appearanceIds":[]}
+            "account":{"mountIds":[],"toyIds":[],"heirlooms":{},"petsBySpecies":{},"appearanceIds":[9999]}
         }"#)?
         std.sys.write_text("$root/collector.lua", """
             WWTCSaved = {
@@ -486,7 +486,7 @@ test "vendor offers enforce faction, race, class, reputation fallbacks, RNG cont
                 {"blizzardId":1001,"name":"Leaniah","realmId":1621,"realmName":"Archimonde","classId":8,"raceId":10,"faction":"Horde","level":80,"collectorGuid":"Player-1302-000003E9"},
                 {"blizzardId":1002,"name":"Baine","realmId":1621,"realmName":"Archimonde","classId":1,"raceId":6,"faction":"Horde","level":80,"collectorGuid":"Player-1302-000003EA"}
             ],
-            "account":{"mountIds":[],"toyIds":[],"heirlooms":{},"petsBySpecies":{},"appearanceIds":[]}
+            "account":{"mountIds":[],"toyIds":[],"heirlooms":{},"petsBySpecies":{},"appearanceIds":[9999]}
         }"#)?
         std.sys.write_text("$root/collector.lua", """
             WWTCSaved = {
@@ -512,5 +512,200 @@ test "vendor offers enforce faction, race, class, reputation fallbacks, RNG cont
         // Kodo opens for Tauren Baine (native race) with real 500g + 5 Seals price and argent-tournament doubt!
         let kodo = deal_named(r2, "Grand kodo doré")
         assert kodo.state == "ready" && !kodo.sure && kodo.note == "argent-tournament" && kodo.who == "Baine" && kodo.prices.len() == 2
+    }
+}
+
+test "db locations, covenants, vendor notes, professions, custom tiers, raid set factions and item flags are enforced" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-cond-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        let cat = "$root/catalog/v1-1"
+        std.sys.Fs.make_dir_all(cat)?
+        std.sys.Fs.make_dir_all("$root/bnet")?
+        std.sys.write_text("$root/catalog/active.json", r#"{"locale":"frFR","generation":1}"#)?
+        std.sys.write_text("$cat/static.json", r#"{
+            "rawRealms":[[1621,3,1302,"Archimonde","archimonde","frFR","Archimonde"]],
+            "rawMounts":[
+                [301,0,100,"Monture Alliance DB",[60001]],
+                [302,0,101,"Monture Horde DB",[60002]],
+                [303,0,102,"Monture Codex",[60003]],
+                [304,0,103,"Monture Irion",[60004]],
+                [305,0,104,"Monture Quête Suivie",[60005]],
+                [306,0,105,"Monture Élite",[60006]],
+                [307,0,106,"Monture Rare",[60007]],
+                [308,0,107,"Monture Quête Vendeur",[60008]],
+                [309,0,108,"Monture Kyrian",[60009]]
+            ],
+            "rawPets":[[701,0,0,1,200,300,"François",[60020]]],
+            "rawToys":[
+                [401,0,60010,"Plume Venthyr"],
+                [402,0,60011,"Radeau de pêche"],
+                [403,0,60012,"Chapeau de Nat"],
+                [404,0,60013,"Fiole d'alchimiste"]
+            ],
+            "rawCurrencies":[],
+            "rawReputations":[
+                [1358,4,26,0,0,0,0,0,false,"Nat Pagle",[],[42000]],
+                [2472,8,393,0,0,0,0,0,true,"Le Codex des archivistes",[],[41000]],
+                [2518,9,26,0,0,0,0,0,false,"Sabellian",[],[42000]]
+            ],
+            "reputationTiers":{
+                "0":{"names":["Amical","Honoré","Révéré","Exalté"],"minValues":[3000,9000,21000,42000]},
+                "26":{"names":["Étranger","Pote","Camarade","Ami","Bon ami","Meilleur ami"],"minValues":[0,8400,16800,25200,33600,42000]},
+                "393":{"names":["Palier 1","Palier 2","Palier 3","Palier 4","Palier 5","Palier 6"],"minValues":[0,3000,7500,14000,25000,41000]}
+            },
+            "instancesRaw":[[1200,9,"Raid Test","RT"]],
+            "heirlooms":[],"illusions":{},"characterClasses":{},"characterRaces":{},"rawCampaigns":[],"rawQuestLines":[],
+            "rawTransmogSets":[
+                [950,"Set Alliance",128,4,60,[[0,10060030,1,1,1,1]]],
+                [951,"Set Horde",128,8,61,[[0,10060040,1,1,1,1]]]
+            ]
+        }"#)?
+        // Items: 60001..60013, 60014 (CannotTransmog tabard, flags=2), 60020 (Francois pet), 60030..60034 & 60040..60044 (5-piece raid sets)
+        let raw_item = std.text.join([
+            r#"{"names":["M1","M2","M3","M4","M5","M6","M7","M8","M9","Plume Venthyr","Radeau de pêche","Chapeau de Nat","Fiole d'alchimiste","Tabard Non-Tmog","François","Pièce A","Pièce H"],"#,
+            r#""classMasks":[0,128],"raceMasks":[0],"itemRequiredSkills":{"60011":[2588,1]},"classIdSubclassIdInventoryTypes":[[15,0,0],[4,1,19],[4,1,1],[4,1,3],[4,1,5],[4,1,7],[4,1,10]],"rawItems":["#,
+            r#"[60001,0,0,0,0,4,0,0,2,0,0,0,[],[]],"#,
+            r#"[1,1,0,0,0,4,0,0,2,0,0,0,[],[]],"#,
+            r#"[1,2,0,0,0,4,0,0,8,0,0,0,[],[]],"#,
+            r#"[1,3,0,0,0,4,0,0,9,0,0,0,[],[]],"#,
+            r#"[1,4,0,0,0,4,0,0,9,0,0,0,[],[]],"#,
+            r#"[1,5,0,0,0,4,0,0,6,0,0,0,[],[]],"#,
+            r#"[1,6,0,0,0,4,0,0,6,0,0,0,[],[]],"#,
+            r#"[1,7,0,0,0,4,0,0,7,0,0,0,[],[]],"#,
+            r#"[1,8,0,0,0,4,0,0,8,0,0,0,[],[]],"#,
+            r#"[1,9,0,0,0,3,0,0,8,0,0,0,[],[]],"#,
+            r#"[1,10,0,0,0,3,0,0,4,0,0,0,[],[]],"#,
+            r#"[1,11,0,0,0,3,0,0,5,0,0,0,[],[]],"#,
+            r#"[1,12,0,0,0,3,0,0,9,0,0,0,[],[]],"#,
+            r#"[1,13,0,0,1,3,0,2,10,0,0,0,[],[7001,0]],"#,
+            r#"[6,14,0,0,0,3,0,0,7,0,0,0,[],[]],"#,
+            r#"[10,15,1,0,2,4,0,0,9,200,0,0,[],[7010,0]],"#,
+            r#"[1,15,1,0,3,4,0,0,9,200,0,0,[],[7011,0]],"#,
+            r#"[1,15,1,0,4,4,0,0,9,200,0,0,[],[7012,0]],"#,
+            r#"[1,15,1,0,5,4,0,0,9,200,0,0,[],[7013,0]],"#,
+            r#"[1,15,1,0,6,4,0,0,9,200,0,0,[],[7014,0]],"#,
+            r#"[6,16,1,0,2,4,0,0,9,200,0,0,[],[7020,0]],"#,
+            r#"[1,16,1,0,3,4,0,0,9,200,0,0,[],[7021,0]],"#,
+            r#"[1,16,1,0,4,4,0,0,9,200,0,0,[],[7022,0]],"#,
+            r#"[1,16,1,0,5,4,0,0,9,200,0,0,[],[7023,0]],"#,
+            r#"[1,16,1,0,6,4,0,0,9,200,0,0,[],[7024,0]]]}"#,
+        ], "")
+        std.sys.write_text("$cat/item.json", raw_item)?
+        write_item_index(cat, raw_item)?
+        std.sys.write_text("$cat/journal.json", r#"{"itemExpansion":{},"tiers":[null,{"id":503,"name":"Test","slug":"test","instances":[{"id":1200,"name":"Raid Test","slug":"raid-test","encountersRaw":[[2800,0,"Boss",[["Armor",[[6,60030,4,4,1,128,[[7010,0,[14]]]],[6,60040,4,4,1,128,[[7020,0,[14]]]]]]]]]}]}]}"#)?
+        std.sys.write_text("$cat/manual.json", r#"{
+            "progressSets":[],"rawZoneMapSets":[],"rawReputationSets":[],
+            "rawSharedVendors":[
+                [165453,"Lady Ilinca",[],{"08-shadowlands/sinfall_2":[["50","50"]]},[[60010,4,0,3,0,[[0,500]]]],[],"Court Concierge"],
+                [171973,"Binkiros",[],{"08-shadowlands/elysian_hold":[["50","50"]]},[[309,2,0,4,0,[[0,500]]]],[],"Mount Vendor"],
+                [119484,"Captain Roberts",[],{"unknown":[["0","0"]]},[[306,2,0,4,0,[[0,10]]]],[],"Legion Elite Gladiator"],
+                [108468,"The Mad Merchant",[],{"06-legion/dalaran":[["43","47"]]},[[307,2,0,4,0,[[0,10]]]],[],"Region-wide, random spawn time, only up for 1 hour"],
+                [129354,"Rhan'ka",[],{"07-battle-for-azeroth/voldun":[["43","75","horde"]]},[[308,2,0,4,0,[[0,10]]]],[],"Complete the Meet the Goldtusk Gang quest chain"],
+                [134446,"Francois",[],{"07-battle-for-azeroth/tiragarde_sound":[["52","30"]]},[[701,1,0,3,0,[[0,1000000]]]],[],"Only requires that you have a million gold on hand, he doesn't take it."],
+                [63721,"Nat Pagle",[],{"04-mists-of-pandaria/krasarang_wilds":[["68","43"]]},[[60011,4,0,3,0,[[0,10]]]],[]],
+                [193015,"Sabellian Quartermaster",[],{"09-dragonflight/waking_shores":[["27","56"]]},[[304,2,0,4,0,[[0,10]],[2518,43]]],[],""]
+            ]
+        }"#)?
+        std.sys.write_text("$cat/db.json", r#"{
+            "mapsById":{"1":"01-the-burning-crusade/hellfire_peninsula","2":"08-shadowlands/korthia","3":"09-dragonflight/valdrakken"},
+            "requirementsById":{
+                "1":"reputation 2472 renown-6",
+                "2":"reputation 1358 3",
+                "3":"profession alchemy 2823 25"
+            },
+            "tagsById":{},
+            "rawThings":[
+                [6,17657,0,0,0,0,0,0,"Logistics Officer Ulrike",0,[],[],[[1,156406260]],[[1,60001,0,"",[],0,[[0,10]]]],[]],
+                [6,17585,0,0,0,0,0,0,"Quartermaster Urgronn",0,[],[],[[1,254803780]],[[1,60002,0,"",[],0,[[0,10]]]],[]],
+                [6,178257,0,0,0,0,0,0,"Archivist Roh-Suir",0,[],[],[[2,50005000]],[[1,60003,0,"",[1],0,[[0,10]]]],[]],
+                [6,85984,0,0,0,0,0,0,"Nat Pagle",0,[],[],[[3,50005000]],[[1,60012,0,"",[2],0,[[0,10]]]],[]],
+                [6,202468,0,0,0,0,0,0,"Harlowe Marl",0,[],[],[[3,50005000]],[[1,60013,0,"",[3],0,[[0,10]]]],[]],
+                [6,235407,0,0,0,0,0,0,"Hooded Purveyor",0,[],[],[[3,50005000]],[[1,60014,0,"",[],0,[[0,10]]],[1,60005,86878,"",[],0,[[0,10]]]],[]]
+            ]
+        }"#)?
+        // Horde Blood Elf Mage: Venthyr (2) with Ember Court rank 1, Alchemy 2823=50, Fishing 2588=1,
+        // Archivists' Codex 41000 (Tier 6), Sabellian 25200 (Fang = 43), Nat Pagle 25200 (Friend = 3), completed quest 86878.
+        std.sys.write_text("$root/bnet/eu.json", r#"{
+            "source":"Battle.net","region":"eu","importedAt":1798450000,
+            "characters":[
+                {"blizzardId":1001,"name":"Leaniah","realmId":1621,"realmName":"Archimonde","classId":8,"raceId":10,"faction":"Horde","level":80,"collectorGuid":"Player-1302-000003E9"}
+            ],
+            "account":{"mountIds":[],"toyIds":[],"heirlooms":{},"petsBySpecies":{},"appearanceIds":[9999]}
+        }"#)?
+        std.sys.write_text("$root/collector.lua", """
+            WWTCSaved = {
+                questsV2 = { [86878] = true },
+                reputations = { "2472:41000" },
+                chars = {
+                    ["Player-1302-000003E9"] = {
+                        lastSeen = 1798450500, level = 80, copper = 15000000000, weeklyReset = 1798603199,
+                        activeCovenantId = 2,
+                        covenants = { { id = 2, renown = 80, unique = { rank = 1 } } },
+                        professions = {
+                            { id = 2823, currentSkill = 50, maxSkill = 100 },
+                            { id = 2588, currentSkill = 1, maxSkill = 75 }
+                        },
+                        reputationsV2 = { "1358:25200", "2518:25200" }
+                    }
+                }
+            }
+            """)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r = hunt_report(root, "eu", 1798450600)?
+
+        // 1. db.json DbDataThingLocation packed faction (>100M Alliance, >200M Horde).
+        assert deal_named(r, "Monture Alliance DB").state.is_empty()
+        let h_db = deal_named(r, "Monture Horde DB")
+        assert h_db.state == "ready" && h_db.sure && h_db.who == "Leaniah"
+        // 2. Shadowlands Covenant & Sanctum filtering.
+        assert deal_named(r, "Monture Kyrian").state.is_empty()
+        let venthyr = deal_named(r, "Plume Venthyr")
+        assert venthyr.state == "ready" && !venthyr.sure && venthyr.note == "sanctum" && venthyr.who == "Leaniah"
+        // 3. Manual vendor-level notes (PvP Elite, rare spawn, quest chain vs Francois).
+        let elite = deal_named(r, "Monture Élite")
+        assert elite.state == "ready" && !elite.sure && elite.note == "pvp-elite"
+        let rare = deal_named(r, "Monture Rare")
+        assert rare.state == "ready" && !rare.sure && rare.note == "rare-spawn"
+        let qv = deal_named(r, "Monture Quête Vendeur")
+        assert qv.state == "ready" && !qv.sure && qv.note == "condition"
+        let fr = deal_named(r, "François")
+        assert fr.state == "ready" && fr.sure
+        // 4. Professions (explicit db req + itemRequiredSkills) pass when learned.
+        assert deal_named(r, "Fiole d'alchimiste").state == "ready" && deal_named(r, "Fiole d'alchimiste").sure
+        assert deal_named(r, "Radeau de pêche").state == "ready" && deal_named(r, "Radeau de pêche").sure
+        // 5. Custom/friendship/non-renown tier reputations (2472 Tier 6, 2518 Fang=43, 1358 Friend=3).
+        assert deal_named(r, "Monture Codex").state == "ready" && deal_named(r, "Monture Codex").sure
+        assert deal_named(r, "Monture Irion").state == "ready" && deal_named(r, "Monture Irion").sure
+        assert deal_named(r, "Chapeau de Nat").state == "ready" && deal_named(r, "Chapeau de Nat").sure
+        // 6. Raid sets respect faction: Horde-only account skips Alliance set and keeps Horde set.
+        assert set_named(r, "Set Alliance").name.is_empty()
+        let hs = set_named(r, "Set Horde")
+        assert hs.name == "Set Horde" && hs.who.len() == 1 && hs.who[0] == "Leaniah"
+        // 7. CannotTransmogToThisItem (flags=2) and completed trackingQuestId (86878) are skipped.
+        assert deal_named(r, "Tabard Non-Tmog").state.is_empty()
+        assert deal_named(r, "Monture Quête Suivie").state.is_empty()
+
+        // Now test the same character without Covenant, Sanctum, Professions, or enough reputation in a fresh store.
+        std.sys.Fs.remove("$root/roster.sqlite3")?
+        std.sys.write_text("$root/collector.lua", """
+            WWTCSaved = {
+                questsV2 = { [86878] = true },
+                chars = {
+                    ["Player-1302-000003E9"] = {
+                        lastSeen = 1798450500, level = 80, copper = 15000000000, weeklyReset = 1798603199,
+                        reputationsV2 = { "1358:10000", "2518:10000" }
+                    }
+                }
+            }
+            """)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r2 = hunt_report(root, "eu", 1798450600)?
+        assert deal_named(r2, "Plume Venthyr").state.is_empty()
+        assert deal_named(r2, "Fiole d'alchimiste").state.is_empty()
+        assert deal_named(r2, "Radeau de pêche").state.is_empty()
+        assert deal_named(r2, "Monture Irion").state.is_empty()
+        assert deal_named(r2, "Chapeau de Nat").state.is_empty()
     }
 }
