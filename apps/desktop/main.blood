@@ -1416,8 +1416,10 @@ priv fn run_analytics_cli(args: Vec<str>) -> Option<u8>
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        let args = std.os.args()
+    provide { std.sys.Host, WinConsoleSys } {
+        provide { WinConsoleHost.Live } {
+            let args = std.os.args()
+            if needs_parent_console(args) { win_attach_parent_console(.All) }
         if run_bnet_cli(args) is .Some(code) { return code }
         if run_progress_cli(args) is .Some(code) { return code }
         if run_data_cli(args) is .Some(code) { return code }
@@ -1597,7 +1599,11 @@ pub fn main() -> u8 {
         let (width, height) = window_size(args)
         provide { ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
             let win = ui.Window.open(width, height, "WoWthing Desktop", .Dark, .Standard {})
-            if !win.is_open() { std.sys.Stdio.eprintln("Cannot open a native window."); return 2 }
+            if !win.is_open() {
+                win_attach_parent_console(.StderrOnly)
+                std.sys.Stdio.eprintln("Cannot open a native window.")
+                return 2
+            }
             defer win.close()
             let _ = win.set_min_size(900.0, 600.0)
             install_fonts(mut win, state_root(state)) catch {
@@ -1621,5 +1627,6 @@ pub fn main() -> u8 {
             }
         }
         0
+        }
     }
 }

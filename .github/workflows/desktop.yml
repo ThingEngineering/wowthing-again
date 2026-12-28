@@ -70,7 +70,10 @@ jobs:
         run: |
           .\build-windows.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\dist\wowthing.exe --import examples/collector.lua
+          $pe = [System.IO.File]::ReadAllBytes("$PWD\dist\wowthing.exe")
+          $sub = [BitConverter]::ToUInt16($pe, [BitConverter]::ToInt32($pe, 0x3C) + 92)
+          if ($sub -ne 2) { throw "Expected Windows GUI subsystem (2), got $sub" }
+          .\dist\wowthing.exe --import examples/collector.lua | Out-Host
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path "$env:LOCALAPPDATA\WoWthingDesktop\roster.sqlite3")) { throw 'Import failed' }
           $report = (.\dist\wowthing.exe --report all Player-42-0AF1 | Out-String) | ConvertFrom-Json
@@ -78,11 +81,11 @@ jobs:
           if ($report.owners[0].data.equipmentV2.s1.itemLevel -ne 271) { throw 'Equipment mismatch' }
           $site = (.\dist\wowthing.exe --site examples/site.json | Out-String) | ConvertFrom-Json
           if ($site.account.mountIds[1] -ne 300) { throw 'Site collections mismatch' }
-          .\dist\wowthing.exe --sync enUS examples/catalog
+          .\dist\wowthing.exe --sync enUS examples/catalog | Out-Host
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\dist\wowthing.exe --bnet eu examples/bnet
+          .\dist\wowthing.exe --bnet eu examples/bnet | Out-Host
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\dist\wowthing.exe --bnet-char eu example Etoile examples/bnet-char
+          .\dist\wowthing.exe --bnet-char eu example Etoile examples/bnet-char | Out-Host
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $profile = (.\dist\wowthing.exe --profile eu | Out-String) | ConvertFrom-Json
           if ($profile.characters[0].collectorGuid -ne 'Player-42-0AF1') { throw 'GUID mismatch' }

@@ -1,0 +1,89 @@
+namespace wowthing
+
+/// Non-null Win32 handle/pointer crossing `WinConsoleSys` as LLVM `ptr`, matching
+/// `std.rt.WinPtr` and the runtime's `GetStdHandle` / `SetStdHandle` declarations.
+@derive(Copy)
+@repr(transparent)
+priv struct WinConsolePtr {
+    priv addr: u64
+}
+
+const WIN_INVALID_HANDLE: u64 = 0xFFFF_FFFF_FFFF_FFFFu64
+const WIN_ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFFu32
+const WIN_STD_INPUT_HANDLE: i32 = -10i32
+const WIN_STD_OUTPUT_HANDLE: i32 = -11i32
+const WIN_STD_ERROR_HANDLE: i32 = -12i32
+
+extern service WinConsoleSys {
+    @target(os: "windows")
+    fn attach_console(pid: u32) -> i32 = "AttachConsole"
+    @target(os: "windows")
+    fn get_std_handle(std_handle: i32) -> Option<WinConsolePtr> = "GetStdHandle"
+    @target(os: "windows")
+    fn set_std_handle(std_handle: i32, handle: Option<WinConsolePtr>) -> i32 = "SetStdHandle"
+}
+
+@derive(Copy, Eq)
+enum WinConsoleStreams { All, StderrOnly }
+
+service WinConsoleHost {
+    fn get_std_handle(std_handle: i32) -> u64
+    fn set_std_handle(std_handle: i32, handle: u64)
+    fn attach_console(pid: u32) -> bool
+}
+
+layer WinConsoleHost.Live: WinConsoleHost needs { WinConsoleSys } {
+    fn get_std_handle(std_handle: i32) -> u64 {
+        // Non-Windows targets inherit stdio descriptors directly, so callers skip attaching.
+        if !(std.os.target() is .Windows) { return 1u64 }
+        match WinConsoleSys.get_std_handle(std_handle) {
+            .Some(p) => p.addr
+            .None => 0u64
+        }
+    }
+    fn set_std_handle(std_handle: i32, handle: u64) {
+        if !(std.os.target() is .Windows) { return }
+        let ptr: Option<WinConsolePtr> = if handle == 0u64 { .None } else { .Some(WinConsolePtr { addr: handle }) }
+        let _ = WinConsoleSys.set_std_handle(std_handle, ptr)
+    }
+    fn attach_console(pid: u32) -> bool {
+        if !(std.os.target() is .Windows) { return false }
+        WinConsoleSys.attach_console(pid) != 0i32
+    }
+}
+
+priv fn win_handle_valid(addr: u64) -> bool {
+    addr != 0u64 && addr != WIN_INVALID_HANDLE
+}
+
+/// Attaches a `/SUBSYSTEM:WINDOWS` invocation to the parent console only when the requested
+/// stdio streams are not already redirected, preserving any redirected handles.
+fn win_attach_parent_console(streams: WinConsoleStreams) needs { WinConsoleHost } {
+    let orig_err = WinConsoleHost.get_std_handle(WIN_STD_ERROR_HANDLE)
+    let has_err = win_handle_valid(orig_err)
+    if (streams is .StderrOnly) && has_err { return }
+    let orig_out = WinConsoleHost.get_std_handle(WIN_STD_OUTPUT_HANDLE)
+    let has_out = win_handle_valid(orig_out)
+    if has_out && has_err { return }
+    let orig_in = WinConsoleHost.get_std_handle(WIN_STD_INPUT_HANDLE)
+    if WinConsoleHost.attach_console(WIN_ATTACH_PARENT_PROCESS) {
+        if win_handle_valid(orig_in) {
+            WinConsoleHost.set_std_handle(WIN_STD_INPUT_HANDLE, orig_in)
+        }
+        if has_out {
+            WinConsoleHost.set_std_handle(WIN_STD_OUTPUT_HANDLE, orig_out)
+        }
+        if has_err {
+            WinConsoleHost.set_std_handle(WIN_STD_ERROR_HANDLE, orig_err)
+        }
+    }
+}
+
+/// Returns true for CLI subcommands and headless render invocations so Windows GUI builds
+/// attach to their parent console while double-click and desktop launches never touch it.
+fn needs_parent_console(args: Vec<str>) -> bool {
+    if args.contains("--headless-render") { return true }
+    if args.is_empty() || !args[0].starts_with("-") { return false }
+    let first = args[0]
+    !(first == "--fr" || first == "--en" || first == "--demo" || first == "--page" || first == "--size")
+}

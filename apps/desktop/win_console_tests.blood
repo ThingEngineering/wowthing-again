@@ -1,0 +1,94 @@
+namespace wowthing
+
+priv struct FakeWinConsoleState {
+    h_in: u64 = 0u64
+    h_out: u64 = 0u64
+    h_err: u64 = 0u64
+    attach_ok: bool = true
+    attach_calls: u64 = 0u64
+    attach_pid: u32 = 0u32
+    restored_in: u64 = 0u64
+    restored_out: u64 = 0u64
+    restored_err: u64 = 0u64
+    set_calls: u64 = 0u64
+}
+
+priv layer FakeWinConsole(st: view std.sync.Mutex<FakeWinConsoleState>): WinConsoleHost {
+    fn get_std_handle(std_handle: i32) -> u64 {
+        std.sync.Mutex.with(st, |mut v| {
+            if std_handle == WIN_STD_INPUT_HANDLE { v.h_in }
+            else if std_handle == WIN_STD_OUTPUT_HANDLE { v.h_out }
+            else if std_handle == WIN_STD_ERROR_HANDLE { v.h_err }
+            else { 0u64 }
+        })
+    }
+    fn set_std_handle(std_handle: i32, handle: u64) {
+        std.sync.Mutex.with(st, |mut v| {
+            v.set_calls += 1u64
+            if std_handle == WIN_STD_INPUT_HANDLE { v.restored_in = handle }
+            else if std_handle == WIN_STD_OUTPUT_HANDLE { v.restored_out = handle }
+            else if std_handle == WIN_STD_ERROR_HANDLE { v.restored_err = handle }
+        })
+    }
+    fn attach_console(pid: u32) -> bool {
+        std.sync.Mutex.with(st, |mut v| {
+            v.attach_calls += 1u64
+            v.attach_pid = pid
+            v.attach_ok
+        })
+    }
+}
+
+priv fn run_with_fake_console(m: view std.sync.Mutex<FakeWinConsoleState>, streams: WinConsoleStreams) {
+    provide { FakeWinConsole(m) } {
+        win_attach_parent_console(streams)
+    }
+}
+
+priv fn run_fake_attach(move init: FakeWinConsoleState, streams: WinConsoleStreams) -> FakeWinConsoleState {
+    let m = std.sync.Mutex.new(move init)
+    run_with_fake_console(m, streams)
+    std.sync.Mutex.into_inner(move m)
+}
+
+test "win_attach_parent_console attaches when stdio is unredirected and preserves redirected pipes" {
+    // 1. No handles redirected (interactive console invocation of GUI binary).
+    let st1 = run_fake_attach(FakeWinConsoleState { h_in: 0u64, h_out: WIN_INVALID_HANDLE, h_err: 0u64 }, .All)
+    assert st1.attach_calls == 1u64 && st1.attach_pid == WIN_ATTACH_PARENT_PROCESS && st1.set_calls == 0u64
+
+    // 2. Stdout and stdin redirected (e.g. PowerShell pipe), stderr unredirected: attach and restore redirected handles.
+    let st2 = run_fake_attach(FakeWinConsoleState { h_in: 101u64, h_out: 202u64, h_err: 0u64 }, .All)
+    assert st2.attach_calls == 1u64 && st2.set_calls == 2u64
+    assert st2.restored_in == 101u64 && st2.restored_out == 202u64 && st2.restored_err == 0u64
+
+    // 3. Both stdout and stderr already redirected: skip AttachConsole entirely.
+    let st3 = run_fake_attach(FakeWinConsoleState { h_in: 0u64, h_out: 202u64, h_err: 303u64 }, .All)
+    assert st3.attach_calls == 0u64 && st3.set_calls == 0u64
+
+    // 4. StderrOnly skips attaching when stderr is already redirected, even if stdout is not.
+    let st4 = run_fake_attach(FakeWinConsoleState { h_in: 0u64, h_out: 0u64, h_err: 303u64 }, .StderrOnly)
+    assert st4.attach_calls == 0u64 && st4.set_calls == 0u64
+
+    // 5. StderrOnly attaches when stderr is missing, and preserves redirected stdout.
+    let st5 = run_fake_attach(FakeWinConsoleState { h_in: 0u64, h_out: 202u64, h_err: WIN_INVALID_HANDLE }, .StderrOnly)
+    assert st5.attach_calls == 1u64 && st5.set_calls == 1u64 && st5.restored_out == 202u64
+
+    // 6. Failed AttachConsole does not call SetStdHandle.
+    let st6 = run_fake_attach(FakeWinConsoleState { h_in: 101u64, h_out: 202u64, h_err: 0u64, attach_ok: false }, .All)
+    assert st6.attach_calls == 1u64 && st6.set_calls == 0u64
+}
+
+test "needs_parent_console separates GUI launches from CLI and headless commands" {
+    assert !needs_parent_console([])
+    assert !needs_parent_console(["C:\\WoW\\WoWthing_Collector.lua"])
+    assert !needs_parent_console(["--demo"])
+    assert !needs_parent_console(["--fr"])
+    assert !needs_parent_console(["--en"])
+    assert !needs_parent_console(["--page", "roster"])
+    assert !needs_parent_console(["--size", "1440x900"])
+    assert needs_parent_console(["--help"])
+    assert needs_parent_console(["--import", "examples/collector.lua"])
+    assert needs_parent_console(["--report", "all", "Player-42-0AF1"])
+    assert needs_parent_console(["--bnet-status"])
+    assert needs_parent_console(["--demo", "--headless-render", "out.png", "--frames", "2"])
+}

@@ -10,6 +10,14 @@ Package {
         Dep { name: "sql", source: .Blood, caps: [.Clock] },
         Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
     ]
+    // On Windows, link as a GUI-subsystem binary (no stray console window on double-click)
+    // and attach to the parent console only for CLI commands or fatal startup errors.
+    ffi: Ffi {
+        symbols: ["AttachConsole", "GetStdHandle", "SetStdHandle"]
+        windows: Link {
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
     grants: [
         Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] },
     ]
