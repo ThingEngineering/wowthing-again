@@ -60,6 +60,134 @@ fn match_roster(snapshot: std.json.Value, lib: Library, realms: std.json.Value) 
     out.finish()
 }
 
+struct ResolvedIdentity {
+    area: str = ""
+    blizzardId: i64 = 0
+    name: str = ""
+    realmId: i64 = 0
+    realmSlug: str = ""
+    realmName: str = ""
+    classId: i64 = 0
+    raceId: i64 = 0
+    faction: str = ""
+    gender: str = ""
+    guild: str = ""
+    level: i64 = 0
+}
+
+priv fn match_roster_direct(snapshot: std.json.Value, lib: Library) -> std.json.Value {
+    let by_id = Map.new<str, str>()
+    for character in lib.rows {
+        let key = blizzard_key(character.guid)
+        if key.is_empty() { continue }
+        if by_id.contains(key) { by_id.insert(key.clone(), "") }
+        else { by_id.insert(key.clone(), character.guid.clone()) }
+    }
+    let rows = std.buf.new<std.json.Value>()
+    if snapshot.get_view("characters") is .Some(chars) && chars is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let realm = number(row, "realmId")
+            let id = number(row, "blizzardId")
+            let guid = by_id.get("$realm/$id") ?? ""
+            let linked = std.json.object()
+            append_fields(mut linked, row, "collectorGuid")
+            if !guid.is_empty() { linked.push("collectorGuid", jtext(guid)) }
+            rows.push(linked.finish())
+        }
+    }
+    let out = std.json.object()
+    append_fields(mut out, snapshot, "characters")
+    out.push("characters", .List { items: move rows })
+    out.finish()
+}
+
+fn resolve_collector_identities(root: str, lib: Library) -> Map<str, ResolvedIdentity> needs { std.sys.Fs } {
+    let out = Map.new<str, ResolvedIdentity>()
+    if root.is_empty() || lib.rows.is_empty() { return move out }
+    let realms = std.json.Value.Null
+    let realm_names = Map.new<i64, str>()
+    let has_realms = false
+    let cat: Option<Catalog> = try active_catalog(root)
+    if cat is .Some(c) {
+        let loaded: Option<std.json.Value> = try catalog_rows(c.folder(root), "realms")
+        if loaded is .Some(r) && r is .List { items } {
+            has_realms = true
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let rid = number(row, "id")
+                let rname = field_text(row, "name")
+                if rid > 0 && !rname.is_empty() { realm_names.insert(rid, move rname) }
+            }
+            realms = move r
+        }
+    }
+    let profiles = Vec.new<std.json.Value>()
+    for area in ["eu", "us", "tw", "kr"] {
+        let cached: Option<std.json.Value> = try bnet_cache(root, area)
+        if cached is .Some(p) { profiles.push(move p) }
+    }
+    if profiles.is_empty() { return move out }
+    if !has_realms && profiles.len() > 1 { return move out }
+
+    let conflicts = Set.new<str>()
+    for profile in profiles {
+        let area = field_text(profile, "region")
+        let matched = if has_realms { match_roster(profile, lib, realms) } else { match_roster_direct(profile, lib) }
+        let guilds = Map.new<i64, str>()
+        let synced: Option<Vec<std.json.Value>> = try load_synced_chars(root, area)
+        if synced is .Some(snaps) {
+            for snap in snaps {
+                let summary = jget(snap, "summary")
+                let bid = number(summary, "blizzardId")
+                let gname = field_text(summary, "guildName")
+                if bid > 0 && !gname.is_empty() { guilds.insert(bid, move gname) }
+            }
+        }
+        if jget(matched, "characters") is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let guid = field_text(row, "collectorGuid")
+                if guid.is_empty() { continue }
+                if conflicts.contains(guid) { continue }
+                if out.remove(guid) is .Some(_) {
+                    let _ = conflicts.insert(guid.clone())
+                    continue
+                }
+                let bid = number(row, "blizzardId")
+                let rid = number(row, "realmId")
+                out.insert(move guid, ResolvedIdentity {
+                    area: area.clone(),
+                    blizzardId: bid,
+                    name: field_text(row, "name"),
+                    realmId: rid,
+                    realmSlug: field_text(row, "realmSlug"),
+                    realmName: realm_names.get(rid) ?? "",
+                    classId: number(row, "classId"),
+                    raceId: number(row, "raceId"),
+                    faction: field_text(row, "faction"),
+                    gender: field_text(row, "gender"),
+                    guild: guilds.get(bid) ?? "",
+                    level: number(row, "level"),
+                })
+            }
+        }
+    }
+    move out
+}
+
+fn enrich_library(root: str, mut lib: Library) needs { std.sys.Fs } {
+    let ids = resolve_collector_identities(root, lib)
+    if ids.is_empty() { return }
+    for i in 0..lib.rows.len() {
+        if ids.lookup(lib.rows[i].guid) is .Some(info) {
+            if !info.name.is_empty() { lib.rows[i].name = info.name.clone() }
+            if lib.rows[i].guild.is_empty() && !info.guild.is_empty() { lib.rows[i].guild = info.guild.clone() }
+            if lib.rows[i].level == 0 && info.level > 0 { lib.rows[i].level = info.level }
+        }
+    }
+}
+
 fn profile_report(root: str, area: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let profile = bnet_cache(root, area)?
     let matched = match (try active_catalog(root)) {
@@ -67,7 +195,7 @@ fn profile_report(root: str, area: str) -> std.json.Value needs { std.sys.Fs, st
             let realms = catalog_rows(c.folder(root), "realms")?
             match_roster(profile, restore(root)?, realms)
         }
-        .Err(_) => move profile
+        .Err(_) => match_roster_direct(profile, restore(root)?)
     }
     enrich_profile_with_synced(root, area, matched)
 }

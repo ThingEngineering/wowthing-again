@@ -32,6 +32,7 @@ struct EvalCharacter {
     items: Map<i64, i64> = Map.new<i64, i64>()
     knownSpells: Map<i64, bool> = Map.new<i64, bool>()
     professions: Map<i64, Map<i64, i64>> = Map.new<i64, Map<i64, i64>>()
+    subProfessions: Map<i64, i64> = Map.new<i64, i64>()
 }
 
 struct EvalAccount {
@@ -96,6 +97,19 @@ priv fn merge_collector_owner(mut ch: EvalCharacter, owner: std.json.Value) {
             if ts > best_scan { best_scan = ts }
         }
     }
+    if ch.name.is_empty() || ch.name.starts_with("Player-") {
+        let oname = field_text(owner, "name")
+        if !oname.is_empty() { ch.name = move oname }
+    }
+    if ch.realmSlug.is_empty() {
+        let slug = field_text(owner, "realmSlug")
+        if !slug.is_empty() { ch.realmSlug = move slug }
+    }
+    let oarea = field_text(owner, "region")
+    if !oarea.is_empty() { ch.area = move oarea }
+    if ch.classId == 0 { ch.classId = number(owner, "classId") }
+    if ch.raceId == 0 { ch.raceId = number(owner, "raceId") }
+    if ch.faction.is_empty() { ch.faction = faction_slug(field_text(owner, "faction")) }
     let char_row = jget(data, "character")
     if ch.level == 0 { ch.level = number(char_row, "level") }
     if number(char_row, "seen") > best_scan { best_scan = number(char_row, "seen") }
@@ -159,14 +173,23 @@ priv fn merge_collector_owner(mut ch: EvalCharacter, owner: std.json.Value) {
         for i in 0..keys.len() {
             let pid = literal(keys.get(i))
             if pid <= 0 { continue }
-            let tiers = ch.professions.get(pid) ?? Map.new<i64, i64>()
-            if values.get(i) is .Object { keys: tkeys, values: tvals } {
-                for j in 0..tkeys.len() {
-                    let tid = literal(tkeys.get(j))
-                    if tid > 0 { tiers.insert(tid, number(tvals.get(j), "currentSkill")) }
+            let val = values.get(i)
+            if val is .Object { keys: tkeys, values: tvals } {
+                if val.get_view("currentSkill").is_some() {
+                    ch.subProfessions.insert(pid, number(val, "currentSkill"))
+                } else {
+                    let tiers = ch.professions.get(pid) ?? Map.new<i64, i64>()
+                    for j in 0..tkeys.len() {
+                        let tid = literal(tkeys.get(j))
+                        if tid > 0 {
+                            let sk = number(tvals.get(j), "currentSkill")
+                            tiers.insert(tid, sk)
+                            ch.subProfessions.insert(tid, sk)
+                        }
+                    }
+                    ch.professions.insert(pid, move tiers)
                 }
             }
-            ch.professions.insert(pid, move tiers)
         }
     }
     if jget(data, "knownSpells") is .List { items: spells } {
@@ -224,7 +247,11 @@ priv fn eval_char_from_bnet(snap: std.json.Value) -> EvalCharacter {
             if jget(values.get(i), "tiers") is .Object { keys: tkeys, values: tvals } {
                 for j in 0..tkeys.len() {
                     let tid = literal(tkeys.get(j))
-                    if tid > 0 { tiers.insert(tid, number(tvals.get(j), "currentSkill")) }
+                    if tid > 0 {
+                        let sk = number(tvals.get(j), "currentSkill")
+                        tiers.insert(tid, sk)
+                        ch.subProfessions.insert(tid, sk)
+                    }
                 }
             }
             ch.professions.insert(pid, move tiers)
@@ -259,8 +286,8 @@ fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
     if src.mode == "--bnet" {
         acc.source = "Battle.net"
         acc.area = src.value.clone()
-        let snaps = load_synced_chars(root, src.value)?
-        if snaps.is_empty() { fail .Empty }
+        let loaded_snaps: Option<Vec<std.json.Value>> = try load_synced_chars(root, src.value)
+        let snaps = loaded_snaps ?? []
         // Optional Collector fusion: enrich Battle.net characters with Collector scans when matched by GUID.
         let collector_by_guid = Map.new<str, std.json.Value>()
         let col_report: Option<std.json.Value> = try report(root, "all", "", now)
@@ -281,15 +308,39 @@ fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
                 if !guid.is_empty() && bid > 0 { guid_by_bid.insert(bid, move guid) }
             }
         }
+        let seen_bids = Set.new<i64>()
         for snap in snaps {
             let ch = eval_char_from_bnet(snap)
             let bid = number(jget(snap, "summary"), "blizzardId")
+            if bid > 0 { let _ = seen_bids.insert(bid) }
             let guid = guid_by_bid.get(bid) ?? ""
             if !guid.is_empty() && collector_by_guid.lookup(guid) is .Some(owner_data) {
                 merge_collector_owner(mut ch, owner_data)
             }
             acc.chars.push(move ch)
         }
+        if prof is .Some(pr) && jget(pr, "characters") is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let bid = number(row, "blizzardId")
+                let guid = field_text(row, "collectorGuid")
+                if bid <= 0 || guid.is_empty() || seen_bids.contains(bid) { continue }
+                let .Some(owner_data) = collector_by_guid.lookup(guid) else { continue }
+                let ch = EvalCharacter {
+                    id: "bnet-${src.value}-$bid",
+                    name: field_text(row, "name"),
+                    area: src.value.clone(),
+                    realmSlug: field_text(row, "realmSlug"),
+                    level: number(row, "level"),
+                    classId: number(row, "classId"),
+                    raceId: number(row, "raceId"),
+                    faction: faction_slug(field_text(row, "faction")),
+                }
+                merge_collector_owner(mut ch, owner_data)
+                acc.chars.push(move ch)
+            }
+        }
+        if acc.chars.is_empty() { fail .Empty }
         finalize_account(mut acc, now)
         return move acc
     }

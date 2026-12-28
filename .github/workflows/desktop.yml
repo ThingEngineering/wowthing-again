@@ -101,6 +101,10 @@ jobs:
           if ($sets.collections[0].results[0].ownedPieces -ne 1) { throw 'Appearance mismatch' }
           $localSets = (.\dist\wowthing.exe --collection sets | Out-String) | ConvertFrom-Json
           if ($localSets.collections[0].owned -ne 1) { throw 'Collector appearance source mismatch' }
+          $mergedCols = (.\dist\wowthing.exe --collection all summary --merged eu | Out-String) | ConvertFrom-Json
+          if ($mergedCols.source -ne 'Battle.net + WoWthing Collector' -or $mergedCols.collections[4].owned -ne 1) { throw 'Merged collections mismatch' }
+          $localMat = (.\dist\wowthing.exe --matrix class faction eu | Out-String) | ConvertFrom-Json
+          if ($localMat.totalCharacters -lt 1 -or $localMat.cells.Count -lt 1) { throw 'Local matrix mismatch' }
           $drops = (.\dist\wowthing.exe --find sources 5678 | Out-String) | ConvertFrom-Json
           if ($drops.total -ne 3) { throw 'Drop sources mismatch' }
           $market = (.\dist\wowthing.exe --auctions eu 200 5678 examples/auctions.json | Out-String) | ConvertFrom-Json
@@ -146,6 +150,8 @@ jobs:
           dist/wowthing --inventory boots | jq -e '.items[0].count == 12 and (.positions | length) == 3'
           dist/wowthing --collection sets 2 --bnet eu | jq -e '.collections[0].results[0].ownedPieces == 1'
           dist/wowthing --collection sets | jq -e '.collections[0].owned == 1 and .collections[0].resolvedSources == 4'
+          dist/wowthing --collection all summary --merged eu | jq -e '.source == "Battle.net + WoWthing Collector" and .collections[4].owned == 1 and .collections[5].owned == 1'
+          dist/wowthing --matrix class faction eu | jq -e '.totalCharacters >= 1 and (.cells | length) >= 1'
           dist/wowthing --find sources 5678 | jq -e '.total == 3'
           dist/wowthing --auctions eu 200 5678 examples/auctions.json | jq -e '.lowestBuyout == 45000'
           dist/wowthing --site examples/site.json home --settings examples/settings.json | jq -e '.references.classes."8" == "Mage"'

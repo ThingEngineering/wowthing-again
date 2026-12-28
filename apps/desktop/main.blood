@@ -12,7 +12,9 @@ priv fn clock_seconds() -> i64 needs { std.sys.Clock } {
 
 priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { ImportError } {
     let path = std.sys.Fs.resolve(file) catch { _ => fail .Unreadable }
-    let (library, modified) = import_file(database_path(), path)?
+    let dir = database_path()
+    let (library, modified) = import_file(dir, path)?
+    enrich_library(dir, mut library)
     let previous = if s.library.rows.is_empty() { "" } else { s.library.rows[s.selected].guid.clone() }
     s.library = move library
     s.modified = modified
@@ -105,7 +107,9 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
     let locale = std.sys.Env.var("LANG") ?? ""
     let s = State { now: clock_seconds(), french: args.contains("--fr") || (locale.starts_with("fr") && !args.contains("--en")) }
     if !args.contains("--demo") {
-        s.library = restore(database_path()) catch { err => { s.warning = describe(err, s.french); Library {} } }
+        let dir = database_path()
+        s.library = restore(dir) catch { err => { s.warning = describe(err, s.french); Library {} } }
+        enrich_library(dir, mut s.library)
         if !args.is_empty() && !args[0].starts_with("-") {
             sync_file(mut s, args[0]) catch { err => s.warning = describe(err, s.french) }
         } else {
@@ -525,9 +529,20 @@ pub fn main() -> u8 {
             } }
             return print_report(data)
         }
+        if !args.is_empty() && args[0] == "--matrix" {
+            if args.len() != 4 || region_id(args[3]) == 0 {
+                std.sys.Stdio.eprintln("Usage: wowthing --matrix X Y REGION (axes: account, faction, realm, class, gender, race, profession)")
+                return 1
+            }
+            let data = local_matrix(database_path(), MatrixQuery { area: args[3].clone(), xAxis: args[1].clone(), yAxis: args[2].clone() }) catch { err => {
+                std.sys.Stdio.eprintln("Matrix unavailable ($err). Check the axes and run --bnet REGION first.")
+                return 1
+            } }
+            return print_report(data)
+        }
         if !args.is_empty() && args[0] == "--collection" {
             let query = parse_collection(args) catch { _ => {
-                std.sys.Stdio.eprintln("Usage: wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--site FILE | --account KEY | --bnet REGION]")
+                std.sys.Stdio.eprintln("Usage: wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--site FILE | --account KEY | --bnet REGION | --merged REGION]")
                 return 1
             } }
             let data = collection_report(database_path(), query) catch { err => {
@@ -598,9 +613,10 @@ pub fn main() -> u8 {
                     wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]
                     wowthing --bnet-report REGION [TOPIC] [NAME|ID|REALM]
                     wowthing --profile REGION
+                    wowthing --matrix X Y REGION
                     wowthing --progress list | SLUG|SECTION|all [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
                     wowthing --tasks [list | all | TASK_KEY] [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
-                    wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--account KEY | --site FILE | --bnet REGION]
+                    wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--account KEY | --site FILE | --bnet REGION | --merged REGION]
                     wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]
                     Topics: $names
                     """)

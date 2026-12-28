@@ -1,0 +1,149 @@
+namespace wowthing
+
+test "guild display parses Collector region/realm/guild strings and preserves plain guilds" {
+    assert guild_name("3/Ysondre/Farmable") == "Farmable"
+    assert guild_realm("3/Ysondre/Farmable") == "Ysondre"
+    assert guild_display("3/Ysondre/Farmable") == "Farmable · Ysondre"
+    assert guild_name("Frostlight") == "Frostlight"
+    assert guild_realm("Frostlight").is_empty()
+    assert guild_display("Frostlight") == "Frostlight"
+    assert guild_name("9/Bad/Guild") == "9/Bad/Guild"
+}
+
+test "item modifiers parse type_value pairs, craftedQuality and Travelers Log activities" {
+    let item = unpack_item("1:127512:54:0:83:3:0:10305,7756::9_70,28_2061,38_5:1:6", "s13")
+    assert at_path(item, "modifiers/9") == jint(70)
+    assert at_path(item, "modifiers/28") == jint(2061)
+    assert at_path(item, "modifiers/38") == jint(5)
+    assert number(item, "craftedQuality") == 2
+    let rank5 = unpack_item("1:127512:54:0:83:3:0:::38_8:1:6", "")
+    assert number(rank5, "craftedQuality") == 5
+    let log = report_value("travelersLogActivities", jtext("1798776000:5:6:10:279"), Character {}, 0)
+    assert number(log, "reset") == 1798776000
+    assert jget(log, "completedActivityIds").len() == 4
+    assert at_path(log, "completedActivityIds/3") == jint(279)
+}
+
+priv fn write_unification_fixture(root: str) needs { std.sys.Fs } fails { std.sys.IoError, ImportError } {
+    let cat = "$root/catalog/v1-1"
+    std.sys.Fs.make_dir_all(cat)?
+    std.sys.Fs.make_dir_all("$root/bnet/chars/eu")?
+    std.sys.write_text("$root/catalog/active.json", r#"{"locale":"frFR","generation":1}"#)?
+    std.sys.write_text("$cat/static.json", r#"{
+        "rawRealms":[[1621,3,1302,"Archimonde","archimonde","frFR","Archimonde"],[510,3,510,"Ysondre","ysondre","frFR","Ysondre"]],
+        "rawMounts":[[10,0,100,"Destrier",[]],[11,0,101,"Griffon",[]]],
+        "rawPets":[[47,0,0,1,200,300,"Chaton",[]],[48,0,0,1,201,301,"Chiot",[]]],
+        "rawToys":[[301,0,1000,"Tambour"]],
+        "heirlooms":[{"id":9,"itemId":922,"upgradeItemIds":[13,14]}],
+        "illusions":{"2":{"id":2,"enchantmentId":1899,"name":"Flamme"},"3":{"id":3,"enchantmentId":1900,"name":"Givre"}},
+        "rawTransmogSets":[[500,"Ensemble test",0,0,0,[[4,100],[0,101]]]],
+        "characterClasses":{"1":{"id":1,"slug":"warrior","name":"Guerrier"},"8":{"id":8,"slug":"mage","name":"Mage"}},
+        "characterRaces":{"1":{"id":1,"slug":"human","name":"Humain"},"2":{"id":2,"slug":"orc","name":"Orc"}},
+        "rawCampaigns":[],
+        "rawQuestLines":[]
+    }"#)?
+    let raw_item = r#"{
+        "rawItems":[[100,0,0,0,0,2,0,0,11,266,0,0,[],[85,4]],[1,1,0,0,0,2,0,0,11,266,0,0,[],[90,0]]],
+        "names":["Heaume","Tunique"],
+        "classIdSubclassIdInventoryTypes":[[4,4,1],[4,4,5]]
+    }"#
+    std.sys.write_text("$cat/item.json", raw_item)?
+    write_item_index(cat, raw_item)?
+    std.sys.write_text("$cat/manual.json", r#"{"progressSets":[]}"#)?
+    std.sys.write_text("$cat/itemmodifiedappearance.csv",
+        "ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum,Flags\n600,100,4,85,0,2,0\n")?
+    std.sys.write_text("$root/bnet/eu.json", r#"{
+        "source":"Battle.net","region":"eu","importedAt":1798450100,
+        "characters":[
+            {"gameAccount":1,"blizzardId":2801,"name":"Lyra","level":90,"realmId":1621,"realmSlug":"archimonde","classId":8,"raceId":1,"faction":"ALLIANCE","gender":"FEMALE"},
+            {"gameAccount":1,"blizzardId":16,"name":"Orin","level":85,"realmId":510,"realmSlug":"ysondre","classId":1,"raceId":2,"faction":"HORDE","gender":"MALE"}
+        ],
+        "account":{
+            "mountIds":[10],
+            "toyIds":[301],
+            "heirlooms":{"9":1},
+            "petsBySpecies":{"47":[{"level":12,"quality":"RARE","breedId":3}]},
+            "appearanceIds":[90]
+        }
+    }"#)?
+    std.sys.write_text("$root/bnet/chars/eu/16.json", r#"{
+        "syncedAt":1798450200,
+        "summary":{"blizzardId":16,"region":"eu","name":"Orin","realmSlug":"ysondre","level":85,"classId":1,"raceId":2,"faction":"HORDE","guildName":"Nightwatch"},
+        "data":{"professions":{"professions":{"171":{"tiers":{"2906":{"currentSkill":40,"maxSkill":100}}}}}}
+    }"#)?
+    std.sys.write_text("$root/collector.lua", """
+        WWTCSaved = {
+            warbank = { copper = 500000, items = {} },
+            illusions = { 1899 },
+            battlePets = { [100] = "47:25:3", [101] = "48:10:2" },
+            transmogSourcesSquishV2 = "600",
+            chars = {
+                ["Player-1302-0AF1"] = {
+                    lastSeen = 1798450500, level = 90, copper = 200000,
+                    guildName = "3/Archimonde/Farmable", weeklyReset = 1798603199,
+                    completedQuestsSquish = "93690|95127",
+                    professions = { { id = 2906, currentSkill = 55, maxSkill = 100, knownRecipes = {} } },
+                    scanTimes = { professions = 1798450500, completedQuests = 1798450500 }
+                },
+                ["Player-510-0010"] = {
+                    lastSeen = 1798450400, level = 85, copper = 100000,
+                    weeklyReset = 1798603199
+                }
+            }
+        }
+        """)?
+}
+
+test "Battle.net unification resolves unnamed Collector roster, warbank gold, merged collections, tasks and matrix" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-unify-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_unification_fixture(root)?
+
+        let (lib, _) = import_file(root, "$root/collector.lua")?
+        assert lib.warbank_copper == 500000
+        assert lib.rows.len() == 2 && lib.rows[0].name.is_empty()
+        enrich_library(root, mut lib)
+        assert lib.rows[0].name == "Lyra" && lib.rows[0].guild == "3/Archimonde/Farmable"
+        assert lib.rows[1].name == "Orin" && lib.rows[1].guild == "Nightwatch"
+
+        // Collector report can now filter by resolved Battle.net name and emits parsed guild fields.
+        let home = report(root, "home", "Lyra", 1798450600)?
+        assert at_path(home, "owners/0/name") == jtext("Lyra")
+        assert at_path(home, "owners/0/blizzardId") == jint(2801)
+        assert at_path(home, "owners/0/realmName") == jtext("Archimonde")
+        assert at_path(home, "owners/0/data/guildName") == jtext("Farmable")
+        assert at_path(home, "owners/0/data/guildRealm") == jtext("Archimonde")
+
+        // Merged collections unify Battle.net mounts/toys/heirlooms + Collector illusions/pets/sources.
+        let merged = collection_report(root, CollectionQuery { kind: "all", filter: "summary", source: "--merged", value: "eu" })?
+        assert field_text(merged, "source") == "Battle.net + WoWthing Collector"
+        assert at_path(merged, "collections/0/owned") == jint(1) // mounts from Battle.net
+        assert at_path(merged, "collections/1/owned") == jint(2) // pets merged (47 + 48)
+        assert at_path(merged, "collections/2/owned") == jint(1) // toys from Battle.net
+        assert at_path(merged, "collections/3/owned") == jint(1) // heirlooms from Battle.net
+        assert at_path(merged, "collections/4/owned") == jint(1) // illusions from Collector
+        assert at_path(merged, "collections/5/owned") == jint(1) // set completed by Collector source 85 + BNet appearance 90!
+
+        // Collector flat professions now evaluate midProfessions chores AND --bnet includes matched Collector alts.
+        let prof_tasks = eval_tasks_report(root, "midProfessions", ProgressSource { mode: "--bnet", value: "eu", area: "eu" }, 1798450600)?
+        assert jget(prof_tasks, "characters").len() == 2
+        let found_lyra_done = false
+        if jget(prof_tasks, "characters") is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                if field_text(row, "name") == "Lyra" {
+                    assert at_path(row, "tasks/0/completed") == jint(2) // AlchemyOrders (93690) + AlchemyTreatise (95127)
+                    found_lyra_done = true
+                }
+            }
+        }
+        assert found_lyra_done
+
+        // Local matrix groups Battle.net characters across axes.
+        let mat = local_matrix(root, MatrixQuery { area: "eu", xAxis: "class", yAxis: "faction" })?
+        assert number(mat, "totalCharacters") == 2
+        assert jget(mat, "cells").len() == 2
+    }
+}

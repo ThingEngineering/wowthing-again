@@ -184,12 +184,12 @@ priv fn eval_chore(chore: ChoreDef, ch: EvalCharacter, acc: EvalAccount, now: i6
     if ch.level < chore.minLevel || ch.level > chore.maxLevel { return .None }
     let skill_note = ""
     if chore.professionId > 0 {
-        let tiers: Option<Map<i64, i64>> = try ch.professions.get(chore.professionId)
-        let .Some(tmap) = tiers else { return .None }
         if chore.subProfessionId > 0 {
-            let skill: Option<i64> = try tmap.get(chore.subProfessionId)
+            let skill = ch.subProfessions.lookup(chore.subProfessionId)
             let .Some(cur) = skill else { return .None }
             if cur < chore.minSkill { skill_note = "Need ${chore.minSkill} skill (have $cur)" }
+        } else if !ch.professions.contains(chore.professionId) {
+            return .None
         }
     }
     let expires = chore_expires(chore.reset, ch, now)

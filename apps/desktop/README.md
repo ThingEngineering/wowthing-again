@@ -58,7 +58,9 @@ Map totals come from Collector. The all-timed threshold is calculated for the tw
 ./wowthing --find journal "Example Boss"
 ./wowthing --find vendors "Test Vendor"
 ./wowthing --collection all
+./wowthing --collection all summary --merged eu
 ./wowthing --collection sets 2 --account account-1
+./wowthing --matrix class faction eu
 ./wowthing --progress list
 ./wowthing --progress 120-storyline --bnet eu
 ./wowthing --tasks list --region eu
@@ -77,7 +79,7 @@ For real data run `./wowthing --sync frFR` without a folder. Replace `frFR` with
 
 ### Collection progress
 
-`--collection all` summarizes the six tracked collections. Use `mounts`, `pets`, `toys`, `heirlooms`, `illusions` or `sets` for one collection, followed by `summary`, `owned`, `missing`, `partial`, `unknown`, `all` or a numeric collection ID. Choose one source with `--account account-1` for a Collector import, `--site FILE` for a saved Web response, or `--bnet eu` for a local Battle.net snapshot. With multiple imported accounts the Collector query requires a selector.
+`--collection all` summarizes the six tracked collections. Use `mounts`, `pets`, `toys`, `heirlooms`, `illusions` or `sets` for one collection, followed by `summary`, `owned`, `missing`, `partial`, `unknown`, `all` or a numeric collection ID. Choose one source with `--account account-1` for a Collector import, `--site FILE` for a saved Web response, `--bnet eu` for a local Battle.net snapshot, or `--merged eu` to combine Battle.net (`mounts`, `toys`, `heirlooms`, `pets`, `appearances`) with Collector (`illusions`, `pets`, `transmogSourcesSquishV2`) into a unified account summary. With multiple imported accounts the Collector query requires a selector.
 
 Missing scans and empty Collector lists remain unknown. An explicitly empty Web or Battle.net collection counts as empty. A pet species counts once and reports copies and highest level. Set completion groups alternatives by equipment slot and applies class, faction and quality restrictions. Collector set ownership uses `transmogSourcesSquishV2` and the public source table. Its legacy appearance list remains available in the raw report. Counts cover the selected catalog and can differ from the site's curated groups and personal filters.
 
@@ -122,7 +124,7 @@ For user account data (`wow.profile` and `openid` scopes), run `--bnet-login` on
 
 Use `--bnet-status` to inspect token validity without exposing secrets, and `--bnet-logout` (`--all` to also delete saved client credentials) to clear stored auth state.
 
-The folder import accepts `profile.json`, `mounts.json`, `pets.json`, `heirlooms.json`, `toys.json` and `transmogs.json` from the account profile API. It writes one normalized snapshot per region after validating all six responses. `--profile REGION` reads this local snapshot, links Collector characters by region, realm or connected realm, and hexadecimal GUID, and enriches matching rows with any locally synced per-character details (item levels, spec, guild, achievement points, Mythic+ and Raider.IO scores). It keeps Web IDs separate and leaves the roster unchanged.
+The folder import accepts `profile.json`, `mounts.json`, `pets.json`, `heirlooms.json`, `toys.json` and `transmogs.json` from the account profile API. It writes one normalized snapshot per region after validating all six responses. `--profile REGION` reads this local snapshot, links Collector characters by region, realm or connected realm, and hexadecimal GUID, and enriches matching rows with any locally synced per-character details (item levels, spec, guild, achievement points, Mythic+ and Raider.IO scores). Once both Battle.net and the game catalog (`--sync LOCALE`) are cached locally, the desktop roster window, `--report`, `--inventory`, `--progress` and `--tasks` automatically resolve unnamed Collector GUIDs (`Player-<realmId>-<hex>`) to their Battle.net character names, realms, classes, races, factions and guilds in memory, while keeping SQLite and Web IDs separate. `--matrix X Y REGION` builds the two-axis character matrix (`account`, `faction`, `realm`, `class`, `gender`, `race`, `profession`) directly from local Battle.net data.
 
 Per-character Battle.net Profile API sync and Raider.IO scores are available for single characters (`--bnet-char REGION REALM_SLUG NAME [FOLDER]`) and filtered batches from the account roster (`--bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]`). Each character snapshot is stored privately under `<data_dir>/bnet/chars/<region>/<blizzardId>.json` (`0600`) and includes equipment, specializations/talent loadouts, stats, reputations, professions/known recipes, achievements/criteria/statistics, completed quests, Mythic+ runs/seasons, media URLs and Raider.IO scores. Query them offline with catalog enrichment (localized names and reputation standings) using `--bnet-report REGION [TOPIC] [NAME|ID|REALM]` (`home`, `gear`, `specs`, `stats`, `reputations`, `professions`, `achievements`, `quests`, `mythic-plus`, `media`, `all`). Character endpoints use the `client_credentials` app token (or `WOWTHING_BNET_TOKEN`); Raider.IO requests are always unauthenticated.
 

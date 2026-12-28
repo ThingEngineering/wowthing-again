@@ -15,7 +15,8 @@ fn parse_collection(args: Vec<str>) -> CollectionQuery fails { ImportError } {
     if end >= 3 && args[end-2].starts_with("--") && end > 3 {
         q.source = args[end-2].clone()
         q.value = args[end-1].clone()
-        if q.value.is_empty() || (q.source != "--site" && q.source != "--account" && q.source != "--bnet") { fail .Invalid }
+        if q.value.is_empty() || (q.source != "--site" && q.source != "--account" && q.source != "--bnet" && q.source != "--merged") { fail .Invalid }
+        if (q.source == "--bnet" || q.source == "--merged") && region_id(q.value) == 0 { fail .Invalid }
         end -= 2
     }
     if end > 3 || end < 2 { fail .Invalid }
@@ -115,7 +116,7 @@ fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownershi
     out.push("partial", jint(partial))
     out.push("missing", jint(missing))
     out.push("unknown", jint(unknown))
-    if kind == "sets" && collector {
+    if kind == "sets" && (collector || seen.resolved > 0) {
         out.push("resolvedSources", jint(seen.resolved))
         out.push("unmappedSources", jint(seen.unmapped))
         out.push("appearanceCount", jint(seen.ids.len().to_i64()))
@@ -129,23 +130,35 @@ fn collection_report(root: str, q: CollectionQuery) -> std.json.Value
     let c = active_catalog(root)?
     let folder = c.folder(root)
     let collector = q.source == "--account"
+    let merged = q.source == "--merged"
     let account = if q.source == "--site" {
         let topic = if q.kind == "all" { "all" } else if q.kind == "sets" { "appearances" } else { "collections" }
         jget(site_file(q.value, SiteQuery { topic: move topic })?, "account")
-    } else if q.source == "--bnet" { jget(bnet_cache(root, q.value)?, "account") }
+    } else if q.source == "--bnet" || merged { jget(bnet_cache(root, q.value)?, "account") }
     else if collector { scan_account(root, q.value, q.kind)? }
     else { fail .Invalid }
+    let collector_acc: Option<std.json.Value> = if merged { try scan_account(root, "", q.kind) } else { .None }
     let catalog = if q.kind == "sets" || q.kind == "heirlooms" || q.kind == "all" { catalog_items(folder)? } else { Vec.new<ItemDef>() }
     let out = std.json.object()
     out.push("locale", jtext(c.locale))
-    out.push("source", jtext(if collector { "WoWthing Collector" } else if q.source == "--bnet" { "Battle.net" } else { "WoWthing Web" }))
-    if q.source == "--bnet" { out.push("region", jtext(q.value)) }
+    let src_label = if collector { "WoWthing Collector" }
+        else if merged { if collector_acc.is_some() { "Battle.net + WoWthing Collector" } else { "Battle.net" } }
+        else if q.source == "--bnet" { "Battle.net" }
+        else { "WoWthing Web" }
+    out.push("source", jtext(src_label))
+    if q.source == "--bnet" || merged { out.push("region", jtext(q.value)) }
     if collector { out.push("account", jget(account, "accountKey")) }
+    else if collector_acc is .Some(ca) { out.push("account", jget(ca, "accountKey")) }
     let summaries = std.buf.new<std.json.Value>()
     for kind in collection_kinds() {
         if q.kind != "all" && q.kind != kind { continue }
         let seen = if kind == "sets" && collector { collector_set_ownership(folder, account, catalog)? }
             else { owned_for(kind, account, collector)? }
+        if merged && collector_acc is .Some(ca) && kind != "heirlooms" {
+            let extra = if kind == "sets" { collector_set_ownership(folder, ca, catalog)? }
+                else { owned_for(kind, ca, true)? }
+            seen = merge_ownership(seen, extra)
+        }
         let rows = catalog_rows(folder, kind)?
         summaries.push(collection_progress(rows, catalog, seen, kind, q.filter, collector)?)
     }

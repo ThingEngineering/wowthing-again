@@ -72,3 +72,90 @@ fn matrix(data: std.json.Value, x_axis: str, y_axis: str) -> std.json.Value fail
     result.push("cells", std.json.Value.parse(std.json.encode(cells)) catch { _ => fail .Invalid })
     result.finish()
 }
+
+priv fn local_axis_values(row: std.json.Value, axis: str, profs_by_bid: Map<i64, Vec<i64>>) -> Vec<i64> fails { ImportError } {
+    if axis == "profession" {
+        let bid = number(row, "blizzardId")
+        if profs_by_bid.lookup(bid) is .Some(ids) && !ids.is_empty() { return move ids }
+        return [0]
+    }
+    let val: i64 = match axis {
+        "account" => number(row, "gameAccount")
+        "faction" => {
+            let f = field_text(row, "faction").lower()
+            if f == "horde" { 1 } else if f == "alliance" { 0 } else { -1 }
+        }
+        "realm" => number(row, "realmId")
+        "class" => number(row, "classId")
+        "gender" => {
+            let g = field_text(row, "gender").lower()
+            if g == "female" { 1 } else { 0 }
+        }
+        "race" => number(row, "raceId")
+        _ => fail .Invalid
+    }
+    [val]
+}
+
+struct MatrixQuery {
+    area: str
+    xAxis: str
+    yAxis: str
+}
+
+fn local_matrix(root: str, q: MatrixQuery) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if q.xAxis == q.yAxis || region_id(q.area) == 0 { fail .Invalid }
+    let profile = profile_report(root, q.area)?
+    let profs_by_bid = Map.new<i64, Vec<i64>>()
+    if q.xAxis == "profession" || q.yAxis == "profession" {
+        let loaded_snaps: Option<Vec<std.json.Value>> = try load_synced_chars(root, q.area)
+        let snaps = loaded_snaps ?? []
+        for snap in snaps {
+            let bid = number(jget(snap, "summary"), "blizzardId")
+            let ids = Vec.new<i64>()
+            if jget(jget(jget(snap, "data"), "professions"), "professions") is .Object { keys, .. } {
+                for i in 0..keys.len() {
+                    let pid = literal(keys.get(i))
+                    if pid > 0 && pid != 794 && pid != 185 && pid != 356 && !ids.contains(pid) { ids.push(pid) }
+                    if ids.len() == 2 { break }
+                }
+            }
+            if bid > 0 && !ids.is_empty() { profs_by_bid.insert(bid, move ids) }
+        }
+    }
+    let cells = Vec.new<MatrixCell>()
+    let index = Map.new<str, u64>()
+    let total: i64 = 0
+    let .List { items } = jget(profile, "characters") else { fail .Invalid }
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let id = number(row, "blizzardId")
+        let name = field_text(row, "name")
+        let level = number(row, "level")
+        let xs = local_axis_values(row, q.xAxis, profs_by_bid)?
+        let ys = local_axis_values(row, q.yAxis, profs_by_bid)?
+        total += 1
+        for x in xs {
+            for y in ys {
+                let key = "$x/$y"
+                let n = index.get(key) ?? cells.len()
+                if n == cells.len() {
+                    index.insert(move key, n)
+                    cells.push(MatrixCell { x, y })
+                }
+                cells[n].characters.push(MatrixCharacter { id, name: name.clone(), level })
+                cells[n].count += 1
+            }
+        }
+    }
+    for i in 0..cells.len() { cells[i].characters.sort_by { left, right => right.level.cmp(left.level) } }
+    let result = std.json.object()
+    result.push("source", jtext("Battle.net"))
+    result.push("region", jtext(q.area))
+    result.push("xAxis", jtext(q.xAxis))
+    result.push("yAxis", jtext(q.yAxis))
+    result.push("totalCharacters", jint(total))
+    result.push("cells", std.json.Value.parse(std.json.encode(cells)) catch { _ => fail .Invalid })
+    result.finish()
+}

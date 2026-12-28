@@ -5,18 +5,18 @@ fn section_title(s: State, section: Section) -> str {
         .All => tr(s, "All characters", "Personnages")
         .Keys => tr(s, "Mythic+ keys", "Clés mythiques")
         .Recent => tr(s, "Last 24 hours", "Dernières 24 h")
-        .Guild(guild) => if guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild.clone() }
+        .Guild(guild) => if guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild_display(guild) }
     }
 }
 
-priv fn nav_item(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, move which: Section, count: u64) {
+priv fn nav_item(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, move which: Section, count: u64, label_override: str = "") {
     let selected = s.section == which && !s.importing
     let fill = if selected { 0x28282d } else { RAIL }
     let ink = if selected { WHITE } else { 0xb4b4bd }
     let style = v.style(ui.Style {
         radius: 7.0, bg: .Some(rgb(fill)), hover_bg: .Some(rgb(0x252529))
     })
-    let name = section_title(s, which)
+    let name = if label_override.is_empty() { section_title(s, which) } else { label_override.clone() }
     v.row(key, ui.Box { style, align: .Center, pad: ui.Insets.xy(10.0, 0.0), h: .Fixed(36.0), gap: 9.0 }) { mut v =>
         v.on_click(.Filter(which.clone()))
         let color = if glyph == .Guild && count > 0 { tint(name) } else if selected { MINT } else { SOFT }
@@ -54,8 +54,19 @@ fn sidebar(s: State, mut v: ui.View<Msg>) {
             v.row("guilds", ui.Box { h: .Fixed(42.0), align: .Center, pad: ui.Insets { left: 10.0, top: 10.0 } }) { mut v =>
                 label(mut v, "caption", tr(s, "GUILDS", "GUILDES"), 10.5, SOFT, ui.FACE_SEMIBOLD)
             }
+            let gnames = Map.new<str, u64>()
             for guild in guilds.keys_view() {
-                if !guild.is_empty() { nav_item(s, mut v, "guild-$guild", .Guild, .Guild(guild.clone()), guilds.get(guild) ?? 0) }
+                if !guild.is_empty() {
+                    let short = guild_name(guild)
+                    gnames.insert(short.clone(), (gnames.get(short) ?? 0) + 1)
+                }
+            }
+            for guild in guilds.keys_view() {
+                if !guild.is_empty() {
+                    let short = guild_name(guild)
+                    let display = if (gnames.get(short) ?? 0) > 1 { guild_display(guild) } else { move short }
+                    nav_item(s, mut v, "guild-$guild", .Guild, .Guild(guild.clone()), guilds.get(guild) ?? 0, display)
+                }
             }
             let unguilded = guilds.get("") ?? 0
             if unguilded > 0 { nav_item(s, mut v, "none", .Guild, .Guild(""), unguilded) }

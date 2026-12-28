@@ -81,20 +81,39 @@ priv fn history(guid: str) -> std.json.Value needs { sql.Db } fails { sql.Error 
     .List { items: move result }
 }
 
-priv fn owner_report(owner: str, account: str, c: Character, topic: str, now: i64) -> std.json.Value
+priv fn owner_report(owner: str, account: str, c: Character, identity: Option<ResolvedIdentity>, topic: str, now: i64) -> std.json.Value
     needs { sql.Db } fails { sql.Error } {
     let profile = std.json.object()
     profile.push("owner", jtext(owner))
     if !c.guid.is_empty() {
         profile.push("account", jtext(account))
         profile.push("name", jtext(display_name(c)))
+        if identity is .Some(info) {
+            profile.push("blizzardId", jint(info.blizzardId))
+            profile.push("region", jtext(info.area))
+            if !info.realmSlug.is_empty() { profile.push("realmSlug", jtext(info.realmSlug)) }
+            if !info.realmName.is_empty() { profile.push("realmName", jtext(info.realmName)) }
+            if info.classId > 0 { profile.push("classId", jint(info.classId)) }
+            if info.raceId > 0 { profile.push("raceId", jint(info.raceId)) }
+            if !info.faction.is_empty() { profile.push("faction", jtext(info.faction)) }
+        }
     }
     let detail = std.json.object()
     let times = std.json.object()
     if !c.guid.is_empty() {
         if topic == "home" || topic == "all" {
             detail.push("character", std.json.Value.parse(std.json.encode(c)) ?? .Null)
-            detail.push("realmId", jint(literal(c.guid.split("-")[1])))
+            let rid = if identity is .Some(info) && info.realmId > 0 { info.realmId } else { literal(c.guid.split("-")[1]) }
+            detail.push("realmId", jint(rid))
+            if !c.guild.is_empty() {
+                detail.push("guildName", jtext(guild_name(c.guild)))
+                let grealm = guild_realm(c.guild)
+                if !grealm.is_empty() { detail.push("guildRealm", jtext(grealm)) }
+            }
+            if identity is .Some(info) {
+                if info.classId > 0 { detail.push("classId", jint(info.classId)) }
+                if info.raceId > 0 { detail.push("raceId", jint(info.raceId)) }
+            }
         }
         if topic == "mythic-plus" || topic == "all" || topic == "home" {
             detail.push("activeKeyLevel", jint(active_key(c, now)))
@@ -124,20 +143,37 @@ priv fn owner_report(owner: str, account: str, c: Character, topic: str, now: i6
 @derive(sql.Row)
 priv struct FieldName { field: str }
 
-priv fn read_report(topic: str, filter: str, now: i64) -> std.json.Value needs { sql.Db } fails { sql.Error } {
+priv fn matches_owner_filter(c: Character, account: str, identity: Option<ResolvedIdentity>, filter: str) -> bool {
+    if filter.is_empty() { return true }
+    let low = filter.lower()
+    if c.guid == filter || c.name.lower() == low || account == filter { return true }
+    if identity is .Some(info) {
+        if info.name.lower() == low || info.realmSlug == low || info.realmName.lower() == low { return true }
+        if info.blizzardId > 0 && "${info.blizzardId}" == filter { return true }
+    }
+    false
+}
+
+priv fn read_report(topic: str, filter: str, now: i64, identities: Map<str, ResolvedIdentity>) -> std.json.Value needs { sql.Db } fails { sql.Error } {
     let result = std.json.object()
     let owners = std.buf.new<std.json.Value>()
     let accounts = Vec.new<str>()
     let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
-    for c in rows {
+    for row in rows {
+        let c = row.clone()
         let account = sql.scalar_opt<str>("SELECT account FROM members WHERE guid = ?", [sql.text(c.guid)])? ?? ""
-        if !filter.is_empty() && c.guid != filter && c.name.lower() != filter.lower() && account != filter { continue }
+        let id_opt = identities.lookup(c.guid)
+        if id_opt is .Some(info) {
+            if !info.name.is_empty() { c.name = info.name.clone() }
+            if c.guild.is_empty() && !info.guild.is_empty() { c.guild = info.guild.clone() }
+        }
+        if !matches_owner_filter(c, account, id_opt, filter) { continue }
         if !account.is_empty() && !accounts.contains(account) { accounts.push(account.clone()) }
-        owners.push(owner_report(c.guid, account, c, topic, now)?)
+        owners.push(owner_report(c.guid, account, c, id_opt, topic, now)?)
     }
     if topic != "history" {
         for account in accounts {
-            let item = owner_report(account, account, Character {}, topic, now)?
+            let item = owner_report(account, account, Character {}, .None, topic, now)?
             if jget(item, "data").len() > 0 { owners.push(move item) }
         }
     }
@@ -156,10 +192,12 @@ fn report(dir: str, topic: str, filter: str, now: i64) -> std.json.Value
     if !topics().contains(topic) { fail .Invalid }
     let db = "$dir/roster.sqlite3"
     if dir.is_empty() || !(std.sys.Fs.exists(db) ?? false) { fail .Empty }
+    let lib = restore(dir)?
+    let identities = resolve_collector_identities(dir, lib)
     try {
         provide { sql.sqlite.Open(db, .{}) } {
             schema()?
-            read_report(topic, filter, now)?
+            read_report(topic, filter, now, identities)?
         }
     } catch { _ => fail .Storage }
 }

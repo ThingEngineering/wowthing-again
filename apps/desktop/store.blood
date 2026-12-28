@@ -3,6 +3,12 @@ namespace wowthing
 struct Library {
     source: str = ""
     rows: Vec<Character> = []
+    warbank_copper: i64 = 0
+}
+
+@derive(sql.Row)
+priv struct ScanDataRow {
+    data: str
 }
 
 priv fn schema() needs { sql.Db } fails { sql.Error } {
@@ -30,7 +36,16 @@ priv fn schema() needs { sql.Db } fails { sql.Error } {
 priv fn load_library() -> Library needs { sql.Db } fails { sql.Error } {
     let source = sql.scalar_opt<str>("SELECT source FROM settings WHERE id = 1", [])? ?? ""
     let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
-    Library { source: move source, rows: move rows }
+    let warbank_copper: i64 = 0
+    let wb_rows = sql.query_as<ScanDataRow>("SELECT data FROM scans WHERE field = 'warbank'", [])?
+    for wb in wb_rows {
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(wb.data)
+        if parsed is .Some(doc) {
+            let c = number(doc, "copper")
+            if c > 0 { warbank_copper += c }
+        }
+    }
+    Library { source: move source, rows: move rows, warbank_copper }
 }
 
 // Collector prunes inactive players and may clear names on the remaining alts.

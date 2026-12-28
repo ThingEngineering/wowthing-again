@@ -20,6 +20,27 @@ priv fn integers(csv: str) -> std.json.Value {
     .List { items: move ids }
 }
 
+priv fn unpack_modifiers(csv: str) -> (std.json.Value, i64) {
+    if csv.is_empty() { return (.List { items: std.buf.new<std.json.Value>() }, 0) }
+    if !csv.contains("_") { return (integers(csv), 0) }
+    let obj = std.json.object()
+    let crafted_quality: i64 = 0
+    for part in csv.split(",") {
+        if part.is_empty() { continue }
+        if (try std.text.split_once(part, "_")) is .Ok(kv) {
+            let mtype = literal(kv.before)
+            let mval = literal(kv.after)
+            if mtype > 0 {
+                obj.push("$mtype", jint(mval))
+                if mtype == 38 && mval > 0 {
+                    crafted_quality = if mval <= 3 { mval } else if mval <= 8 { mval - 3 } else { mval & 32767 }
+                }
+            }
+        }
+    }
+    (obj.finish(), crafted_quality)
+}
+
 fn unpack_item(s: str, equipped: str) -> std.json.Value {
     let parts = s.split(":")
     let obj = std.json.object()
@@ -34,7 +55,9 @@ fn unpack_item(s: str, equipped: str) -> std.json.Value {
         for i in 0..7u64 { obj.push(fields[i], jint(literal(parts[i]))) }
         obj.push("bonusIds", integers(parts[7]))
         obj.push("gems", integers(parts[8]))
-        obj.push("modifiers", integers(parts[9]))
+        let (mods, crafted_quality) = unpack_modifiers(parts[9])
+        obj.push("modifiers", mods)
+        if crafted_quality > 0 { obj.push("craftedQuality", jint(crafted_quality)) }
         if parts.len() == 12 {
             obj.push("bound", jbool(parts[10] == "1"))
             obj.push("bindType", jint(literal(parts[11])))

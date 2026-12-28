@@ -197,7 +197,7 @@ priv fn profile(s: State, mut v: ui.View<Msg>, c: Character) {
         avatar(mut v, c, true)
         v.col("summary", ui.Box { gap: 2.0 }) { mut v =>
             cell(mut v, "name", display_name(c), .Fill, 18.0, WHITE, ui.FACE_SEMIBOLD)
-            let guild = if c.guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { c.guild.clone() }
+            let guild = if c.guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild_display(c.guild) }
             cell(mut v, "guild", guild, .Fill, 12.0, SOFT, ui.FACE_MEDIUM)
         }
     }
@@ -281,7 +281,7 @@ priv fn metric(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, title: str
 }
 
 priv fn overview(s: State, mut v: ui.View<Msg>, compact: bool) {
-    let coins: i64 = 0
+    let coins: i64 = s.library.warbank_copper
     let keys: u64 = 0
     let seconds: i64 = 0
     for c in s.library.rows {

@@ -61,6 +61,32 @@ fn display_name(c: Character) -> str {
     if c.name.is_empty() { c.guid.clone() } else { c.name.clone() }
 }
 
+priv fn is_collector_region(s: str) -> bool {
+    s == "1" || s == "2" || s == "3" || s == "4"
+}
+
+fn guild_name(raw: str) -> str {
+    let parts = raw.split("/")
+    if parts.len() == 3 && is_collector_region(parts[0]) && !parts[2].is_empty() {
+        return parts[2].clone()
+    }
+    raw.clone()
+}
+
+fn guild_realm(raw: str) -> str {
+    let parts = raw.split("/")
+    if parts.len() == 3 && is_collector_region(parts[0]) && !parts[1].is_empty() {
+        return parts[1].clone()
+    }
+    ""
+}
+
+fn guild_display(raw: str) -> str {
+    let name = guild_name(raw)
+    let realm = guild_realm(raw)
+    if realm.is_empty() { move name } else { "$name · $realm" }
+}
+
 fn active_key(c: Character, now: i64) -> i64 {
     if c.reset > 0 && c.reset <= now { 0 } else { c.keystone }
 }

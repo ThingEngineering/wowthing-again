@@ -101,6 +101,29 @@ fn owned_state(seen: Ownership, id: i64) -> str {
     "missing"
 }
 
+fn merge_ownership(base: Ownership, extra: Ownership) -> Ownership {
+    let out = Ownership {
+        known: base.known || extra.known,
+        resolved: base.resolved + extra.resolved,
+        unmapped: base.unmapped + extra.unmapped,
+        ids: base.ids.clone(),
+        copies: base.copies.clone(),
+        sources: base.sources.clone(),
+    }
+    for k in extra.ids.keys_view() {
+        let a = out.ids.get(k) ?? 0
+        let b = extra.ids.get(k) ?? 0
+        out.ids.insert(k, std.num.max<i64>(a, b))
+    }
+    for k in extra.copies.keys_view() {
+        let a = out.copies.get(k) ?? 0
+        let b = extra.copies.get(k) ?? 0
+        out.copies.insert(k, std.num.max<i64>(a, b))
+    }
+    for k in extra.sources.keys_view() { out.sources.insert(k, true) }
+    move out
+}
+
 // Source IDs from transmogSourcesSquishV2 are modified-appearance IDs.
 // Comparing them directly to item IDs would give false positives.
 struct SetProgress {

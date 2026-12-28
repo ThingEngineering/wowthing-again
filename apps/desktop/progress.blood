@@ -189,6 +189,20 @@ priv fn patron_orders(data: std.json.Value) -> std.json.Value {
     obj.finish()
 }
 
+priv fn travelers_log(raw: str) -> std.json.Value {
+    let parts = raw.split(":")
+    let out = std.json.object()
+    if parts.is_empty() || parts[0].is_empty() { return out.finish() }
+    out.push("reset", jint(literal(parts[0])))
+    let ids = std.buf.new<std.json.Value>()
+    for i in 1..parts.len() {
+        let id = literal(parts[i])
+        if id > 0 { ids.push(jint(id)) }
+    }
+    out.push("completedActivityIds", .List { items: move ids })
+    out.finish()
+}
+
 fn progress_report(field: str, data: std.json.Value, now: i64) -> std.json.Value {
     match field {
         "reputations" | "reputationsV2" => pairs(data)
@@ -209,6 +223,7 @@ fn progress_report(field: str, data: std.json.Value, now: i64) -> std.json.Value
         "patronOrders" => patron_orders(data)
         "progressQuests" => quest_log(data)
         "worldQuests" => world_quests(data, now)
+        "travelersLogActivities" => travelers_log(data.as_str() ?? "")
         _ => data.clone()
     }
 }

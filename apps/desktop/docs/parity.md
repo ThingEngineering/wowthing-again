@@ -13,8 +13,8 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 
 | Rubrique | Disponible | À compléter pour la parité |
 | --- | --- | --- |
-| Tableau | Fenêtre, Collector et Web · personnages, guilde, or, niveau, clés, tri et filtres ; corvées hebdomadaires/quotidiennes évaluées en ligne de commande (`--tasks`) | Colonnes configurables, affichage graphique des corvées et mises à jour en arrière-plan |
-| Personnages | Fiches, équipement, statistiques, spécialisations/talents, médias (Collector, Web et Battle.net via `--bnet-char`/`--bnet-report`). Rapprochement prudent des GUID et des profils Battle.net par région, royaume et identifiant | Comparaison des améliorations et inspection graphique complète |
+| Tableau | Fenêtre, Collector et Web · personnages (noms, guildes nettoyées et or de la banque de bataillon fusionnés automatiquement avec Battle.net), niveau, clés, tri et filtres ; corvées hebdomadaires/quotidiennes évaluées en ligne de commande (`--tasks`) | Colonnes configurables, affichage graphique des corvées et mises à jour en arrière-plan |
+| Personnages | Fiches, équipement (avec modificateurs et qualité d’artisanat), statistiques, spécialisations/talents, médias (Collector, Web et Battle.net via `--bnet-char`/`--bnet-report`). Rapprochement automatique en mémoire des GUID Collector (`Player-...`) avec Battle.net par région, royaume connecté et identifiant | Comparaison des améliorations et inspection graphique complète |
 | Historique | Variations à chaque relevé local et historique du site par royaume et compte | Concordance des données et agrégations par période |
 | Objets | Recherche par nom ou ID, équipement, sacs, banques, quantités, emplacements, gemmes et enchantements | Règles de stockage, restrictions et filtres avancés |
 | Métiers | Compétences, recettes connues, traits, commandes, temps de recharge et corvées hebdomadaires de connaissances Midnight (`--tasks midProfessions`) | Recettes manquantes et suivi complet des arbres de spécialisation |
@@ -23,7 +23,7 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 | Héritages | Catalogue, possession, niveau et prochain objet d’amélioration quand renseigné | Coûts, niveaux maximum selon l’époque et exceptions |
 | Illusions | Correspondance par enchantement, noms, acquisitions et manquantes | Conditions et sources exhaustives |
 | Verrouillages | Instances, difficultés, boss vaincus, échéances | Regroupement des difficultés et règles des anciens raids |
-| Matrice | Regroupement des personnages Web sur deux axes, professions principales et tri par niveau | Groupes de royaumes et de races, axes multiples et combinaisons vides |
+| Matrice | Regroupement des personnages sur deux axes (`--matrix X Y REGION` en local sur Battle.net ou `--site FILE matrix`), professions principales et tri par niveau | Groupes de royaumes et de races, axes multiples et combinaisons vides |
 | Mythique+ | Clés, donjons, semaines, saisons, niveaux dans le temps ou hors délai, scores Battle.net et Raider.IO en direct (`--bnet-char`/`--bnet-chars`), coffre | Prévision de score et affixes régionaux dynamiques |
 | Progression | Quêtes terminées et en cours, objectifs, sorts, gouffres, évaluation des 140 catégories `progressSets` du catalogue (`--progress`) et moteur de corvées hebdomadaires/quotidiennes avec réinitialisations régionales UTC (`--tasks`) | Tâches personnalisées, événements/fêtes dynamiques et affichage graphique |
 | Réputations | Paliers localisés, renom, reste à obtenir, parangon et récompenses à récupérer | Exceptions par faction, bonus et filtres par extension |
@@ -37,7 +37,7 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 | Explorer | Recherche paginée par nom ou ID, correspondances entre objets, collections et sources | Fêtes, modificateurs avancés et relations entre quêtes |
 | Paramètres | Application ponctuelle des comptes activés et personnages masqués, ignorés ou épinglés à un export Web | Édition, profils persistants, groupes, vues, synchronisation et confidentialité |
 | Cartes de zones | Points d’intérêt, coordonnées, faction, prérequis et récompenses | Éligibilité par personnage, collecte quotidienne et filtres géographiques |
-| Tout | Synthèse des acquis, partiels, manquants et inconnus de six collections | Autres familles de contenu, catégories du site et filtres transversaux |
+| Tout | Synthèse des acquis, partiels, manquants et inconnus de six collections, y compris la vue unifiée `--collection all summary --merged REGION` (Battle.net + Collector) | Autres familles de contenu, catégories du site et filtres transversaux |
 | Journal | Recherche par instance ou boss, butin, variantes et difficultés | Filtres de classe, suivi par difficulté et croisement avec les verrouillages |
 | Ensembles | Pièces principales, variantes par emplacement, critères de classe, faction et qualité, complétion par apparence | Groupes manuels, choix du mode complétionniste et exceptions par extension |
 | Marchands | Lieux, prix en monnaies et objets, conditions et récompenses | Achats possibles par personnage et suivi des ensembles vendus |
