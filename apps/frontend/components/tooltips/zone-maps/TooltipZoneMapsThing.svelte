@@ -233,7 +233,9 @@
             {/if}
 
             {#each sortedDrops.slice(0, 22) as [drop, dropStatus], sortedIndex (drop)}
-                {const isCriteria = $derived(drop.type === RewardType.Achievement && drop.subType > 0)}
+                {const isCriteria = $derived(
+                    drop.type === RewardType.Achievement && drop.subType > 0
+                )}
                 <tr
                     class={{
                         success:
@@ -286,14 +288,15 @@
                             {#if drop.limit.length > 2}
                                 {#if drop.limit[0] === 'profession'}
                                     {#if drop.limit[2]?.match(/^\d+$/)}
-                                        {const expansion =
-                                            $derived(expansionMap[
+                                        {const expansion = $derived(
+                                            expansionMap[
                                                 wowthingData.static.professionBySlug
                                                     .get(drop.limit[1])
                                                     .subProfessions.findIndex(
                                                         (sub) => sub.id === parseInt(drop.limit[2])
                                                     )
-                                            ])}
+                                            ]
+                                        )}
                                         [<span class="status-shrug">
                                             {expansion.shortName.toLocaleLowerCase()}
                                             {drop.limit[3]}
@@ -322,6 +325,9 @@
                 </tr>
 
                 {#if dropStatus.need && !dropStatus.skip}
+                    {const shouldShow = $derived(
+                        showCharacters(drop, dropStatus, sortedDrops[sortedIndex + 1])
+                    )}
                     {#if sortedDrops.length < 10 && ((drop.note && drop.type !== RewardType.CharacterTrackingQuest) || drop.type === RewardType.Achievement || dropStatus.setNote)}
                         <tr>
                             <td></td>
@@ -329,8 +335,9 @@
                                 {#if drop.note}
                                     <ParsedText text={drop.note} />
                                 {:else if drop.type === RewardType.Achievement}
-                                    {const achievement =
-                                        $derived(wowthingData.achievements.achievementById.get(drop.id))}
+                                    {const achievement = $derived(
+                                        wowthingData.achievements.achievementById.get(drop.id)
+                                    )}
                                     {#if drop.subType > 0}
                                         <IconifyWrapper
                                             icon={rewardTypeIcons[RewardType.Achievement]}
@@ -346,7 +353,7 @@
                         </tr>
                     {/if}
 
-                    {#if showCharacters(drop, dropStatus, sortedDrops[sortedIndex + 1])}
+                    {#if shouldShow}
                         {#if dropStatus.characterIds.length > 0 || dropStatus.completedCharacterIds.length > 0}
                             <tr>
                                 <td></td>

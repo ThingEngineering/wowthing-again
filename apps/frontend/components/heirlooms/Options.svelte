@@ -9,8 +9,9 @@
         <CheckboxInput
             name="highlight_missing"
             bind:value={browserState.current.heirlooms.highlightMissing}
-            >Highlight missing</CheckboxInput
         >
+            Highlight missing
+        </CheckboxInput>
     </button>
 
     <span>Show:</span>
@@ -18,14 +19,18 @@
     <button>
         <CheckboxInput
             name="show_collected"
-            bind:value={browserState.current.heirlooms.showCollected}>Collected</CheckboxInput
+            bind:value={browserState.current.heirlooms.showCollected}
         >
+            Collected
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_uncollected"
-            bind:value={browserState.current.heirlooms.showUncollected}>Missing</CheckboxInput
+            bind:value={browserState.current.heirlooms.showUncollected}
         >
+            Missing
+        </CheckboxInput>
     </button>
 </div>

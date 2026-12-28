@@ -306,10 +306,9 @@
             {#snippet renderPaginated(paginated)}
                 <div class="wrapper">
                     {#each paginated as result (result.id)}
-                        {const auctions = $derived(result.auctions.slice(
-                            0,
-                            $auctionState.limitToCheapestRealm ? 1 : 5
-                        ))}
+                        {const auctions = $derived(
+                            result.auctions.slice(0, $auctionState.limitToCheapestRealm ? 1 : 5)
+                        )}
                         {const itemId = $derived(auctions[0].itemId)}
                         {const item = $derived(wowthingData.items.items.get(itemId))}
                         {const modifier = $derived(getModifier(item, auctions[0].bonusIds || []))}
@@ -319,28 +318,32 @@
                         >
                             <thead>
                                 {#if slug1 === 'missing-recipes' && $auctionState.missingRecipeProfessionId === -2}
-                                    {const skillLineId =
-                                        $derived(wowthingData.static.itemToSkillLine[
+                                    {const skillLineId = $derived(
+                                        wowthingData.static.itemToSkillLine[
                                             auctions[0].itemId
-                                        ]?.[0] || 0)}
-                                    {const profession =
-                                        $derived(wowthingData.static.professionBySkillLineId.get(
+                                        ]?.[0] || 0
+                                    )}
+                                    {const profession = $derived(
+                                        wowthingData.static.professionBySkillLineId.get(
                                             skillLineId
-                                        )?.[0])}
-                                    {const characterIds =
-                                        $derived(settingsState.value.professions.collectingCharactersV2?.[
+                                        )?.[0]
+                                    )}
+                                    {const characterIds = $derived(
+                                        settingsState.value.professions.collectingCharactersV2?.[
                                             profession?.id || 0
-                                        ])}
+                                        ]
+                                    )}
                                     {#if characterIds?.length > 0}
                                         <tr>
                                             <th class="profession-character" colspan="3">
                                                 <div class="flex-wrapper">
                                                     <ProfessionIcon id={profession.id} />
                                                     {#each characterIds as characterId (characterId)}
-                                                        {const character =
-                                                            $derived(userState.general.characterById[
+                                                        {const character = $derived(
+                                                            userState.general.characterById[
                                                                 characterId
-                                                            ])}
+                                                            ]
+                                                        )}
                                                         <span class="class-{character.classId}">
                                                             {character.name}
                                                         </span>
@@ -372,10 +375,11 @@
                                                     {/if}
 
                                                     {#if slug1.startsWith('missing-appearance-')}
-                                                        {const abilityInfo =
-                                                            $derived(wowthingData.static.professionAbilityByItemId.get(
+                                                        {const abilityInfo = $derived(
+                                                            wowthingData.static.professionAbilityByItemId.get(
                                                                 auctions[0].itemId
-                                                            ))}
+                                                            )
+                                                        )}
                                                         {#if abilityInfo}
                                                             <span class="border-shrug">
                                                                 <ProfessionIcon
@@ -453,21 +457,24 @@
                             </thead>
                             <tbody>
                                 {#each auctions as auction (auction)}
-                                    {const connectedRealm =
-                                        $derived(wowthingData.static.connectedRealmById.get(
+                                    {const connectedRealm = $derived(
+                                        wowthingData.static.connectedRealmById.get(
                                             auction.connectedRealmId
-                                        ))}
-                                    {const ageInMinutes = $derived(Math.floor(
-                                        timeState.time
-                                            .diff(
-                                                DateTime.fromSeconds(
-                                                    updated[auction.connectedRealmId] || 1000
+                                        )
+                                    )}
+                                    {const ageInMinutes = $derived(
+                                        Math.floor(
+                                            timeState.time
+                                                .diff(
+                                                    DateTime.fromSeconds(
+                                                        updated[auction.connectedRealmId] || 1000
+                                                    )
                                                 )
-                                            )
-                                            .toMillis() /
-                                            1000 /
-                                            60
-                                    ))}
+                                                .toMillis() /
+                                                1000 /
+                                                60
+                                        )
+                                    )}
                                     <tr
                                         class={{
                                             'filter-highlight':

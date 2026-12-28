@@ -102,6 +102,7 @@ export const familyBattlerAchievements: FamilyBattlerAchievement[] = [
 type ExtraAchievementCategory = {
     slug: string;
     achievementIds?: number[];
+    hidden?: [id: number, name: string];
     children: {
         // 1 = target category, 2 = parent category, 3 = custom
         nameType: number;
@@ -184,6 +185,29 @@ export const extraCategories: ExtraAchievementCategory[] = [
                 nameType: 3,
                 overrideName: 'Raids',
                 overrideSlug: 'raids',
+            },
+            {
+                targetSlug: 'pet-battles/battle',
+                nameType: 1,
+                onlyAchievementIds: true,
+                achievementIds: [
+                    6588, // Northrend Safari
+                    6605, // Taming Northrend
+                    6615, // Northrend Tamer
+                    11320, // Raiding with Leashes IV: Wrath of the Lick King
+                    // Family Battler
+                    60942, // Aquatic
+                    60951, // Beast
+                    60943, // Critter
+                    60944, // Dragonkin
+                    60948, // Elemental
+                    60949, // Flying
+                    60950, // Humanoid
+                    60952, // Magic
+                    60953, // Mechanical
+                    60954, // Undead
+                    60956,
+                ],
             },
             null,
             { targetSlug: 'expansion-features/argent-tournament', nameType: 2 },
@@ -779,6 +803,7 @@ export const extraCategories: ExtraAchievementCategory[] = [
         ],
     },
     {
+        hidden: [1_000_000, 'Outland Cup'],
         slug: 'outland-cup',
         achievementIds: [
             19092, 19097, 19098, 19099, 19100, 19101, 19102, 19103, 19104, 19105, 19106, 19107,
@@ -786,6 +811,7 @@ export const extraCategories: ExtraAchievementCategory[] = [
         children: [],
     },
     {
+        hidden: [1_000_001, 'Northrend Cup'],
         slug: 'northrend-cup',
         achievementIds: [
             19674, 19675, 19676, 19677, 19679, 19681, 19682, 19683, 19684, 19721, 19722, 19723,
@@ -793,8 +819,49 @@ export const extraCategories: ExtraAchievementCategory[] = [
         children: [],
     },
     {
+        hidden: [1_000_010, 'Turbulent Timeways'],
         slug: 'turbulent-timeways',
         achievementIds: [64207],
+        children: [],
+    },
+    {
+        hidden: [1_000_020, 'Maw Assault: Kyrian'],
+        slug: 'maw-assault-kyrian',
+        achievementIds: [
+            15004, // A Sly Fox
+            15034, // Wings Against the Flames
+            15041, // The Zovaal Shuffle
+        ],
+        children: [],
+    },
+    {
+        hidden: [1_000_021, 'Maw Assault: Necrolord'],
+        slug: 'maw-assault-necrolord',
+        achievementIds: [
+            15032, // Breaking Their Hold
+            15037, // This Army
+            15039, // Up For Grabs
+        ],
+        children: [],
+    },
+    {
+        hidden: [1_000_022, 'Maw Assault: Night Fae'],
+        slug: 'maw-assault-night-fae',
+        achievementIds: [
+            15001, // Jailer's Personal Stash
+            15036, // Rooting Out the Evil
+            15044, // Krrprripripkraak's Heroes
+        ],
+        children: [],
+    },
+    {
+        hidden: [1_000_023, 'Maw Assault: Venthyr'],
+        slug: 'maw-assault-venthyr',
+        achievementIds: [
+            15033, // Taking the Tremaculum
+            15042, // Tea for the Troubled
+            15043, // Hoarder of Torghast
+        ],
         children: [],
     },
 ];

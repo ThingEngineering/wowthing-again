@@ -294,7 +294,9 @@
                     {/if}
                 </div>
             {:else if gear.equipped.craftedQuality > 0 || forceCrafted || item?.craftingQuality}
-                {const statModifier = $derived(getBonusIdCraftingStat(gear.equipped.bonusIds || []))}
+                {const statModifier = $derived(
+                    getBonusIdCraftingStat(gear.equipped.bonusIds || [])
+                )}
                 {#if statModifiers[statModifier]}
                     <div class="crafted-modifier drop-shadow2">
                         <IconifyWrapper icon={statModifiers[statModifier]} />
@@ -311,7 +313,9 @@
                 </div>
 
                 {#if item?.inventoryType === InventoryType.ProfessionTool}
-                    {const statEnchantIcon = $derived(statEnchants[gear.equipped.enchantmentIds[0]])}
+                    {const statEnchantIcon = $derived(
+                        statEnchants[gear.equipped.enchantmentIds[0]]
+                    )}
                     {#if statEnchantIcon}
                         <div class="crafted-enchant drop-shadow2">
                             <IconifyWrapper icon={statEnchantIcon} />
@@ -325,9 +329,9 @@
             {:else}
                 {const upgradeData = $derived(getUpgradeData())}
                 {#if upgradeData?.[0] > 0}
-                    {const upgradeString = $derived(wowthingData.static.sharedStringById.get(
-                        upgradeData[0]
-                    ))}
+                    {const upgradeString = $derived(
+                        wowthingData.static.sharedStringById.get(upgradeData[0])
+                    )}
                     {const percent = $derived((upgradeData[1] / upgradeData[2]) * 100)}
                     <span
                         class={[

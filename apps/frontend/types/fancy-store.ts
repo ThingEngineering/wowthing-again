@@ -33,7 +33,7 @@ export abstract class WritableFancyStore<T> implements Writable<FancyStoreType<T
     public subscribe: (
         this: void,
         run: Subscriber<FancyStoreType<T>>,
-        invalidate?: () => void,
+        invalidate?: () => void
     ) => Unsubscriber;
     public update: (this: void, updater: Updater<FancyStoreType<T>>) => void;
 

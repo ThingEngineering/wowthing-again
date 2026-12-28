@@ -106,7 +106,9 @@
                 {#if slotHave[type] !== undefined}
                     {const [slotCollected, slotItems] = $derived(slotHave[type])}
                     {const actualSlotItems = $derived(slotItems || [])}
-                    {const have = $derived(actualSlotItems.filter(([, haveSource]) => haveSource).length)}
+                    {const have = $derived(
+                        actualSlotItems.filter(([, haveSource]) => haveSource).length
+                    )}
                     <tr>
                         <td class="have">
                             <YesNoIcon

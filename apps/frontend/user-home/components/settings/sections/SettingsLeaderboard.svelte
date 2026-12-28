@@ -11,9 +11,9 @@
     <h2>Leaderboard</h2>
 
     <div class="setting">
-        <Checkbox name="leaderboard_enabled" bind:value={settingsState.value.leaderboard.enabled}
-            >Enabled</Checkbox
-        >
+        <Checkbox name="leaderboard_enabled" bind:value={settingsState.value.leaderboard.enabled}>
+            Enabled
+        </Checkbox>
         <p>Is the Leaderboard enabled for your account?</p>
     </div>
 
@@ -21,8 +21,10 @@
         <Checkbox
             name="leaderboard_anonymous"
             disabled={!settingsState.value.leaderboard.enabled}
-            bind:value={settingsState.value.leaderboard.anonymous}>Anonymous</Checkbox
+            bind:value={settingsState.value.leaderboard.anonymous}
         >
+            Anonymous
+        </Checkbox>
         <p>Hide your username on the leaderboard.</p>
     </div>
 </div>

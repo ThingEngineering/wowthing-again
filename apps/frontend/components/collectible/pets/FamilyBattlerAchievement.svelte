@@ -85,7 +85,9 @@
     <tbody>
         {#each familyBattleData.rows as row, rowIndex (row.name)}
             {const dailyQuestId = $derived(dailyQuestIds?.[rowIndex])}
-            {const dailyQuestCompleted = $derived(!!dailyQuestId && isDailyQuestCompleted(dailyQuestId))}
+            {const dailyQuestCompleted = $derived(
+                !!dailyQuestId && isDailyQuestCompleted(dailyQuestId)
+            )}
             {const worldQuestId = $derived(criteriaIdToWorldQuestId[row.criteriaId])}
             <tr
                 class={{

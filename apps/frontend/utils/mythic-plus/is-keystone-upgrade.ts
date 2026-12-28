@@ -13,7 +13,7 @@ type IsKeystoneUpgradeResult = {
 export function isKeystoneUpgrade(
     character: Character,
     season: number,
-    dungeonId: number,
+    dungeonId: number
 ): IsKeystoneUpgradeResult {
     const addonMap = character.mythicPlusSeasons?.[season]?.[dungeonId];
     const affixes = getWeeklyAffixes(character);
@@ -41,7 +41,7 @@ export function isKeystoneUpgrade(
         const baseScore = getBaseScoreForKeyLevel(character.weekly.keystoneLevel);
         ret.minScoreIncrease = Math.max(
             0,
-            getExpectedScore(baseScore - 5 - 5, scoreValues[1]) - score,
+            getExpectedScore(baseScore - 5 - 5, scoreValues[1]) - score
         );
         ret.maxScoreIncrease = Math.max(0, getExpectedScore(baseScore + 5, scoreValues[1]) - score);
 

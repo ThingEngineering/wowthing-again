@@ -125,14 +125,15 @@
 >
     {#if intersected}
         {const teachesTransmog = $derived(wowthingData.items.teachesTransmog[thing.item.id])}
-        {const item =
-            $derived(thing.lookupType === LookupType.Decor
+        {const item = $derived(
+            thing.lookupType === LookupType.Decor
                 ? null
-                : wowthingData.items.items.get(thing.item.id))}
+                : wowthingData.items.items.get(thing.item.id)
+        )}
         {const classes = $derived(getClassesFromMask(item?.classMask || 0))}
-        {const requiredProfession = $derived(wowthingData.static.requiredProfessionByItemId.get(
-            thing.item.id
-        ))}
+        {const requiredProfession = $derived(
+            wowthingData.static.requiredProfessionByItemId.get(thing.item.id)
+        )}
         {const specIds = $derived(wowthingData.items.specOverrides[thing.item.id])}
         <WowheadLink
             id={thing.linkId}

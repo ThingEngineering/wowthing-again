@@ -47,11 +47,9 @@
     {const [taskName, choreName] = $derived(fullTaskName.split('|', 2))}
     {const task = $derived(taskMap[taskName] || settingsState.customTaskMap[fullTaskName])}
     {const chore = $derived(task.chores.find((task) => task?.key === choreName))}
-    {const customExpiry = $derived(chore?.customExpiryFunc?.(
-        chore,
-        userState.general.characters[0],
-        timeState.slowTime
-    ))}
+    {const customExpiry = $derived(
+        chore?.customExpiryFunc?.(chore, userState.general.characters[0], timeState.slowTime)
+    )}
     {const decoratorClass = $derived(chore?.decorationFunc?.(customExpiry))}
 
     <td

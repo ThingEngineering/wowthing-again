@@ -1,7 +1,7 @@
 <script lang="ts">
-    import type { SidebarItem } from '@/shared/components/sub-sidebar/types'
+    import type { SidebarItem } from '@/shared/components/sub-sidebar/types';
 
-    import SubSidebar from '@/shared/components/sub-sidebar/SubSidebar.svelte'
+    import SubSidebar from '@/shared/components/sub-sidebar/SubSidebar.svelte';
 
     const categories: SidebarItem[] = [
         {
@@ -34,11 +34,7 @@
             slug: 'toys',
             forceWildcard: true,
         },
-    ]
+    ];
 </script>
 
-<SubSidebar
-    baseUrl=""
-    items={categories}
-    width="12rem"
-/>
+<SubSidebar baseUrl="" items={categories} width="12rem" />

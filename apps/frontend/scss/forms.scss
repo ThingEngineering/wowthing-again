@@ -1,14 +1,14 @@
-input[type="checkbox"] {
+input[type='checkbox'] {
     border-radius: var(--border-radius);
     margin: 0.3rem;
     padding: 0.3rem;
 }
 
-input[type="file"] {
+input[type='file'] {
     padding: 0;
 }
 
-input[type="submit"] {
+input[type='submit'] {
     background: var(--color-success-background);
     border: 1px solid var(--color-success-border);
     border-radius: var(--border-radius);

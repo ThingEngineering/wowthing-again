@@ -110,7 +110,9 @@
                 <td class="spacer"></td>
                 {#each questTier as [questId] (questId)}
                     {const completed = $derived(charQuests?.hasQuestById?.has(questId))}
-                    {const progressQuest = $derived(charQuests?.progressQuestByKey?.get(`q${questId}`))}
+                    {const progressQuest = $derived(
+                        charQuests?.progressQuestByKey?.get(`q${questId}`)
+                    )}
                     <td
                         class={[
                             'c b-l',

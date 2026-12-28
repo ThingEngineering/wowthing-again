@@ -3,10 +3,10 @@ export class ManualDataIllusionGroup {
 
     constructor(
         public name: string,
-        itemArrays: ManualDataIllusionItemArray[],
+        itemArrays: ManualDataIllusionItemArray[]
     ) {
         this.items = (itemArrays || []).map(
-            (itemArray) => new ManualDataIllusionItem(...itemArray),
+            (itemArray) => new ManualDataIllusionItem(...itemArray)
         );
     }
 }
@@ -15,7 +15,7 @@ export type ManualDataIllusionGroupArray = ConstructorParameters<typeof ManualDa
 export class ManualDataIllusionItem {
     constructor(
         public enchantmentId: number,
-        public classes?: number[],
+        public classes?: number[]
     ) {}
 }
 export type ManualDataIllusionItemArray = ConstructorParameters<typeof ManualDataIllusionItem>;

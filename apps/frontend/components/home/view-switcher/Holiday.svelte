@@ -125,7 +125,7 @@
             {/each}
         </span>
 
-        <span>{fancyHoliday.shortName}</span>
+        <ParsedText text={fancyHoliday.shortName} />
 
         <CollectibleCount counts={stats} marginLeft="0" noEm={true} />
 

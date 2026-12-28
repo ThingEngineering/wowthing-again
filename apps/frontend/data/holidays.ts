@@ -1,3 +1,5 @@
+import type { DurationLike } from 'luxon';
+
 import { Holiday } from '@/enums/holiday';
 import { getNumberKeyedEntries } from '@/utils/get-number-keyed-entries';
 
@@ -100,8 +102,6 @@ export const holidayIds: Record<
     [Holiday.CupNorthrend]: [[431]], // WotLK
     [Holiday.CupPandaria]: [[432]], // MoP
     [Holiday.CupBrokenIsles]: [[433]], // Legion
-
-    [Holiday.PrepatchMidnight]: [[450]],
 };
 
 export type FancyHoliday = {
@@ -286,29 +286,58 @@ export const fancyHolidays: FancyHoliday[] = [
         shortName: 'Anni',
         everything: 'anniversary',
     },
+
+    // SL Maw Assaults
+    {
+        holiday: Holiday.SlAssaultKyrian,
+        shortName: ':covenant-kyrian: Maw',
+        everything: 'maw-assault-kyrian',
+    },
+    {
+        holiday: Holiday.SlAssaultNecrolord,
+        shortName: ':covenant-necrolord: Maw',
+        everything: 'maw-assault-necrolord',
+    },
+    {
+        holiday: Holiday.SlAssaultNightFae,
+        shortName: ':covenant-night-fae: Maw',
+        everything: 'maw-assault-night-fae',
+    },
+    {
+        holiday: Holiday.SlAssaultVenthyr,
+        shortName: ':covenant-venthyr: Maw',
+        everything: 'maw-assault-venthyr',
+    },
 ];
 
 export const callingQuestToHoliday: Record<number, Holiday> = {
-    60458: Holiday.CallingAnimaSalvage,
-    60415: Holiday.CallingRareResources,
-    60454: Holiday.CallingStormTheMaw,
-    60391: Holiday.CallingAidingArdenweald,
-    60392: Holiday.CallingAidingBastion,
-    60395: Holiday.CallingAidingMaldraxxus,
-    60400: Holiday.CallingAidingRevendreth,
-    60424: Holiday.CallingCallArdenweald,
-    60426: Holiday.CallingCallBastion,
-    60430: Holiday.CallingCallMaldraxxus,
-    60434: Holiday.CallingCallRevendreth,
-    60439: Holiday.CallingChallengesArdenweald,
-    60442: Holiday.CallingChallengesBastion,
-    60447: Holiday.CallingChallengesMaldraxxus,
-    60450: Holiday.CallingChallengesRevendreth,
-    60403: Holiday.CallingTrainingArdenweald,
-    60405: Holiday.CallingTrainingBastion,
-    60407: Holiday.CallingTrainingMaldraxxus,
-    60412: Holiday.CallingTrainingRevendreth,
+    60458: Holiday.SlCallingAnimaSalvage,
+    60415: Holiday.SlCallingRareResources,
+    60454: Holiday.SlCallingStormTheMaw,
+    60391: Holiday.SlCallingAidingArdenweald,
+    60392: Holiday.SlCallingAidingBastion,
+    60395: Holiday.SlCallingAidingMaldraxxus,
+    60400: Holiday.SlCallingAidingRevendreth,
+    60424: Holiday.SlCallingCallArdenweald,
+    60426: Holiday.SlCallingCallBastion,
+    60430: Holiday.SlCallingCallMaldraxxus,
+    60434: Holiday.SlCallingCallRevendreth,
+    60439: Holiday.SlCallingChallengesArdenweald,
+    60442: Holiday.SlCallingChallengesBastion,
+    60447: Holiday.SlCallingChallengesMaldraxxus,
+    60450: Holiday.SlCallingChallengesRevendreth,
+    60403: Holiday.SlCallingTrainingArdenweald,
+    60405: Holiday.SlCallingTrainingBastion,
+    60407: Holiday.SlCallingTrainingMaldraxxus,
+    60412: Holiday.SlCallingTrainingRevendreth,
 };
 export const holidayToCallingQuest = Object.fromEntries(
     getNumberKeyedEntries(callingQuestToHoliday).map(([questId, holiday]) => [holiday, questId])
 );
+
+export const worldQuestToHoliday: Record<number, [holiday: Holiday, minusTime: DurationLike]> = {
+    63543: [Holiday.SlAssaultNecrolord, { days: 3, hours: 12 }],
+    63822: [Holiday.SlAssaultVenthyr, { days: 3, hours: 12 }],
+    63823: [Holiday.SlAssaultNightFae, { days: 3, hours: 12 }],
+    63824: [Holiday.SlAssaultKyrian, { days: 3, hours: 12 }],
+};

@@ -75,8 +75,10 @@
                 <CheckboxInput
                     name="ignore-work-orders-{character.id}"
                     bind:value={ignoreWorkOrders}
-                    onChange={ignoreWorkOrdersChanged}>Ignore work orders</CheckboxInput
+                    onChange={ignoreWorkOrdersChanged}
                 >
+                    Ignore work orders
+                </CheckboxInput>
                 {#each settingsState.value.tags || [] as tag}
                     {const mask = $derived(1 << tag.id)}
                     <CheckboxInput
@@ -84,8 +86,10 @@
                         value={((settingsState.value.characters.flags?.[character.id] || 0) &
                             mask) ===
                             mask}
-                        onChange={() => toggleTag(mask)}>Tag: {tag.name}</CheckboxInput
+                        onChange={() => toggleTag(mask)}
                     >
+                        Tag: {tag.name}
+                    </CheckboxInput>
                 {/each}
             </div>
         {/if}

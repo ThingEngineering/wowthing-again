@@ -1,29 +1,27 @@
 <script lang="ts">
-    import { afterUpdate, onMount } from 'svelte'
+    import { afterUpdate, onMount } from 'svelte';
 
-    import { userTeamStore } from '@/stores'
-    import getSavedRoute from '@/utils/get-saved-route'
+    import { userTeamStore } from '@/stores';
+    import getSavedRoute from '@/utils/get-saved-route';
 
-    import Sidebar from './TeamsSidebar.svelte'
+    import Sidebar from './TeamsSidebar.svelte';
 
     export let params: {
-        slug: string
-    }
+        slug: string;
+    };
 
-    let error: boolean
-    let loaded: boolean
-    let ready: boolean
+    let error: boolean;
+    let loaded: boolean;
+    let ready: boolean;
     $: {
-        error = $userTeamStore.error
-        loaded =$userTeamStore.loaded
-        ready = (!error && loaded)
+        error = $userTeamStore.error;
+        loaded = $userTeamStore.loaded;
+        ready = !error && loaded;
     }
 
-    onMount(async () => await Promise.all([
-        userTeamStore.fetch(),
-    ]))
+    onMount(async () => await Promise.all([userTeamStore.fetch()]));
 
-    afterUpdate(() => getSavedRoute('teams', params.slug))
+    afterUpdate(() => getSavedRoute('teams', params.slug));
 </script>
 
 <div class="view">

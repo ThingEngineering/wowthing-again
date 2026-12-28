@@ -7,18 +7,24 @@
     import { getProfessionSortKey } from '@/utils/professions';
     import { componentTooltip } from '@/shared/utils/tooltips';
     import { settingsState } from '@/shared/state/settings.svelte';
-    import type { Character, CharacterSubProfession } from '@/types';
     import type { StaticDataProfession } from '@/shared/stores/static/types';
+    import type { CharacterSubProfession } from '@/types';
+    import type { CharacterProps } from '@/types/props';
 
     import Tooltip from '@/components/tooltips/professions/TooltipProfessions.svelte';
     import WowthingImage from '@/shared/components/images/WowthingImage.svelte';
 
-    export let character: Character;
-    export let professionType = 0;
+    type Props = CharacterProps & {
+        professionType?: number;
+    };
+    let { character, professionType = 0 }: Props = $props();
 
-    let professions: [StaticDataProfession, CharacterSubProfession, boolean][];
-    $: {
-        professions = [];
+    let professions = $derived.by(() => {
+        const ret: [
+            profession: StaticDataProfession,
+            subProfession: CharacterSubProfession,
+            current: boolean,
+        ][] = [];
         for (const [professionId, profession] of wowthingData.static.professionById.entries()) {
             if (professionId === 794 && !settingsState.value.layout.includeArchaeology) {
                 continue;
@@ -41,21 +47,20 @@
                     }
 
                     if (best) {
-                        professions.push([profession, best[0], best[1] === Constants.expansion]);
+                        ret.push([profession, best[0], best[1] === Constants.expansion]);
                     } else if (professionType === 1) {
-                        professions.push([profession, null, true]);
+                        ret.push([profession, null, true]);
                     }
                 } else {
                     const characterProfession =
                         character.professions?.[profession.id]?.subProfessions?.[profession.id];
-                    professions.push([profession, characterProfession || null, true]);
+                    ret.push([profession, characterProfession || null, true]);
                 }
             }
         }
-        professions.sort((a, b) =>
-            getProfessionSortKey(a[0]).localeCompare(getProfessionSortKey(b[0]))
-        );
-    }
+        ret.sort((a, b) => getProfessionSortKey(a[0]).localeCompare(getProfessionSortKey(b[0])));
+        return ret;
+    });
 </script>
 
 <style lang="scss">
@@ -93,7 +98,7 @@
     {#if professions.length > 0}
         <div class="flex-wrapper">
             {#each professions as [profession, charProfession, current]}
-                {@const currentSkill = charProfession?.skillCurrent || 0}
+                {const currentSkill = $derived(charProfession?.skillCurrent || 0)}
                 <div
                     class="profession"
                     data-id={profession.id}

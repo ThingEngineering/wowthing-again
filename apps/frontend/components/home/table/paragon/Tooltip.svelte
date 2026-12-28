@@ -55,14 +55,17 @@
         <table class="table table-striped">
             <tbody>
                 {#each reputations as [reputationId, characterIds]}
-                    {const reputation =
-                        $derived(wowthingData.static.reputationByParagonId.get(reputationId))}
-                    {const characters = $derived(sortBy(
-                        characterIds
-                            .map((id) => userState.general.characterById[id])
-                            .filter((char) => !!char),
-                        (char) => char.name
-                    ))}
+                    {const reputation = $derived(
+                        wowthingData.static.reputationByParagonId.get(reputationId)
+                    )}
+                    {const characters = $derived(
+                        sortBy(
+                            characterIds
+                                .map((id) => userState.general.characterById[id])
+                                .filter((char) => !!char),
+                            (char) => char.name
+                        )
+                    )}
                     <tr>
                         <td class="reputation text-overflow">
                             {reputation?.name || `Reputation #${reputationId}`}

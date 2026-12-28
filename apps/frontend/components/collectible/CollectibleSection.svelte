@@ -53,23 +53,23 @@
 <div class="resizer-view" bind:this={containerElement}>
     <div class="options-container">
         <button>
-            <Checkbox name="highlight_missing" bind:value={collectibleState.highlightMissing}
-                >Highlight missing</Checkbox
-            >
+            <Checkbox name="highlight_missing" bind:value={collectibleState.highlightMissing}>
+                Highlight missing
+            </Checkbox>
         </button>
 
         <span>Show:</span>
 
         <button>
-            <Checkbox name="show_collected" bind:value={collectibleState.showCollected}
-                >Collected</Checkbox
-            >
+            <Checkbox name="show_collected" bind:value={collectibleState.showCollected}>
+                Collected
+            </Checkbox>
         </button>
 
         <button>
-            <Checkbox name="show_uncollected" bind:value={collectibleState.showUncollected}
-                >Missing</Checkbox
-            >
+            <Checkbox name="show_uncollected" bind:value={collectibleState.showUncollected}>
+                Missing
+            </Checkbox>
         </button>
 
         {@render extraOptions?.()}

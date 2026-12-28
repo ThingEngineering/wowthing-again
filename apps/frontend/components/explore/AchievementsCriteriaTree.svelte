@@ -53,9 +53,9 @@
     <div class="criteria-tree" style:--depth={depth}>
         <div class="info">
             <code>[{criteriaTreeId}]</code>
-            <span class="text-overflow" data-tooltip={criteriaTree.description}
-                >{criteriaTree.description || 'BLANK'}</span
-            >
+            <span class="text-overflow" data-tooltip={criteriaTree.description}>
+                {criteriaTree.description || 'BLANK'}
+            </span>
         </div>
 
         <div class="data">

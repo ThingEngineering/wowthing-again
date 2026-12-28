@@ -3,6 +3,7 @@
 public class OutJournalInstance
 {
     public int Id { get; set; }
+    public int QuestAreaId { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Slug { get; set; } = string.Empty;
 

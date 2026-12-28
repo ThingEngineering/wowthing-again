@@ -344,25 +344,28 @@
     <div class="zone-map" style:--less-height={lessHeight}>
         <div class="toggles setting-toggles overlay-box">
             <div class="toggle-group">
-                <Checkbox name="show_completed" bind:value={$zoneMapState.showCompleted}
-                    >Completed</Checkbox
-                >
+                <Checkbox name="show_completed" bind:value={$zoneMapState.showCompleted}>
+                    Completed
+                </Checkbox>
                 <Checkbox name="show_killed" bind:value={$zoneMapState.showKilled}>Killed</Checkbox>
             </div>
 
             <div class="toggle-group">
                 <div class="checkbox-counter">
-                    <Checkbox name="track_achievements" bind:value={$zoneMapState.trackAchievements}
-                        >Achievements</Checkbox
+                    <Checkbox
+                        name="track_achievements"
+                        bind:value={$zoneMapState.trackAchievements}
                     >
+                        Achievements
+                    </Checkbox>
 
                     <Counter key={slugKey} type={RewardType.Achievement} />
                 </div>
 
                 <div class="checkbox-counter">
-                    <Checkbox name="track_mounts" bind:value={$zoneMapState.trackMounts}
-                        >Mounts</Checkbox
-                    >
+                    <Checkbox name="track_mounts" bind:value={$zoneMapState.trackMounts}>
+                        Mounts
+                    </Checkbox>
 
                     <Counter key={slugKey} type={RewardType.Mount} />
                 </div>
@@ -374,9 +377,9 @@
                 </div>
 
                 <div class="checkbox-counter">
-                    <Checkbox name="track_quests" bind:value={$zoneMapState.trackQuests}
-                        >Quests</Checkbox
-                    >
+                    <Checkbox name="track_quests" bind:value={$zoneMapState.trackQuests}>
+                        Quests
+                    </Checkbox>
 
                     <Counter key={slugKey} type={RewardType.Quest} />
                 </div>
@@ -388,17 +391,17 @@
                 </div>
 
                 <div class="checkbox-counter">
-                    <Checkbox name="track_transmog" bind:value={$zoneMapState.trackTransmog}
-                        >Transmog</Checkbox
-                    >
+                    <Checkbox name="track_transmog" bind:value={$zoneMapState.trackTransmog}>
+                        Transmog
+                    </Checkbox>
 
                     <Counter key={slugKey} type={RewardType.Transmog} />
                 </div>
 
                 <div class="checkbox-counter">
-                    <Checkbox name="track_vendors" bind:value={$zoneMapState.trackVendors}
-                        >Vendors</Checkbox
-                    >
+                    <Checkbox name="track_vendors" bind:value={$zoneMapState.trackVendors}>
+                        Vendors
+                    </Checkbox>
                 </div>
             </div>
         </div>
@@ -434,13 +437,14 @@
                         name="class_{classId}"
                         textClass="class-{classId}"
                         bind:value={$zoneMapState.classFilters[slugKey][classId]}
-                        >{PlayableClass[classId]}</Checkbox
                     >
+                        {PlayableClass[classId]}
+                    </Checkbox>
                 {/each}
                 <hr />
-                <Checkbox name="max_level" bind:value={$zoneMapState.maxLevelOnly}
-                    >Max level only</Checkbox
-                >
+                <Checkbox name="max_level" bind:value={$zoneMapState.maxLevelOnly}>
+                    Max level only
+                </Checkbox>
             </div>
         {/if}
 

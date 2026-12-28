@@ -9,8 +9,9 @@
         <Checkbox
             name="highlight_missing"
             bind:value={browserState.current['collectible-customizations'].highlightMissing}
-            >Highlight missing</Checkbox
         >
+            Highlight missing
+        </Checkbox>
     </button>
 
     <span>Show:</span>
@@ -19,15 +20,17 @@
         <Checkbox
             name="show_collected"
             bind:value={browserState.current['collectible-customizations'].showCollected}
-            >Collected</Checkbox
         >
+            Collected
+        </Checkbox>
     </button>
 
     <button>
         <Checkbox
             name="show_uncollected"
             bind:value={browserState.current['collectible-customizations'].showUncollected}
-            >Missing</Checkbox
         >
+            Missing
+        </Checkbox>
     </button>
 </div>

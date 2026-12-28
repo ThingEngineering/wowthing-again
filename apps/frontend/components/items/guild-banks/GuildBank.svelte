@@ -43,9 +43,9 @@
                 <nav class="subnav" id="guild-banks-subnav">
                     <a href="#/items/guild-banks/{slug1}/all" use:active>All</a>
                     {#each { length: maxTab }, tabIndex}
-                        <a href="#/items/guild-banks/{slug1}/tab-{tabIndex + 1}" use:active
-                            >Tab {tabIndex + 1}</a
-                        >
+                        <a href="#/items/guild-banks/{slug1}/tab-{tabIndex + 1}" use:active>
+                            Tab {tabIndex + 1}
+                        </a>
                     {/each}
                 </nav>
 

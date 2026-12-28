@@ -24,22 +24,23 @@
 
 <div>
     <button>
-        <CheckboxInput name="show_learned" bind:value={$charactersState.professionsShowLearned}
-            >Learned</CheckboxInput
-        >
+        <CheckboxInput name="show_learned" bind:value={$charactersState.professionsShowLearned}>
+            Learned
+        </CheckboxInput>
     </button>
 
     <button>
-        <CheckboxInput name="show_unlearned" bind:value={$charactersState.professionsShowUnlearned}
-            >Unlearned</CheckboxInput
-        >
+        <CheckboxInput name="show_unlearned" bind:value={$charactersState.professionsShowUnlearned}>
+            Unlearned
+        </CheckboxInput>
     </button>
 
     <button>
         <CheckboxInput
             name="show_already_crafted"
             bind:value={$charactersState.professionsShowAlreadyCrafted}
-            >Already crafted</CheckboxInput
         >
+            Already crafted
+        </CheckboxInput>
     </button>
 </div>

@@ -43,8 +43,8 @@ select {
  * Remove the border and padding in all browsers (opinionated).
  */
 
-[type="color"],
-[type="range"] {
+[type='color'],
+[type='range'] {
     border-width: 0;
     padding: 0;
 }

@@ -88,8 +88,29 @@ public class DataQuestJob : JobBase
 
             dbQuest.AreaId = resultData.Area?.Id ?? 0;
             dbQuest.CategoryId = resultData.Category?.Id ?? 0;
+            dbQuest.TypeId = (short)(resultData.Type?.Id ?? 0);
             dbQuest.MinimumLevel = resultData.Requirements?.MinCharacterLevel ?? 0;
             dbQuest.MaximumLevel = resultData.Requirements?.MaxCharacterLevel ?? 0;
+
+            dbQuest.Flags = 0;
+
+            if (resultData.IsDaily)
+            {
+                dbQuest.Flags |= WowQuestFlags.Daily;
+            }
+            else if (resultData.IsWeekly)
+            {
+                dbQuest.Flags |= WowQuestFlags.Weekly;
+            }
+
+            if (resultData.Requirements?.Faction?.Type == "ALLIANCE")
+            {
+                dbQuest.Flags |= WowQuestFlags.AllianceOnly;
+            }
+            else if (resultData.Requirements?.Faction?.Type == "HORDE")
+            {
+                dbQuest.Flags |= WowQuestFlags.HordeOnly;
+            }
 
             await Context.SaveChangesAsync(CancellationToken);
         }

@@ -10,7 +10,7 @@
             : ({
                   children: [],
                   ...set,
-              } as SidebarItem),
+              } as SidebarItem)
     );
 </script>
 

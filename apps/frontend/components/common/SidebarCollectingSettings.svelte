@@ -92,26 +92,33 @@
 
         <Checkbox
             name="transmog_completionistMode"
-            bind:value={settingsState.value.transmog.completionistMode}>Completionist Mode</Checkbox
+            bind:value={settingsState.value.transmog.completionistMode}
         >
+            Completionist Mode
+        </Checkbox>
 
         <Checkbox
             name="transmog_completionistSets"
             disabled={!settingsState.value.transmog.completionistMode}
-            bind:value={settingsState.value.transmog.completionistSets}>Completionist Sets</Checkbox
+            bind:value={settingsState.value.transmog.completionistSets}
         >
+            Completionist Sets
+        </Checkbox>
 
         <Checkbox
             name="collections_hideUnavailable"
-            bind:value={settingsState.value.collections.hideUnavailable}>Hide Unavailable</Checkbox
+            bind:value={settingsState.value.collections.hideUnavailable}
         >
+            Hide Unavailable
+        </Checkbox>
 
         {#if showRemaining}
             <Checkbox
                 name="collections_showRemaining"
                 bind:value={settingsState.value.collections.showRemaining}
-                >Show Remaining Count</Checkbox
             >
+                Show Remaining Count
+            </Checkbox>
         {/if}
 
         <div class="spacer"></div>

@@ -47,5 +47,5 @@ export const weaponSubclassOrder: number[] = [
 ];
 
 export const weaponSubclassOrderMap: Record<number, number> = Object.fromEntries(
-    weaponSubclassOrder.map((type, index) => [type, index]),
+    weaponSubclassOrder.map((type, index) => [type, index])
 );

@@ -13,11 +13,15 @@ public class ApiDataQuest
 
     public ApiObnoxiousObjectLocalized Area { get; set; }
     public ApiObnoxiousObjectLocalized Category { get; set; }
+    public ApiObnoxiousObjectLocalized Type { get; set; }
+
     public ApiDataQuestRequirements Requirements { get; set; }
 }
 
 public class ApiDataQuestRequirements
 {
+    public ApiTypeNameLocalized Faction { get; set; }
+
     [JsonPropertyName("min_character_level")]
     public short MinCharacterLevel { get; set; }
 

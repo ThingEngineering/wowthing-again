@@ -12,5 +12,5 @@ export class UserModifiedStore extends WritableFancyStore<UserModifiedData> {
 }
 
 export const userModifiedStore = new UserModifiedStore(
-    JSON.parse(document.getElementById('app').getAttribute('data-modified')),
+    JSON.parse(document.getElementById('app').getAttribute('data-modified'))
 );

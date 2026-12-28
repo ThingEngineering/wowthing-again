@@ -4,7 +4,7 @@ export class StaticDataMount {
         public sourceType: number,
         public spellId: number,
         public name: string,
-        public itemIds: number[],
+        public itemIds: number[]
     ) {}
 }
 export type StaticDataMountArray = ConstructorParameters<typeof StaticDataMount>;

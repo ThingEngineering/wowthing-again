@@ -10,8 +10,10 @@
     <div class="setting">
         <Checkbox
             name="collections_hideFuture"
-            bind:value={settingsState.value.collections.hideFuture}>Hide Future Expansions</Checkbox
+            bind:value={settingsState.value.collections.hideFuture}
         >
+            Hide Future Expansions
+        </Checkbox>
         <div>
             <p>Hide collectibles from future expansions.</p>
         </div>
@@ -20,8 +22,10 @@
     <div class="setting">
         <Checkbox
             name="collections_hideUnavailable"
-            bind:value={settingsState.value.collections.hideUnavailable}>Hide Unavailable</Checkbox
+            bind:value={settingsState.value.collections.hideUnavailable}
         >
+            Hide Unavailable
+        </Checkbox>
         <div>
             <p>
                 Hide unavailable collectibles that you have not already collected. Work in progress,

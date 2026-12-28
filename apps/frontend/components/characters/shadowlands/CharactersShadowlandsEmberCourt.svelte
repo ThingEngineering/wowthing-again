@@ -164,7 +164,9 @@
             <div class={['feature', { unlocked: featureUnlocked }]}>
                 {#each thing.types as type}
                     {const typeUnlocked = $derived(quests?.has(type.unlockQuestId))}
-                    {const typeReputation = $derived(type.unlockReputation || thing.unlockReputation || 0)}
+                    {const typeReputation = $derived(
+                        type.unlockReputation || thing.unlockReputation || 0
+                    )}
                     <div
                         class={[
                             'type',

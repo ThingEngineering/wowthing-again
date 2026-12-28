@@ -76,13 +76,17 @@
             </thead>
             <tbody>
                 {#each classOrder.filter( (classId) => (season.slug.startsWith('sl-') ? classId !== PlayableClass.Evoker : true) ) as classId (classId)}
-                    {const characterClass = $derived(wowthingData.static.characterClassById.get(classId))}
-                    {const slotsHave = $derived(Object.values(classData[classId] || {}).filter(
-                        (mod) => mod.userHas
-                    ).length)}
-                    {const slotsCouldHave = $derived(Object.values(classData[classId] || {}).filter(
-                        (mod) => mod.userHas || mod.anyIsConvertible || mod.anyIsUpgradeable
-                    ).length)}
+                    {const characterClass = $derived(
+                        wowthingData.static.characterClassById.get(classId)
+                    )}
+                    {const slotsHave = $derived(
+                        Object.values(classData[classId] || {}).filter((mod) => mod.userHas).length
+                    )}
+                    {const slotsCouldHave = $derived(
+                        Object.values(classData[classId] || {}).filter(
+                            (mod) => mod.userHas || mod.anyIsConvertible || mod.anyIsUpgradeable
+                        ).length
+                    )}
                     {const slotsTotal = $derived(Object.values(classData[classId] || {}).length)}
                     <tr>
                         <td class="name class-{classId}">

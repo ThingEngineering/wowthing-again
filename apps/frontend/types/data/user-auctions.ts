@@ -26,7 +26,7 @@ export class UserAuctionDataAuction {
         public buyoutPrice: number,
         public bonusIds: number[],
         public modifierTypes: number[],
-        public modifierValues: number[],
+        public modifierValues: number[]
     ) {}
 }
 
@@ -40,7 +40,7 @@ export class UserAuctionDataMissingTransmogAuction {
         public timeLeft: number,
         public itemId: number,
         public buyoutPrice: number,
-        public bonusIds: number[],
+        public bonusIds: number[]
     ) {}
 }
 
@@ -55,7 +55,7 @@ export class UserAuctionDataMissingRecipeAuction {
         public connectedRealmId: number,
         public timeLeft: number,
         public itemId: number,
-        public buyoutPrice: number,
+        public buyoutPrice: number
     ) {}
 }
 
