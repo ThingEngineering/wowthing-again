@@ -1,7 +1,7 @@
 namespace wowthing
 
 test "Collector tables, UTF-8, numeric keys, comments and ignored subtrees" {
-    let rows = parse_collector("""
+    let batch = parse_export("""
         -- SavedVariables
         WWTCSaved = {
             ["chars"] = {
@@ -18,10 +18,10 @@ test "Collector tables, UTF-8, numeric keys, comments and ignored subtrees" {
             ["warbank"] = { copper = 1999999 },
         }
         """)?
-    assert rows.len() == 1
-    assert rows[0].name == "Étoile" && rows[0].level == 90 && rows[0].copper == 934505
-    assert rows[0].location == "Dalaran > Market"
-    assert rows[0].keystone == 9 && rows[0].dungeon == 200
+    assert batch.rows.len() == 1
+    assert batch.rows[0].name == "Étoile" && batch.rows[0].level == 90 && batch.rows[0].copper == 934505
+    assert batch.rows[0].location == "Dalaran > Market"
+    assert batch.rows[0].keystone == 9 && batch.rows[0].dungeon == 200
 }
 
 test "partial writes, expressions, wrong addons and empty uploads cannot replace a roster" {
@@ -30,14 +30,14 @@ test "partial writes, expressions, wrong addons and empty uploads cannot replace
         "WWTCSaved={chars={['Player-2-AA']={level=run()}}}",
         "WWTCSaved={chars={['Player-2-AA']={copper=-1}}}",
         "WWTCSaved={chars={['Player-2-AA']={}}} os.execute('x')",
-    ] { assert (try parse_collector(s)).is_err() }
-    assert (try parse_collector("WWTCSaved = {chars = {}}")) is .Err(.Empty)
+    ] { assert (try parse_export(s)).is_err() }
+    assert (try parse_export("WWTCSaved = {chars = {}}")) is .Err(.Empty)
 }
 
 test "escaped strings, tiny records and bounded recursion" {
-    let rows = parse_collector(r"WWTCSaved={chars={['Player-1-FF']={guildName='It\'s \\ fine'}}}")?
-    assert rows[0].guild == "It's \\ fine"
+    let batch = parse_export(r"WWTCSaved={chars={['Player-1-FF']={guildName='It\'s \\ fine'}}}")?
+    assert batch.rows[0].guild == "It's \\ fine"
     let deep = "WWTCSaved = {stuff = "
     for _ in 0..70u64 { deep.push("{") }
-    assert (try parse_collector(deep)) is .Err(.TooLarge)
+    assert (try parse_export(deep)) is .Err(.TooLarge)
 }

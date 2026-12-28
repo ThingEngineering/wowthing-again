@@ -1,0 +1,97 @@
+namespace wowthing
+
+priv fn at_path(obj: std.json.Value, path: str) -> std.json.Value {
+    let v = obj.clone()
+    for part in path.split("/") {
+        if v.is_array() { v = v.at(std.num.parse_u64(part) ?? 0) ?? .Null }
+        else { v = jget(v, part) }
+    }
+    move v
+}
+
+test "inventory stacks are combined across bags and bank, pets stay separate" {
+    let item = unpack_item("1:1234:0:46:271:4:0:71,72:100,101:9,10:1:2", "s1")
+    assert number(item, "itemId") == 1234 && number(item, "enchantId") == 46
+    assert at_path(item, "gems/1") == jint(101) && jget(item, "bound") == jbool(true)
+    let bags = std.json.Value.parse(r#"{"b0":{"s1":"3:5678:0:0:1:1:0:::"},"b6":{"s2":"7:5678:0:0:1:1:0::::0:0","s3":"pet:47:25:3"}}"#)?
+    let stock = report_value("items", bags, Character {}, 0)
+    assert at_path(stock, "countByItemId/5678") == jint(10)
+    assert at_path(stock, "containers/b6/location") == jtext("bank")
+    assert at_path(stock, "containers/b6/slots/s3/speciesId") == jint(47)
+    assert number(stock, "stacks") == 3
+}
+
+test "Great Vault expiration and currency limits follow the weekly reset" {
+    let v = std.json.Value.parse(r#"{"t1":{"tiers":{"1":{"progress":4,"threshold":4},"2":{"progress":4,"threshold":8}}},"t6":{"tiers":{"1":{"progress":3,"threshold":2}}}}"#)?
+    let c = Character { reset: 100 }
+    assert number(report_value("vaultV2", v, c, 99), "unlocked") == 2
+    assert number(report_value("vaultV2", v, c, 100), "unlocked") == 0
+    let money = std.json.Value.parse(r#"{"0":"0:0:0:0:0:0:0","2":"150:1000:1:83:100:1:850"}"#)?
+    let before = report_value("currencies", money, c, 99)
+    let after = report_value("currencies", money, c, 100)
+    assert jget(before, "0").is_null()
+    assert at_path(before, "2/remaining") == jint(150)
+    assert at_path(before, "2/weekRemaining") == jint(17)
+    assert at_path(after, "2/weekRemaining") == jint(100)
+}
+
+test "Mythic+ counts completed runs and keeps overtime levels separate" {
+    let maps = std.json.Value.parse(r#"{"weeks":{"100":{"1":"588:1:10:295","2":"588:0:12:280"}},"seasons":{"18":{"1":{"mapId":588,"overallScore":295.5,"affixScores":{"1":{"level":10,"overTime":false},"2":{"level":12,"overTime":true}}}}}}"#)?
+    let result = report_value("mythicPlusV2", maps, Character {}, 99)
+    assert at_path(result, "weeks/100/completed") == jint(1)
+    assert at_path(result, "weeks/100/highestCompleted") == jint(10)
+    assert at_path(result, "seasons/18/maps/588/bestTimed") == jint(10)
+    assert at_path(result, "seasons/18/maps/588/bestOverTime") == jint(12)
+    assert at_path(result, "seasons/18/scoreFromMaps").as_f64() == .Some(295.5)
+    assert at_path(result, "seasons/18/portalThresholdMet") == jbool(false)
+}
+
+test "Collector delta IDs preserve an embedded dot, reject bad data and restart each group" {
+    let ids = unpack_ids("100.AB|500.A")?
+    assert ids.encode() == "[100,101,103,500,501]"
+    assert unpack_ids("100..")?.len() == 2
+    assert unpack_ids("")?.len() == 0
+    assert (try unpack_ids("100.A|x")) is .Err(.Invalid)
+    assert (try unpack_ids("20.é")) is .Err(.Invalid)
+}
+
+test "account and character scans use separate identities and independent timestamps" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.write_text("/live.lua", """
+          WWTCSaved={battleTag="Private", unknown="Do not copy", chars={
+            ["Player-42-0AF1"]={name="Étoile",lastSeen=80,copper=20,currencies={[123]="8:15:0:0:0:0:10"},
+                scanTimes={currencies=70},completedQuestsSquish="100.AB",reputationsV2={"72:-200"}},
+          },paragons={[72]="23456:10000:1"},battlePets={[1000000000]="47:25:3"}}
+          """)?
+        let _ = import_file("/app", "/live.lua")?
+        std.sys.write_text("/copy.lua", """
+          WWTCSaved={chars={["Player-42-0AF1"]={lastSeen=90,copper=32,currencies={[123]="3:15:0:0:0:0:4"},
+            scanTimes={currencies=50}}}}
+          """)?
+        let _ = import_file("/app", "/copy.lua")?
+        let _ = import_file("/app", "/copy.lua")?
+        std.sys.write_text("/second.lua", "WWTCSaved={chars={['Player-99-AA']={name='Other',lastSeen=111}},illusions={55}}")?
+        let _ = import_file("/app", "/second.lua")?
+        let result = report("/app", "all", "Étoile", 101)?
+        assert jget(result, "owners").len() == 2
+        assert at_path(result, "owners/0/data/currencies/123/quantity") == jint(8)
+        assert at_path(result, "owners/0/scanned/currencies") == jint(70)
+        assert at_path(result, "owners/0/data/history/1/copperChange") == jint(12)
+        assert at_path(result, "owners/0/data/history").len() == 2
+        assert at_path(result, "owners/0/data/completedQuestsSquish/2") == jint(103)
+        assert at_path(result, "owners/0/data/reputationsV2/72") == jint(-200)
+        assert at_path(result, "owners/1/data/paragons/72/current") == jint(3456)
+        assert at_path(result, "owners/1/data/battlePets/1000000000/speciesId") == jint(47)
+        assert !result.encode().contains("Private") && !result.encode().contains("Other")
+        assert !result.encode().contains("Do not copy") && !result.encode().contains(".lua")
+        assert at_path(report("/app", "collections", "Other", 101)?, "owners/1/data/illusions/0") == jint(55)
+    }
+}
+
+test "world quests include expiry, map coordinates and rewards" {
+    let data = std.json.Value.parse(r#"{"11":{"221":{"1":"601:100:23.0:41.5:9-1234-1|11-2003-100"}}}"#)?
+    let quests = report_value("worldQuests", data, Character {}, 100)
+    assert at_path(quests, "0/expired") == jbool(true)
+    assert at_path(quests, "0/y").as_f64() == .Some(41.5)
+    assert at_path(quests, "0/rewards/1/quantity") == jint(100)
+}

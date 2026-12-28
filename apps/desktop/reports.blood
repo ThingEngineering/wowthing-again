@@ -1,0 +1,176 @@
+namespace wowthing
+
+// Native and headless callers share the same report functions. Keep the
+// database representation separate so new calculations can use existing scans.
+fn topics() -> Vec<str> {
+    ["home", "history", "gear", "items", "currencies", "mythic-plus", "vault", "lockouts",
+     "reputations", "professions", "quests", "world-quests", "achievements", "collections",
+     "appearances", "housing", "progress", "black-market", "all"]
+}
+
+fn topic_for(field: str) -> str {
+    match field {
+        "equipmentV2" | "highestItemLevel" => "gear"
+        "items" | "bags" | "bankTabs" | "warbank" | "guilds" => "items"
+        "currencies" | "transferCurrencies" => "currencies"
+        "mythicPlusV2" | "mythicDungeons" => "mythic-plus"
+        "vaultV2" | "vault" | "vaultHasRewards" | "vaultAvailableRewards" | "vaultGeneratedRewards" => "vault"
+        "lockouts" | "instanceDone" => "lockouts"
+        "reputationsV2" | "reputations" | "paragons" => "reputations"
+        "professions" | "professionTraits" | "professionCooldowns" | "professionOrders" | "patronOrders" => "professions"
+        "progressQuests" | "questsV2" | "completedQuestsSquish" => "quests"
+        "worldQuests" | "worldQuestIds" | "emissaryQuests" => "world-quests"
+        "achievements" => "achievements"
+        "mounts" | "toys" | "illusions" | "battlePets" | "heirloomsV2" => "collections"
+        "transmogIdsSquish" | "transmogSourcesSquishV2" => "appearances"
+        "decor" | "houses" => "housing"
+        "blackMarket" => "black-market"
+        "version" | "dailyReset" | "isResting" | "isXpDisabled" | "isWarMode" | "levelXp"
+        | "restedXP" | "mountSkill" | "playedLevel" | "chromieTime" | "honorLevel"
+        | "honorCurrent" | "honorMax" => "home"
+        _ => "progress"
+    }
+}
+
+fn jtext(s: str) -> std.json.Value { .Str { value: s.clone() } }
+fn jint(n: i64) -> std.json.Value { std.json.Value.from_i64(n) }
+fn jbool(b: bool) -> std.json.Value { .Bool { value: b } }
+fn jget(obj: std.json.Value, key: str) -> std.json.Value { obj.get(key) ?? .Null }
+fn number(obj: std.json.Value, key: str) -> i64 { jget(obj, key).as_i64() ?? 0 }
+fn literal(s: str) -> i64 { std.num.parse_i64(s) ?? 0 }
+fn list_values(obj: std.json.Value) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    if obj is .Object { values, .. } {
+        for i in 0..values.len() { list.push(values.get(i).clone()) }
+    }
+    .List { items: move list }
+}
+
+fn report_value(field: str, data: std.json.Value, c: Character, now: i64) -> std.json.Value {
+    match topic_for(field) {
+        "gear" | "items" | "currencies" | "black-market" => inventory_report(field, data, c, now)
+        "mythic-plus" | "vault" | "lockouts" => weekly_report(field, data, c, now)
+        "home" => data.clone()
+        _ => progress_report(field, data, now)
+    }
+}
+
+@derive(sql.Row, Copy)
+priv struct Record {
+    seen: i64
+    level: i64
+    copper: i64
+    played: i64
+}
+
+priv fn history(guid: str) -> std.json.Value needs { sql.Db } fails { sql.Error } {
+    let result = std.buf.new<std.json.Value>()
+    let rows = sql.query_as<Record>("SELECT seen, level, copper, played FROM history WHERE guid = ? ORDER BY seen", [sql.text(guid)])?
+    for i in 0..rows.len() {
+        let row = std.json.object()
+        row.push("seen", jint(rows[i].seen))
+        row.push("level", jint(rows[i].level))
+        row.push("copper", jint(rows[i].copper))
+        row.push("played", jint(rows[i].played))
+        if i > 0 {
+            row.push("copperChange", jint(rows[i].copper - rows[i-1].copper))
+            row.push("playedChange", jint(rows[i].played - rows[i-1].played))
+        }
+        result.push(row.finish())
+    }
+    .List { items: move result }
+}
+
+priv fn owner_report(owner: str, account: str, c: Character, topic: str, now: i64) -> std.json.Value
+    needs { sql.Db } fails { sql.Error } {
+    let profile = std.json.object()
+    profile.push("owner", jtext(owner))
+    if !c.guid.is_empty() {
+        profile.push("account", jtext(account))
+        profile.push("name", jtext(display_name(c)))
+    }
+    let detail = std.json.object()
+    let times = std.json.object()
+    if !c.guid.is_empty() {
+        if topic == "home" || topic == "all" {
+            detail.push("character", std.json.Value.parse(std.json.encode(c)) ?? .Null)
+            detail.push("realmId", jint(literal(c.guid.split("-")[1])))
+        }
+        if topic == "mythic-plus" || topic == "all" || topic == "home" {
+            detail.push("activeKeyLevel", jint(active_key(c, now)))
+            detail.push("keyMapId", jint(c.dungeon))
+            detail.push("keyMap", jtext(map_name(c.dungeon)))
+        }
+        if topic == "history" || topic == "all" { detail.push("history", history(owner)?) }
+    }
+    if topic != "history" {
+        let fields = sql.query_as<FieldName>("SELECT field FROM scans WHERE owner = ? ORDER BY field", [sql.text(owner)])?
+        for f in fields {
+            if f.field == "scanTimes" || (topic != "all" && topic_for(f.field) != topic) { continue }
+            let scans = sql.query_as<Scan>("SELECT owner, field, scanned, data FROM scans WHERE owner = ? AND field = ?",
+                [sql.text(owner), sql.text(f.field)])?
+            for scan in scans {
+                let v = std.json.Value.parse(scan.data) ?? .Null
+                detail.push(scan.field, report_value(scan.field, v, c, now))
+                times.push(scan.field, jint(scan.scanned))
+            }
+        }
+    }
+    profile.push("scanned", times.finish())
+    profile.push("data", detail.finish())
+    profile.finish()
+}
+
+@derive(sql.Row)
+priv struct FieldName { field: str }
+
+priv fn read_report(topic: str, filter: str, now: i64) -> std.json.Value needs { sql.Db } fails { sql.Error } {
+    let result = std.json.object()
+    let owners = std.buf.new<std.json.Value>()
+    let accounts = Vec.new<str>()
+    let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
+    for c in rows {
+        let account = sql.scalar_opt<str>("SELECT account FROM members WHERE guid = ?", [sql.text(c.guid)])? ?? ""
+        if !filter.is_empty() && c.guid != filter && c.name.lower() != filter.lower() && account != filter { continue }
+        if !account.is_empty() && !accounts.contains(account) { accounts.push(account.clone()) }
+        owners.push(owner_report(c.guid, account, c, topic, now)?)
+    }
+    if topic != "history" {
+        for account in accounts {
+            let item = owner_report(account, account, Character {}, topic, now)?
+            if jget(item, "data").len() > 0 { owners.push(move item) }
+        }
+    }
+    result.push("topic", jtext(topic))
+    result.push("source", jtext("WoWthing Collector"))
+    if topic == "collections" || topic == "all" {
+        result.push("collectionCoverage", jtext("Scanned IDs only. Empty or missing lists do not establish ownership."))
+    }
+    result.push("asOf", jint(now))
+    result.push("owners", .List { items: move owners })
+    result.finish()
+}
+
+fn report(dir: str, topic: str, filter: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if !topics().contains(topic) { fail .Invalid }
+    let db = "$dir/roster.sqlite3"
+    if dir.is_empty() || !(std.sys.Fs.exists(db) ?? false) { fail .Empty }
+    try {
+        provide { sql.sqlite.Open(db, .{}) } {
+            schema()?
+            read_report(topic, filter, now)?
+        }
+    } catch { _ => fail .Storage }
+}
+
+fn pairs(data: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split(":")
+            if parts.len() == 2 { out.push(parts[0], jint(literal(parts[1]))) }
+        }
+    }
+    out.finish()
+}

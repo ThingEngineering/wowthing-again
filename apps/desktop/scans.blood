@@ -1,0 +1,86 @@
+namespace wowthing
+
+// Never retain a whole SavedVariables file. Keep only the modules the desktop
+// reader understands. In particular BattleTag and arbitrary addon fields stay out.
+struct Export {
+    rows: Vec<Character> = []
+    scans: Vec<Scan> = []
+}
+
+@derive(sql.Row)
+struct Scan {
+    owner: str = ""
+    field: str
+    scanned: i64 = 0
+    data: str
+}
+
+fn character_field(name: str) -> bool {
+    match name {
+        "scanTimes" | "dailyReset" | "levelXp" | "restedXP" | "isXpDisabled" | "isWarMode"
+        | "isResting" | "mountSkill" | "chromieTime" | "playedLevel" | "knownSpells"
+        | "equipmentV2" | "highestItemLevel" | "items" | "bags" | "bankTabs" | "currencies"
+        | "mythicPlusV2" | "mythicDungeons" | "vaultV2" | "vault" | "vaultHasRewards"
+        | "vaultGeneratedRewards" | "vaultAvailableRewards" | "delvesGilded"
+        | "instanceDone" | "lockouts" | "professions" | "professionTraits" | "professionCooldowns"
+        | "professionOrders" | "patronOrders" | "achievements" | "paragons" | "reputationsV2"
+        | "worldQuests" | "progressQuests" | "completedQuestsSquish" | "mounts"
+        | "activeCovenantId" | "covenants" | "garrisons" | "garrisonTrees" | "aurasV2"
+        | "blackMarket" | "remixArtifactRank" | "remixResearchHave" | "remixResearchTotal" => true
+        _ => false
+    }
+}
+
+fn account_field(name: str) -> bool {
+    match name {
+        "version" | "scanTimes" | "toys" | "mounts" | "illusions" | "battlePets" | "heirloomsV2"
+        | "transmogIdsSquish" | "transmogSourcesSquishV2" | "decor" | "houses"
+        | "achievements" | "reputations" | "paragons" | "guilds" | "warbank" | "transferCurrencies"
+        | "questsV2" | "worldQuestIds" | "delves" | "emissaryQuests" | "honorLevel" | "honorCurrent"
+        | "honorMax" | "travelersLogActivities" | "travelersLogCurrent" | "travelersLogMax" => true
+        _ => false
+    }
+}
+
+priv fn scan_key(field: str) -> str {
+    match field {
+        "vaultV2" | "vaultGeneratedRewards" | "vaultAvailableRewards" | "vaultHasRewards" => "vault"
+        "mythicPlusV2" | "mythicDungeons" => "mythicPlus"
+        "reputationsV2" | "paragons" => "reputations"
+        "completedQuestsSquish" => "completedQuests"
+        "progressQuests" => "quests"
+        "equipmentV2" | "highestItemLevel" => "equipment"
+        "instanceDone" => "lockouts"
+        "transmogIdsSquish" | "transmogSourcesSquishV2" => "transmog"
+        _ => field.clone()
+    }
+}
+
+// Collector writes scanTimes and lastSeen in arbitrary order. A character can
+// log in without opening a profession or bank, leaving an older scan in place.
+fn date_scans(mut batch: Export) fails { ImportError } {
+    let last = Map.new<str, i64>()
+    let latest: i64 = 0
+    for c in batch.rows {
+        last.insert(c.guid.clone(), c.seen)
+        if c.seen > latest { latest = c.seen }
+    }
+    let times = Map.new<str, std.json.Value>()
+    for scan in batch.scans {
+        if scan.field == "scanTimes" {
+            let obj = std.json.Value.parse(scan.data) catch { _ => fail .Invalid }
+            times.insert(scan.owner.clone(), move obj)
+        }
+    }
+    for i in 0..batch.scans.len() {
+        let owner = batch.scans[i].owner.clone()
+        let key = scan_key(batch.scans[i].field)
+        let stamp = last.get(owner) ?? latest
+        if (try times.get(owner)) is .Ok(obj) {
+            if (try obj.get(key)) is .Ok(value) {
+                if value.as_i64() is .Some(t) && t > 0 { stamp = t }
+            }
+        }
+        batch.scans[i].scanned = stamp
+    }
+}

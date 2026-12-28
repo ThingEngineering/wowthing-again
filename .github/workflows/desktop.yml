@@ -73,6 +73,9 @@ jobs:
           .\dist\wowthing.exe --import examples/collector.lua
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path "$env:LOCALAPPDATA\WoWthingDesktop\roster.sqlite3")) { throw 'Import failed' }
+          $report = (.\dist\wowthing.exe --report all Player-42-0AF1 | Out-String) | ConvertFrom-Json
+          if ($report.owners[0].data.items.countByItemId.'5678' -ne 10) { throw 'Inventory mismatch' }
+          if ($report.owners[0].data.equipmentV2.s1.itemLevel -ne 271) { throw 'Equipment mismatch' }
           Copy-Item ../../LICENSE, README.md, "$env:RUNNER_TEMP\toolchain\THIRD-PARTY-NOTICES.md", "$env:RUNNER_TEMP\toolchain\UNICODE-LICENSE.txt" dist/
           Copy-Item docs -Recurse -Destination dist/docs
           Copy-Item "$env:RUNNER_TEMP\toolchain\LICENSE" dist/BLOOD-LICENSE.txt
@@ -87,6 +90,7 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/LICENSE.MIT -o dist/WGPU-LICENSE.txt
           patchelf --set-rpath '$ORIGIN' dist/wowthing
           dist/wowthing --import examples/collector.lua
+          dist/wowthing --report all Player-42-0AF1 | jq -e '.owners[0].data | .items.countByItemId."5678" == 10 and .equipmentV2.s1.itemLevel == 271'
           dist/wowthing --demo --headless-render "$RUNNER_TEMP/dashboard.png" --frames 2
           test -s "$RUNNER_TEMP/dashboard.png"
           tar -C dist -czf wowthing-linux-x64.tar.gz .

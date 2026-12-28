@@ -1,0 +1,187 @@
+namespace wowthing
+
+// Item components follow Collector.ParseItemLink and UserUploadJob.AddItemDetails.
+priv fn slot_name(slot: str) -> str {
+    let labels: [str; 31] = ["Ammo", "Head", "Neck", "Shoulders", "Shirt", "Chest", "Waist",
+        "Legs", "Feet", "Wrist", "Hands", "Ring 1", "Ring 2", "Trinket 1", "Trinket 2",
+        "Back", "Main hand", "Off hand", "Ranged", "Tabard", "Profession 1 tool",
+        "Profession 1 gear 1", "Profession 1 gear 2", "Profession 2 tool", "Profession 2 gear 1",
+        "Profession 2 gear 2", "Cooking tool", "Cooking gear", "Fishing tool", "Fishing gear 1", "Fishing gear 2"]
+    if !slot.starts_with("s") { return slot.clone() }
+    let id = std.num.parse_u64(slot[1..slot.len()]) ?? 31
+    if id < 31 { labels[id].clone() } else { slot.clone() }
+}
+
+priv fn integers(csv: str) -> std.json.Value {
+    let ids = std.buf.new<std.json.Value>()
+    for part in csv.split(",") {
+        if !part.is_empty() { ids.push(jint(literal(part))) }
+    }
+    .List { items: move ids }
+}
+
+fn unpack_item(s: str, equipped: str) -> std.json.Value {
+    let parts = s.split(":")
+    let obj = std.json.object()
+    if !equipped.is_empty() { obj.push("slot", jtext(slot_name(equipped))) }
+    if parts.len() == 4 && parts[0] == "pet" {
+        obj.push("speciesId", jint(literal(parts[1])))
+        obj.push("level", jint(literal(parts[2])))
+        obj.push("quality", jint(literal(parts[3])))
+        obj.push("count", jint(1))
+    } else if parts.len() == 10 || parts.len() == 12 {
+        let fields: [str; 7] = ["count", "itemId", "context", "enchantId", "itemLevel", "quality", "suffix"]
+        for i in 0..7u64 { obj.push(fields[i], jint(literal(parts[i]))) }
+        obj.push("bonusIds", integers(parts[7]))
+        obj.push("gems", integers(parts[8]))
+        obj.push("modifiers", integers(parts[9]))
+        if parts.len() == 12 {
+            obj.push("bound", jbool(parts[10] == "1"))
+            obj.push("bindType", jint(literal(parts[11])))
+        }
+    } else {
+        obj.push("unparsed", jtext(s))
+    }
+    obj.finish()
+}
+
+priv fn slots(data: std.json.Value, equipped: bool) -> std.json.Value {
+    let obj = std.json.object()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            let item = values.get(i).as_str() ?? ""
+            let slot = if equipped { keys.get(i).clone() } else { "" }
+            obj.push(keys.get(i), unpack_item(item, slot))
+        }
+    }
+    obj.finish()
+}
+
+priv fn contents(data: std.json.Value, location: str) -> std.json.Value {
+    let bags = std.json.object()
+    let counts = Map.new<str, i64>()
+    let stacks: u64 = 0
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            let bag = keys.get(i)
+            let obj = std.json.object()
+            let items = slots(values.get(i), false)
+            let place = location.clone()
+            if location == "character" && bag.starts_with("b") {
+                let id = literal(bag[1..bag.len()])
+                place = if id >= 0 && id <= 5 { "bags" } else { "bank" }
+            }
+            obj.push("location", jtext(place))
+            obj.push("slots", items)
+            if items is .Object { values: entries, .. } {
+                stacks += entries.len()
+                for j in 0..entries.len() {
+                    let id = number(entries.get(j), "itemId")
+                    let count = number(entries.get(j), "count")
+                    if id <= 0 || count <= 0 || count > 1_000_000_000 { continue }
+                    let before = counts.get("$id") ?? 0
+                    counts.insert("$id", before + count)
+                }
+            }
+            bags.push(bag, obj.finish())
+        }
+    }
+    let out = std.json.object()
+    out.push("stacks", std.json.Value.from_u64(stacks))
+    out.push("countByItemId", std.json.Value.parse(std.json.encode(counts)) ?? .Null)
+    out.push("containers", bags.finish())
+    out.finish()
+}
+
+priv fn bank(data: std.json.Value, place: str) -> std.json.Value {
+    let obj = std.json.object()
+    obj.push("copper", jget(data, "copper"))
+    obj.push("inventory", contents(jget(data, "items"), place))
+    if place == "guild" { obj.push("tabs", jget(data, "tabs")) }
+    else { obj.push("scannedAt", jget(data, "scannedAt")) }
+    obj.finish()
+}
+
+priv fn currencies(data: std.json.Value, reset: i64, now: i64) -> std.json.Value {
+    let out = std.json.object()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split(":")
+            if parts.len() != 7 || keys.get(i) == "0" { continue }
+            let obj = std.json.object()
+            let qty = literal(parts[0])
+            let cap = literal(parts[1])
+            let total = literal(parts[6])
+            let moving = parts[5] == "1"
+            let earned = if reset > 0 && reset <= now { 0 } else { literal(parts[3]) }
+            let week_max = literal(parts[4])
+            let used = if moving { total } else { qty }
+            obj.push("quantity", jint(qty))
+            obj.push("max", jint(cap))
+            obj.push("isWeekly", jbool(parts[2] == "1"))
+            obj.push("thisWeek", jint(earned))
+            obj.push("weekMax", jint(week_max))
+            obj.push("useTotal", jbool(moving))
+            obj.push("totalEarned", jint(total))
+            if cap > 0 && used >= 0 { obj.push("remaining", jint(std.num.max<i64>(0, cap - used))) }
+            if week_max > 0 && earned >= 0 { obj.push("weekRemaining", jint(std.num.max<i64>(0, week_max - earned))) }
+            out.push(keys.get(i), obj.finish())
+        }
+    }
+    out.finish()
+}
+
+priv fn transfers(data: std.json.Value) -> std.json.Value {
+    let all = std.json.object()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            let holders = std.json.object()
+            if values.get(i) is .Object { values: entries, .. } {
+                for j in 0..entries.len() {
+                    let parts = (entries.get(j).as_str() ?? "").split(":")
+                    if parts.len() == 2 { holders.push(parts[0], jint(literal(parts[1]))) }
+                }
+            }
+            all.push(keys.get(i), holders.finish())
+        }
+    }
+    all.finish()
+}
+
+priv fn black_market(data: std.json.Value) -> std.json.Value {
+    let result = std.buf.new<std.json.Value>()
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split(";")
+            if parts.len() != 5 { continue }
+            let obj = std.json.object()
+            obj.push("timeLeft", jint(literal(parts[0])))
+            obj.push("bids", jint(literal(parts[1])))
+            obj.push("bidGold", std.json.Value.from_f64(std.num.parse_f64(parts[2]) ?? 0.0))
+            obj.push("minGold", std.json.Value.from_f64(std.num.parse_f64(parts[3]) ?? 0.0))
+            obj.push("item", unpack_item(parts[4], ""))
+            result.push(obj.finish())
+        }
+    }
+    .List { items: move result }
+}
+
+fn inventory_report(field: str, data: std.json.Value, c: Character, now: i64) -> std.json.Value {
+    match field {
+        "equipmentV2" => slots(data, true)
+        "highestItemLevel" => pairs(data)
+        "items" => contents(data, "character")
+        "warbank" => bank(data, "warband")
+        "guilds" => {
+            let guilds = std.json.object()
+            if data is .Object { keys, values } {
+                for i in 0..values.len() { guilds.push(keys.get(i), bank(values.get(i), "guild")) }
+            }
+            guilds.finish()
+        }
+        "currencies" => currencies(data, c.reset, now)
+        "transferCurrencies" => transfers(data)
+        "blackMarket" => black_market(data)
+        _ => data.clone()
+    }
+}

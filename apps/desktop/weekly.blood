@@ -1,0 +1,238 @@
+namespace wowthing
+
+// MapChallengeMode and the season rotations in frontend/data/mythic-plus.ts.
+fn map_name(id: i64) -> str {
+    match id {
+        161 => "Skyreach"
+        239 => "Seat of the Triumvirate"
+        249 => "King's Rest"
+        250 => "Temple of Sethraliss"
+        399 => "Ruby Life Pools"
+        400 => "The Nokhud Offensive"
+        401 => "The Azure Vault"
+        402 => "Algeth'ar Academy"
+        403 => "Uldaman: Legacy of Tyr"
+        404 => "Neltharus"
+        405 => "Brackenhide Hollow"
+        406 => "Halls of Infusion"
+        463 => "Dawn of the Infinite: Galakrond's Fall"
+        464 => "Dawn of the Infinite: Murozond's Rise"
+        499 => "Priory of the Sacred Flame"
+        500 => "The Rookery"
+        501 => "The Stonevault"
+        502 => "City of Threads"
+        503 => "Ara-Kara, City of Echoes"
+        504 => "Darkflame Cleft"
+        505 => "The Dawnbreaker"
+        506 => "Cinderbrew Meadery"
+        507 => "Grim Batol"
+        525 => "Operation: Floodgate"
+        541 => "The Stonecore"
+        542 => "Eco-Dome Al'dani"
+        556 => "Pit of Saron"
+        557 => "Windrunner Spire"
+        558 => "Magisters' Terrace"
+        559 => "Nexus-Point Xenas"
+        560 => "Maisara Caverns"
+        584 => "The Blinding Vale"
+        585 => "Voidscar Arena"
+        586 => "Den of Nalorakk"
+        587 => "Murder Row"
+        588 => "Altar of Fangs"
+        0 => ""
+        _ => "Map $id"
+    }
+}
+
+priv fn rotation(season: i64) -> Vec<i64> {
+    match season {
+        17 => [558, 560, 559, 557, 402, 239, 161, 556]
+        18 => [588, 586, 587, 584, 585, 399, 249, 250]
+        _ => []
+    }
+}
+
+priv fn mythic_season(season: i64, data: std.json.Value) -> std.json.Value {
+    let result = std.json.object()
+    let maps = std.json.object()
+    let timed = Map.new<i64, i64>()
+    let total: f64 = 0.0
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let item = values.get(i)
+            let id = number(item, "mapId")
+            if id <= 0 || timed.contains(id) { continue }
+            let map = std.json.object()
+            let best: i64 = 0
+            let over: i64 = 0
+            let affixes = jget(item, "affixScores")
+            if affixes is .Object { values: runs, .. } {
+                for j in 0..runs.len() {
+                    let level = number(runs.get(j), "level")
+                    if jget(runs.get(j), "overTime").as_bool() ?? false {
+                        if level > over { over = level }
+                    } else if level > best { best = level }
+                }
+            }
+            timed.insert(id, best)
+            let score = jget(item, "overallScore").as_f64() ?? 0.0
+            total += score
+            map.push("name", jtext(map_name(id)))
+            map.push("overallScore", std.json.Value.from_f64(score))
+            map.push("bestTimed", jint(best))
+            map.push("bestOverTime", jint(over))
+            map.push("affixScores", list_values(affixes))
+            maps.push("$id", map.finish())
+        }
+    }
+    result.push("scoreFromMaps", std.json.Value.from_f64(total))
+    let ids = rotation(season)
+    if !ids.is_empty() {
+        let minimum: i64 = std.i64.MAX
+        for id in ids { minimum = std.num.min<i64>(minimum, timed.get(id) ?? 0) }
+        result.push("allTimedAtLeast", jint(minimum))
+        result.push("portalThresholdMet", jbool(minimum >= 10))
+    }
+    result.push("maps", maps.finish())
+    result.finish()
+}
+
+priv fn mythic_week(end: i64, data: std.json.Value, now: i64) -> std.json.Value {
+    let res = std.json.object()
+    let runs = std.buf.new<std.json.Value>()
+    let highest: i64 = 0
+    let completed: i64 = 0
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split(":")
+            if parts.len() != 4 { continue }
+            let m = literal(parts[0])
+            let level = literal(parts[2])
+            let run = std.json.object()
+            run.push("mapId", jint(m))
+            run.push("name", jtext(map_name(m)))
+            run.push("completed", jbool(parts[1] == "1"))
+            run.push("level", jint(level))
+            run.push("score", std.json.Value.from_f64(std.num.parse_f64(parts[3]) ?? 0.0))
+            if parts[1] == "1" {
+                highest = std.num.max<i64>(highest, level)
+                completed += 1
+            }
+            runs.push(run.finish())
+        }
+    }
+    res.push("current", jbool(end > now && end <= now + 604800))
+    res.push("completed", jint(completed))
+    res.push("highestCompleted", jint(highest))
+    res.push("runs", .List { items: move runs })
+    res.finish()
+}
+
+priv fn mythic(data: std.json.Value, now: i64) -> std.json.Value {
+    let res = std.json.object()
+    for part in ["seasons", "weeks"] {
+        let group = std.json.object()
+        if jget(data, part) is .Object { keys, values } {
+            for i in 0..values.len() {
+                let id = literal(keys.get(i))
+                let value = if part == "seasons" { mythic_season(id, values.get(i)) } else { mythic_week(id, values.get(i), now) }
+                group.push(keys.get(i), value)
+            }
+        }
+        res.push(part, group.finish())
+    }
+    res.finish()
+}
+
+priv fn vault(data: std.json.Value, legacy: bool, reset: i64, now: i64) -> std.json.Value {
+    let res = std.json.object()
+    let current = reset == 0 || reset > now
+    let unlocked: i64 = 0
+    res.push("reset", jint(reset))
+    res.push("expired", jbool(!current))
+    for k in ["t1", "t3", "t6"] {
+        let raw = jget(data, k)
+        if raw.is_null() { continue }
+        let tiers = if legacy { raw.clone() } else { jget(raw, "tiers") }
+        let track = std.json.object()
+        let rows = std.buf.new<std.json.Value>()
+        let activities = std.buf.new<std.json.Value>()
+        if jget(raw, "activities") is .Object { values, .. } {
+            for i in 0..values.len() {
+                let parts = (values.get(i).as_str() ?? "").split(":")
+                if parts.len() != 3 { continue }
+                let a = std.json.object()
+                a.push("tier", jint(literal(parts[0])))
+                a.push("difficulty", jint(literal(parts[1])))
+                a.push("points", jint(literal(parts[2])))
+                activities.push(a.finish())
+            }
+        }
+        if tiers is .Object { values, .. } {
+            for i in 0..values.len() {
+                let tier = values.get(i)
+                let needed = number(tier, "threshold")
+                let have = number(tier, "progress")
+                let done = current && needed > 0 && have >= needed
+                if done { unlocked += 1 }
+                let row = std.json.object()
+                for f in ["tier", "level", "progress", "threshold", "itemLevel", "upgradeItemLevel"] {
+                    row.push(f, jget(tier, f))
+                }
+                row.push("unlocked", jbool(done))
+                let rewards = std.buf.new<std.json.Value>()
+                if jget(tier, "rewards") is .Object { values: items, .. } {
+                    for j in 0..items.len() { rewards.push(unpack_item(items.get(j).as_str() ?? "", "")) }
+                }
+                row.push("rewards", .List { items: move rewards })
+                rows.push(row.finish())
+            }
+        }
+        track.push("tiers", .List { items: move rows })
+        track.push("activities", .List { items: move activities })
+        res.push(if k == "t1" { "dungeons" } else if k == "t3" { "raids" } else { "world" }, track.finish())
+    }
+    res.push("unlocked", jint(unlocked))
+    res.finish()
+}
+
+priv fn instances(data: std.json.Value, now: i64) -> std.json.Value {
+    let result = std.buf.new<std.json.Value>()
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let instance = values.get(i)
+            let reset = number(instance, "resetTime")
+            let row = std.json.object()
+            for f in ["id", "key", "name", "difficulty", "defeatedBosses", "maxBosses", "resetTime", "locked", "weeklyQuest"] {
+                let part = jget(instance, f)
+                if !part.is_null() { row.push(f, part) }
+            }
+            row.push("expired", jbool(reset > 0 && reset <= now))
+            let bosses = std.buf.new<std.json.Value>()
+            if jget(instance, "bosses") is .Object { values: list, .. } {
+                for j in 0..list.len() {
+                    let slot = list.get(j).as_str() ?? ""
+                    if (try std.text.split_once(slot, ":")) is .Ok(parts) {
+                        let boss = std.json.object()
+                        boss.push("name", jtext(parts.after))
+                        boss.push("defeated", jbool(parts.before == "1"))
+                        bosses.push(boss.finish())
+                    }
+                }
+            }
+            row.push("bosses", .List { items: move bosses })
+            result.push(row.finish())
+        }
+    }
+    .List { items: move result }
+}
+
+fn weekly_report(field: str, data: std.json.Value, c: Character, now: i64) -> std.json.Value {
+    match field {
+        "vaultV2" | "vault" => vault(data, field == "vault", c.reset, now)
+        "mythicPlusV2" => mythic(data, now)
+        "mythicDungeons" => list_values(data)
+        "lockouts" | "instanceDone" => instances(data, now)
+        _ => data.clone()
+    }
+}

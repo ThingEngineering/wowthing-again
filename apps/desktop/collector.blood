@@ -2,7 +2,7 @@ namespace wowthing
 
 // SavedVariables is a Lua data dump. Only accept literals and table constructors.
 // Never evaluate the file, and do not build a tree of unrelated addon data.
-@derive(Eq, Show, sql.Row)
+@derive(Eq, Show, sql.Row, std.Json)
 struct Character {
     guid: str = ""
     name: str = ""
@@ -22,7 +22,7 @@ struct Character {
 enum ImportError { Invalid, Empty, TooLarge, Unreadable, Changed, Storage }
 
 @derive(Copy)
-priv struct Reader { pos: u64 = 0 }
+priv struct Reader { pos: u64 = 0, retained: u64 = 0 }
 
 priv fn Reader.peek(r: Reader, src: str) -> u8 {
     if r.pos < src.len() { src.byte(r.pos) } else { 0 }
@@ -48,7 +48,7 @@ priv fn Reader.expect(mut r: Reader, src: str, ch: u8) fails { ImportError } {
     r.space(src)
 }
 
-priv fn Reader.quoted(mut r: Reader, src: str, keep: bool) -> str fails { ImportError } {
+priv fn Reader.quoted(mut r: Reader, src: str, keep: bool, limit: u64 = 512) -> str fails { ImportError } {
     let quote = r.peek(src)
     if quote != '"' && quote != '\'' { fail .Invalid }
     r.pos += 1
@@ -76,7 +76,7 @@ priv fn Reader.quoted(mut r: Reader, src: str, keep: bool) -> str fails { Import
             } else if c == 'n' || c == 'r' || c == 't' { c = ' ' }
         }
         if keep {
-            if out.len() >= 512 { fail .Invalid }
+            if out.len() >= limit { fail .TooLarge }
             out.push_byte(if c < 32 { ' ' } else { c })
         }
     }
@@ -92,8 +92,7 @@ priv fn Reader.word(mut r: Reader, src: str) -> str fails { ImportError } {
     src[start..r.pos].clone()
 }
 
-// A key is optional for sequential array entries. Numeric keys and unused
-// string keys are consumed without copying their contents.
+// The default key for a sequential entry is assigned by the enclosing table.
 priv fn Reader.key(mut r: Reader, src: str, keep: bool) -> str fails { ImportError } {
     if r.take(src, '[') {
         r.space(src)
@@ -101,7 +100,7 @@ priv fn Reader.key(mut r: Reader, src: str, keep: bool) -> str fails { ImportErr
         if r.peek(src) == '"' || r.peek(src) == '\'' {
             key = r.quoted(src, keep)?
         } else {
-            let _ = r.number(src)?
+            key = r.number(src)?
         }
         r.expect(src, ']')?
         r.expect(src, '=')?
@@ -143,23 +142,40 @@ priv fn Reader.separator(mut r: Reader, src: str) fails { ImportError } {
     else if r.peek(src) != '}' { fail .Invalid }
 }
 
-priv fn Reader.skip(mut r: Reader, src: str, depth: u64) fails { ImportError } {
+// A Lua table can have both implicit indices and explicit, sparse numeric keys.
+// Represent both as objects with decimal keys, without allocating up to max(id).
+priv fn Reader.value(mut r: Reader, src: str, depth: u64, keep: bool) -> std.json.Value fails { ImportError } {
     if depth > 64 { fail .TooLarge }
+    if keep {
+        r.retained += 1
+        if r.retained > 1_500_000 { fail .TooLarge }
+    }
     let ch = r.peek(src)
     if r.take(src, '{') {
         r.space(src)
+        let fields = std.json.object()
+        let next: u64 = 1
         while !r.take(src, '}') {
-            let _ = r.key(src, false)?
-            r.skip(src, depth + 1)?
+            let key = r.key(src, keep)?
+            let child = r.value(src, depth + 1, keep)?
+            if keep {
+                if key.is_empty() { key = "$next"; next += 1 }
+                fields.push(key, child)
+            }
             r.separator(src)?
         }
+        return fields.finish()
     } else if ch == '"' || ch == '\'' {
-        let _ = r.quoted(src, false)?
+        let text = r.quoted(src, keep, if depth == 0 { 4_194_304 } else { 32768 })?
+        return .Str { value: move text }
     } else if ch == '-' || std.text.is_ascii_digit(ch) {
-        let _ = r.number(src)?
-    } else {
-        let word = r.word(src)?
-        if word != "true" && word != "false" && word != "nil" { fail .Invalid }
+        return .Number { value: std.json.Number { text: r.number(src)? } }
+    }
+    match r.word(src)? {
+        "true" => .Bool { value: true }
+        "false" => .Bool { value: false }
+        "nil" => .Null
+        _ => fail .Invalid
     }
 }
 
@@ -183,7 +199,7 @@ priv fn valid_guid(guid: str) -> bool {
     true
 }
 
-priv fn Reader.character(mut r: Reader, src: str, move guid: str) -> Character fails { ImportError } {
+priv fn Reader.character(mut r: Reader, src: str, move guid: str, mut sections: Vec<Scan>) -> Character fails { ImportError } {
     if !valid_guid(guid) { fail .Invalid }
     let c = Character { guid: move guid }
     r.expect(src, '{')?
@@ -201,14 +217,18 @@ priv fn Reader.character(mut r: Reader, src: str, move guid: str) -> Character f
             "playedTotal" => c.played = r.amount(src)?
             "lastSeen" => c.seen = r.amount(src)?
             "weeklyReset" => c.reset = r.amount(src)?
-            _ => r.skip(src, 0)?
+            _ => {
+                let keep = character_field(field)
+                let value = r.value(src, 0, keep)?
+                if keep { sections.push(Scan { owner: c.guid.clone(), field: move field, data: value.encode() }) }
+            }
         }
         r.separator(src)?
     }
     move c
 }
 
-fn parse_collector(src: str) -> Vec<Character> fails { ImportError } {
+fn parse_export(src: str) -> Export fails { ImportError } {
     let r = Reader {}
     // UTF-8 byte order mark.
     if src.len() >= 3 && src.byte(0) == 239 && src.byte(1) == 187 && src.byte(2) == 191 { r.pos = 3 }
@@ -216,7 +236,8 @@ fn parse_collector(src: str) -> Vec<Character> fails { ImportError } {
     if r.word(src)? != "WWTCSaved" { fail .Invalid }
     r.expect(src, '=')?
     r.expect(src, '{')?
-    let rows = Vec.new<Character>()
+    let export = Export {}
+    let guids = Map.new<str, bool>()
     let found = false
     while !r.take(src, '}') {
         let key = r.key(src, true)?
@@ -225,13 +246,18 @@ fn parse_collector(src: str) -> Vec<Character> fails { ImportError } {
             found = true
             r.expect(src, '{')?
             while !r.take(src, '}') {
-                if rows.len() >= 512 { fail .TooLarge }
+                if export.rows.len() >= 512 { fail .TooLarge }
                 let guid = r.key(src, true)?
-                rows.push(r.character(src, move guid)?)
+                if guids.contains(guid) { fail .Invalid }
+                guids.insert(guid.clone(), true)
+                let c = r.character(src, move guid, mut export.scans)?
+                export.rows.push(move c)
                 r.separator(src)?
             }
         } else {
-            r.skip(src, 0)?
+            let keep = account_field(key)
+            let value = r.value(src, 0, keep)?
+            if keep { export.scans.push(Scan { field: move key, data: value.encode() }) }
         }
         r.separator(src)?
     }
@@ -239,6 +265,7 @@ fn parse_collector(src: str) -> Vec<Character> fails { ImportError } {
     let _ = r.take(src, ';')
     r.space(src)
     if r.pos != src.len() || !found { fail .Invalid }
-    if rows.is_empty() { fail .Empty }
-    move rows
+    if export.rows.is_empty() { fail .Empty }
+    date_scans(mut export)?
+    move export
 }

@@ -14,6 +14,16 @@ priv fn schema() needs { sql.Db } fails { sql.Error } {
             played INTEGER NOT NULL, seen INTEGER NOT NULL, reset INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, source TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS sources (path TEXT PRIMARY KEY, account TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS members (guid TEXT PRIMARY KEY, account TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS scans (
+            owner TEXT NOT NULL, field TEXT NOT NULL, scanned INTEGER NOT NULL,
+            data TEXT NOT NULL, PRIMARY KEY (owner, field)
+        );
+        CREATE TABLE IF NOT EXISTS history (
+            guid TEXT NOT NULL, seen INTEGER NOT NULL, level INTEGER NOT NULL,
+            copper INTEGER NOT NULL, played INTEGER NOT NULL, PRIMARY KEY (guid, seen)
+        );
         """)?
 }
 
@@ -47,10 +57,49 @@ priv fn merge_rows(source: str, rows: Vec<Character>) needs { sql.Db } fails { s
     let _ = sql.exec("INSERT OR REPLACE INTO settings (id, source) VALUES (1, ?)", [sql.text(source)])?
 }
 
-priv fn save(source: str, rows: Vec<Character>) -> Library needs { sql.Db } fails { sql.Error } {
+// A backup at a different path may contain the same characters. A stable local
+// identifier keeps that account's scans together without requiring a BattleTag.
+priv fn account_for(source: str, rows: Vec<Character>) -> str needs { sql.Db } fails { sql.Error } {
+    let account = sql.scalar_opt<str>("SELECT account FROM sources WHERE path = ?", [sql.text(source)])? ?? ""
+    if !account.is_empty() { return move account }
+    for c in rows {
+        account = sql.scalar_opt<str>("SELECT account FROM members WHERE guid = ?", [sql.text(c.guid)])? ?? ""
+        if !account.is_empty() { break }
+    }
+    if account.is_empty() {
+        let id = sql.scalar<i64>("SELECT COUNT(*) FROM sources", [])? + 1
+        account = "account-$id"
+    }
+    let _ = sql.exec("INSERT INTO sources (path, account) VALUES (?, ?)", [sql.text(source), sql.text(account)])?
+    move account
+}
+
+priv fn merge_scans(source: str, batch: Export) needs { sql.Db } fails { sql.Error } {
+    let account = account_for(source, batch.rows)?
+    for c in batch.rows {
+        let _ = sql.exec("INSERT OR IGNORE INTO members (guid, account) VALUES (?, ?)", [sql.text(c.guid), sql.text(account)])?
+        if c.seen > 0 {
+            let _ = sql.exec("""
+                INSERT OR REPLACE INTO history (guid, seen, level, copper, played)
+                VALUES (?, ?, ?, ?, ?)
+                """, [sql.text(c.guid), sql.int(c.seen), sql.int(c.level), sql.int(c.copper), sql.int(c.played)])?
+        }
+    }
+    for scan in batch.scans {
+        let owner = if scan.owner.is_empty() { sql.text(account) } else { sql.text(scan.owner) }
+        let _ = sql.exec("""
+            INSERT INTO scans (owner, field, scanned, data) VALUES (?, ?, ?, ?)
+            ON CONFLICT(owner, field) DO UPDATE SET scanned = excluded.scanned, data = excluded.data
+            WHERE excluded.scanned >= scans.scanned
+            """, [move owner, sql.text(scan.field), sql.int(scan.scanned), sql.text(scan.data)])?
+    }
+}
+
+priv fn save(source: str, batch: Export) -> Library needs { sql.Db } fails { sql.Error } {
     sql.tx_write(|mut tx: sql.Tx| -> Library {
         provide { sql.InTx(tx.id()) } {
-            merge_rows(source, rows)?
+            merge_rows(source, batch.rows)?
+            merge_scans(source, batch)?
             load_library()?
         }
     })?
@@ -86,14 +135,14 @@ fn import_file(dir: str, path: str) -> (Library, i64) needs { std.sys.Fs, std.sy
     let before = last_change(path)?
     let bytes = std.sys.Fs.read_regular_bounded(path, 64 * 1024 * 1024) catch { _ => fail .Unreadable }
     let src = bytes.to_str() catch { _ => fail .Invalid }
-    let rows = parse_collector(src)?
+    let batch = parse_export(src)?
     if last_change(path)? != before { fail .Changed }
     if dir.is_empty() { fail .Storage }
     std.sys.Fs.make_dir_all(dir) catch { _ => fail .Storage }
     let library = try {
         provide { sql.sqlite.Open("$dir/roster.sqlite3", .{}) } {
             schema()?
-            save(path, rows)?
+            save(path, batch)?
         }
     } catch { _ => fail .Storage }
     (move library, before)

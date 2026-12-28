@@ -1,0 +1,214 @@
+namespace wowthing
+
+// Collector.Core.DeltaEncode numbers consecutive IDs from 1. A dot after
+// the separator is a delta itself, so splitting on every dot loses IDs.
+fn unpack_ids(encoded: str) -> std.json.Value fails { ImportError } {
+    let alphabet = r"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789`~!@#$%^&*()-_=+[{]};:,<.>/?"
+    let deltas: [u8; 256] = [0u8; 256]
+    for i in 0..alphabet.len() { deltas[alphabet.byte(i).to_u64()] = (i + 1).to_u8() }
+    let ids = std.buf.new<std.json.Value>()
+    if encoded.is_empty() { return .List { items: move ids } }
+    if encoded.len() > 1_000_000 { fail .TooLarge }
+    for group in encoded.split("|") {
+        let start = std.text.find(group, ".") ?? group.len()
+        let id = std.num.parse_i64(group[0..start]) catch { _ => fail .Invalid }
+        if id < 0 || id > 2_147_483_647 { fail .Invalid }
+        ids.push(jint(id))
+        if start < group.len() {
+            for i in start+1..group.len() {
+                let delta = deltas[group.byte(i).to_u64()]
+                if delta == 0 { fail .Invalid }
+                id += delta.to_i64()
+                ids.push(jint(id))
+            }
+        }
+    }
+    .List { items: move ids }
+}
+
+priv fn paragon(data: std.json.Value) -> std.json.Value {
+    let obj = std.json.object()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split(":")
+            if parts.len() != 3 { continue }
+            let total = literal(parts[0])
+            let max = literal(parts[1])
+            let p = std.json.object()
+            p.push("total", jint(total))
+            p.push("max", jint(max))
+            if max > 0 {
+                p.push("current", jint(total % max))
+                p.push("received", jint(total / max))
+            }
+            p.push("pending", jbool(parts[2] == "1"))
+            obj.push(keys.get(i), p.finish())
+        }
+    }
+    obj.finish()
+}
+
+priv fn compact_rows(data: std.json.Value, columns: Vec<str>, delimiter: str) -> std.json.Value {
+    let obj = std.json.object()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split(delimiter)
+            let row = std.json.object()
+            for j in 0..std.num.min<u64>(parts.len(), columns.len()) {
+                let part = parts[j]
+                let numeric: Option<i64> = try std.num.parse_i64(part)
+                if numeric is .Some(n) { row.push(columns[j], jint(n)) }
+                else { row.push(columns[j], jtext(part)) }
+            }
+            obj.push(keys.get(i), row.finish())
+        }
+    }
+    obj.finish()
+}
+
+priv fn skill_data(data: std.json.Value, achievements: bool) -> std.json.Value {
+    let obj = std.json.object()
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let entry = values.get(i)
+            let id = number(entry, "id")
+            let row = std.json.object()
+            if achievements {
+                row.push("earned", jget(entry, "earned"))
+                row.push("criteria", list_values(jget(entry, "criteria")))
+            } else {
+                let current = number(entry, "currentSkill")
+                let max = number(entry, "maxSkill")
+                row.push("currentSkill", jint(current))
+                row.push("maxSkill", jint(max))
+                row.push("maxed", jbool(max > 0 && current >= max))
+                row.push("knownRecipes", list_values(jget(entry, "knownRecipes")))
+            }
+            if id > 0 { obj.push("$id", row.finish()) }
+        }
+    }
+    obj.finish()
+}
+
+priv fn traits(data: std.json.Value) -> std.json.Value {
+    let obj = std.json.object()
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split("|")
+            if parts.is_empty() { continue }
+            let ranks = std.json.object()
+            for j in 1..parts.len() {
+                let pair = parts[j].split(":")
+                if pair.len() == 2 { ranks.push(pair[0], jint(literal(pair[1]))) }
+            }
+            obj.push(parts[0], ranks.finish())
+        }
+    }
+    obj.finish()
+}
+
+priv fn quest_log(data: std.json.Value) -> std.json.Value {
+    let quests = std.json.object()
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let parts = (values.get(i).as_str() ?? "").split("|")
+            if parts.len() < 6 { continue }
+            let quest = std.json.object()
+            quest.push("name", jtext(parts[2]))
+            quest.push("status", jint(literal(parts[3])))
+            let objectives = std.buf.new<std.json.Value>()
+            for field in parts[5].split("_") {
+                let obj = field.split(";")
+                if obj.len() < 4 { continue }
+                let detail = std.json.object()
+                detail.push("type", jtext(obj[0]))
+                detail.push("text", jtext(obj[1]))
+                detail.push("have", jint(literal(obj[obj.len()-2])))
+                detail.push("need", jint(literal(obj[obj.len()-1])))
+                objectives.push(detail.finish())
+            }
+            quest.push("objectives", .List { items: move objectives })
+            quests.push(parts[1], quest.finish())
+        }
+    }
+    quests.finish()
+}
+
+priv fn zone_quests(expansion: str, zone: str, data: std.json.Value, now: i64, mut results: buf<std.json.Value>) {
+    if data is .Object { values, .. } {
+        for i in 0..values.len() {
+            let info = (values.get(i).as_str() ?? "").split(":")
+            if info.len() != 5 { continue }
+            let row = std.json.object()
+            row.push("expansionId", jint(literal(expansion)))
+            row.push("zoneId", jint(literal(zone)))
+            row.push("questId", jint(literal(info[0])))
+            let expiry = literal(info[1])
+            row.push("expires", jint(expiry))
+            row.push("expired", jbool(expiry <= now))
+            row.push("x", std.json.Value.from_f64(std.num.parse_f64(info[2]) ?? 0.0))
+            row.push("y", std.json.Value.from_f64(std.num.parse_f64(info[3]) ?? 0.0))
+            let rewards = std.buf.new<std.json.Value>()
+            for item in info[4].split("|") {
+                let parts = item.split("-")
+                if parts.len() < 3 { continue }
+                let reward = std.json.object()
+                reward.push("type", jint(literal(parts[0])))
+                reward.push("id", jint(literal(parts[1])))
+                reward.push("quantity", jint(literal(parts[2])))
+                rewards.push(reward.finish())
+            }
+            row.push("rewards", .List { items: move rewards })
+            results.push(row.finish())
+        }
+    }
+}
+
+priv fn world_quests(data: std.json.Value, now: i64) -> std.json.Value {
+    let results = std.buf.new<std.json.Value>()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            if values.get(i) is .Object { keys: zones, values: groups } {
+                for j in 0..groups.len() {
+                    zone_quests(keys.get(i), zones.get(j), groups.get(j), now, mut results)
+                }
+            }
+        }
+    }
+    .List { items: move results }
+}
+
+priv fn patron_orders(data: std.json.Value) -> std.json.Value {
+    let obj = std.json.object()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            let rows = compact_rows(values.get(i), ["expires", "abilityId", "itemId", "minQuality", "tip", "rewards", "reagents"], "|")
+            obj.push(keys.get(i), list_values(rows))
+        }
+    }
+    obj.finish()
+}
+
+fn progress_report(field: str, data: std.json.Value, now: i64) -> std.json.Value {
+    match field {
+        "reputations" | "reputationsV2" => pairs(data)
+        "paragons" => paragon(data)
+        "completedQuestsSquish" | "transmogIdsSquish" | "transmogSourcesSquishV2" => {
+            unpack_ids(data.as_str() ?? "") catch { err => jtext("Cannot decode IDs ($err)") }
+        }
+        "mounts" | "toys" | "illusions" | "knownSpells" => list_values(data)
+        "battlePets" => compact_rows(data, ["speciesId", "level", "quality"], ":")
+        "heirloomsV2" => list_values(compact_rows(data, ["itemId", "owned", "upgradeLevel"], ":"))
+        "decor" => compact_rows(data, ["available", "placed"], ";")
+        "aurasV2" => list_values(compact_rows(data, ["spellId", "expires", "applications", "duration"], ":"))
+        "delves" => list_values(compact_rows(data, ["reset", "delve", "story"], ":"))
+        "professions" | "achievements" => skill_data(data, field == "achievements")
+        "professionCooldowns" => list_values(compact_rows(data, ["key", "nextAvailable", "current", "max"], ":"))
+        "professionOrders" => list_values(compact_rows(data, ["skillLine", "claimsRemaining", "nextAvailable"], ":"))
+        "professionTraits" => traits(data)
+        "patronOrders" => patron_orders(data)
+        "progressQuests" => quest_log(data)
+        "worldQuests" => world_quests(data, now)
+        _ => data.clone()
+    }
+}
