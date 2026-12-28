@@ -1,6 +1,13 @@
 namespace wowthing
 
+@derive(sql.Row, Copy, Eq)
+struct SourceStamp {
+    modified: i64 = -1
+    bytes: i64 = -1
+}
+
 struct Library {
+    stamp: SourceStamp = SourceStamp {}
     source: str = ""
     rows: Vec<Character> = []
     warbank_copper: i64 = 0
@@ -20,12 +27,16 @@ priv fn schema() needs { sql.Db } fails { sql.Error } {
             played INTEGER NOT NULL, seen INTEGER NOT NULL, reset INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, source TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS last_import (
+            id INTEGER PRIMARY KEY, source TEXT NOT NULL, modified INTEGER NOT NULL, bytes INTEGER NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS sources (path TEXT PRIMARY KEY, account TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS members (guid TEXT PRIMARY KEY, account TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS scans (
             owner TEXT NOT NULL, field TEXT NOT NULL, scanned INTEGER NOT NULL,
             data TEXT NOT NULL, PRIMARY KEY (owner, field)
         );
+        CREATE INDEX IF NOT EXISTS idx_scans_field ON scans(field);
         CREATE TABLE IF NOT EXISTS history (
             guid TEXT NOT NULL, seen INTEGER NOT NULL, level INTEGER NOT NULL,
             copper INTEGER NOT NULL, played INTEGER NOT NULL, PRIMARY KEY (guid, seen)
@@ -35,6 +46,8 @@ priv fn schema() needs { sql.Db } fails { sql.Error } {
 
 priv fn load_library() -> Library needs { sql.Db } fails { sql.Error } {
     let source = sql.scalar_opt<str>("SELECT source FROM settings WHERE id = 1", [])? ?? ""
+    let stamps = sql.query_as<SourceStamp>("SELECT modified, bytes FROM last_import WHERE id = 1 AND source = ?", [sql.text(source)])?
+    let stamp = if stamps.is_empty() { SourceStamp {} } else { stamps[0] }
     let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
     let warbank_copper: i64 = 0
     let wb_rows = sql.query_as<ScanDataRow>("SELECT data FROM scans WHERE field = 'warbank'", [])?
@@ -45,7 +58,7 @@ priv fn load_library() -> Library needs { sql.Db } fails { sql.Error } {
             if c > 0 { warbank_copper += c }
         }
     }
-    Library { source: move source, rows: move rows, warbank_copper }
+    Library { stamp, source: move source, rows: move rows, warbank_copper }
 }
 
 // Collector prunes inactive players and may clear names on the remaining alts.
@@ -110,11 +123,15 @@ priv fn merge_scans(source: str, batch: Export) needs { sql.Db } fails { sql.Err
     }
 }
 
-priv fn save(source: str, batch: Export) -> Library needs { sql.Db } fails { sql.Error } {
+priv fn save(source: str, stamp: SourceStamp, batch: Export) -> Library needs { sql.Db } fails { sql.Error } {
     sql.tx_write(|mut tx: sql.Tx| -> Library {
         provide { sql.InTx(tx.id()) } {
             merge_rows(source, batch.rows)?
             merge_scans(source, batch)?
+            // Record the source only in the same commit as the scans. A failed
+            // import must never make the next launch skip a retry.
+            let _ = sql.exec("INSERT OR REPLACE INTO last_import (id, source, modified, bytes) VALUES (1, ?, ?, ?)",
+                [sql.text(source), sql.int(stamp.modified), sql.int(stamp.bytes)])?
             load_library()?
         }
     })?
@@ -140,16 +157,16 @@ fn restore(dir: str) -> Library needs { std.sys.Fs, std.sys.Clock } fails { Impo
     } catch { _ => fail .Storage }
 }
 
-fn last_change(path: str) -> i64 needs { std.sys.Fs } fails { ImportError } {
+fn last_change(path: str) -> SourceStamp needs { std.sys.Fs } fails { ImportError } {
     let st = std.sys.Fs.stat(path) catch { _ => fail .Unreadable }
     if st.len > 64 * 1024 * 1024 { fail .TooLarge }
-    st.modified.ns
+    SourceStamp { modified: st.modified.ns, bytes: st.len.to_i64() }
 }
 
 fn import_file(dir: str, path: str) -> (Library, i64) needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let before = last_change(path)?
     let bytes = std.sys.Fs.read_regular_bounded(path, 64 * 1024 * 1024) catch { _ => fail .Unreadable }
-    let src = bytes.to_str() catch { _ => fail .Invalid }
+    let src = bytes.into_str() catch { _ => fail .Invalid }
     let batch = parse_export(src)?
     if last_change(path)? != before { fail .Changed }
     if dir.is_empty() { fail .Storage }
@@ -157,10 +174,10 @@ fn import_file(dir: str, path: str) -> (Library, i64) needs { std.sys.Fs, std.sy
     let library = try {
         provide { sql.sqlite.Open("$dir/roster.sqlite3", .{}) } {
             schema()?
-            save(path, batch)?
+            save(path, before, batch)?
         }
     } catch { _ => fail .Storage }
-    (move library, before)
+    (move library, before.modified)
 }
 
 @derive(sql.Row, Copy)

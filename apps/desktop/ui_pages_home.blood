@@ -284,7 +284,8 @@ priv fn todo_card(s: State, mut v: ui.View<Msg>, w: f32) {
         }
         rule_line(mut v, "l")
         if order.is_empty() {
-            empty_rows(mut v, tr(s, "No task tracked yet.", "Aucune tâche suivie."))
+            empty_rows(mut v, if !t.loaded { tr(s, "Loading tasks…", "Chargement des tâches…") }
+                else { tr(s, "No task tracked yet.", "Aucune tâche suivie.") })
             return
         }
         v.col("rows", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>

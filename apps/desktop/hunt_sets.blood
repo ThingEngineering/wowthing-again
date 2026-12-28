@@ -131,8 +131,13 @@ priv fn catalyst_coin(season: i64) -> i64 {
 fn plain_slot(inventory_type: i64) -> i64 { if inventory_type == 20 { 5 } else { inventory_type } }
 
 fn load_token_book(folder: str, items: Vec<ItemDef>) -> TokenBook needs { std.sys.Fs } {
-    let book = TokenBook {}
     let table: Option<std.json.Value> = try catalog_data(folder, "journal", "itemExpansion")
+    let seasons: Option<std.json.Value> = try catalog_data(folder, "item", "itemConversionEntries")
+    load_token_book_from_raw(items, table, seasons)
+}
+
+fn load_token_book_from_raw(items: Vec<ItemDef>, table: Option<std.json.Value>, seasons: Option<std.json.Value>) -> TokenBook {
+    let book = TokenBook {}
     if table is .Some(rows) && rows is .Object { keys, values } {
         for i in 0..keys.len() {
             let given = Vec.new<i64>()
@@ -143,7 +148,6 @@ fn load_token_book(folder: str, items: Vec<ItemDef>) -> TokenBook needs { std.sy
             if !given.is_empty() { book.pieces.insert(literal(keys.get(i)), move given) }
         }
     }
-    let seasons: Option<std.json.Value> = try catalog_data(folder, "item", "itemConversionEntries")
     let latest = Vec.new<i64>()
     if seasons is .Some(rows) && rows is .Object { keys, values } {
         for i in 0..keys.len() {
@@ -199,17 +203,22 @@ priv fn difficulty_level(id: i64) -> i64 {
 }
 
 fn load_loot_book(folder: str) -> LootBook needs { std.sys.Fs } fails { ImportError } {
+    let instances: Option<std.json.Value> = try catalog_data(folder, "static", "instancesRaw")
+    let tiers = catalog_data(folder, "journal", "tiers")?
+    load_loot_book_from_raw(instances, tiers)?
+}
+
+fn load_loot_book_from_raw(instances: Option<std.json.Value>, tiers_val: std.json.Value) -> LootBook fails { ImportError } {
     let book = LootBook {}
     let eras = Map.new<i64, i64>()
     let newest: i64 = 0
-    let instances: Option<std.json.Value> = try catalog_data(folder, "static", "instancesRaw")
     if instances is .Some(rows) && rows is .List { items } {
         for i in 0..items.len() {
             eras.insert(row_num(items.get(i), 0), row_num(items.get(i), 1))
             newest = std.num.max<i64>(newest, row_num(items.get(i), 1))
         }
     }
-    let .List { items: tiers } = catalog_data(folder, "journal", "tiers")? else { fail .Invalid }
+    let .List { items: tiers } = tiers_val else { fail .Invalid }
     for i in 0..tiers.len() {
         let tier = tiers.get(i)
         let slug = field_text(tier, "slug")
@@ -371,9 +380,15 @@ priv fn read_families(w: HuntWorld, book: LootBook, tokens: TokenBook, rows: std
 
 fn hunt_sets(w: HuntWorld, book: LootBook, tokens: TokenBook) -> SetHunt
     needs { std.sys.Fs } fails { ImportError } {
+    if !w.st.appearances.known { return SetHunt {} }
+    let raw_sets = catalog_data(w.st.folder, "static", "rawTransmogSets")?
+    hunt_sets_from_raw(w, book, tokens, raw_sets)
+}
+
+fn hunt_sets_from_raw(w: HuntWorld, book: LootBook, tokens: TokenBook, raw_sets: std.json.Value) -> SetHunt {
     let out = SetHunt {}
     if !w.st.appearances.known { return move out }
-    let families = read_families(w, book, tokens, catalog_data(w.st.folder, "static", "rawTransmogSets")?)
+    let families = read_families(w, book, tokens, raw_sets)
     let fresh: i64 = 0
     for t in tokens.bosses.keys_view() { fresh = book.raidOf.get(tokens.bosses.get(t) ?? 0) ?? fresh }
     let raid_at = Map.new<i64, u64>()
@@ -411,7 +426,9 @@ fn hunt_sets(w: HuntWorld, book: LootBook, tokens: TokenBook) -> SetHunt
                     if piece.via != "token" { piece.via = "boss" }
                 } else if piece.via == "token" {
                     for t in tokens.bosses.keys_view() {
-                        if (tokens.pieces.lookup(t) ?? Vec.new<i64>()).contains(id) { piece.boss = book.bosses.get(tokens.bosses.get(t) ?? 0) ?? "" }
+                        if tokens.pieces.get_view(t) is .Some(ps) && ps.contains(id) {
+                            piece.boss = book.bosses.get(tokens.bosses.get(t) ?? 0) ?? ""
+                        }
                     }
                 } else if tokens.season.lookup(id) is .Some(made) {
                     piece.via = "catalyst"

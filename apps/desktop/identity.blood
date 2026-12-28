@@ -105,45 +105,59 @@ priv fn match_roster_direct(snapshot: std.json.Value, lib: Library) -> std.json.
 fn resolve_collector_identities(root: str, lib: Library) -> Map<str, ResolvedIdentity> needs { std.sys.Fs } {
     let out = Map.new<str, ResolvedIdentity>()
     if root.is_empty() || lib.rows.is_empty() { return move out }
-    let realms = std.json.Value.Null
-    let realm_names = Map.new<i64, str>()
-    let has_realms = false
-    let cat: Option<Catalog> = try active_catalog(root)
-    if cat is .Some(c) {
-        let loaded: Option<std.json.Value> = try catalog_rows(c.folder(root), "realms")
-        if loaded is .Some(r) && r is .List { items } {
-            has_realms = true
-            for i in 0..items.len() {
-                let row = items.get(i)
-                let rid = number(row, "id")
-                let rname = field_text(row, "name")
-                if rid > 0 && !rname.is_empty() { realm_names.insert(rid, move rname) }
-            }
-            realms = move r
-        }
-    }
     let profiles = Vec.new<std.json.Value>()
     for area in ["eu", "us", "tw", "kr"] {
         let cached: Option<std.json.Value> = try bnet_cache(root, area)
         if cached is .Some(p) { profiles.push(move p) }
     }
     if profiles.is_empty() { return move out }
-    if !has_realms && profiles.len() > 1 { return move out }
 
+    let realms = std.json.Value.Null
+    let has_realms = false
+    let cat: Option<Catalog> = try active_catalog(root)
+    if cat is .Some(c) {
+        let loaded: Option<std.json.Value> = try catalog_rows(c.folder(root), "realms")
+        if loaded is .Some(r) && r is .List { .. } {
+            has_realms = true
+            realms = move r
+        }
+    }
+    if !has_realms && profiles.len() > 1 { return move out }
+    let guilds_by_area = Map.new<str, Map<i64, str>>()
+    for profile in profiles {
+        let area = field_text(profile, "region")
+        let guilds = Map.new<i64, str>()
+        let synced: Option<Vec<SyncedCharMeta>> = try load_synced_char_summaries(root, area)
+        if synced is .Some(snaps) {
+            for snap in snaps {
+                let gname = field_text(snap.summary, "guildName")
+                if snap.blizzardId > 0 && !gname.is_empty() { guilds.insert(snap.blizzardId, move gname) }
+            }
+        }
+        guilds_by_area.insert(move area, move guilds)
+    }
+    resolve_identities_from_data(lib, has_realms, realms, profiles, guilds_by_area)
+}
+
+fn resolve_identities_from_data(lib: Library, has_realms: bool, realms: std.json.Value,
+    profiles: Vec<std.json.Value>, guilds_by_area: Map<str, Map<i64, str>>) -> Map<str, ResolvedIdentity> {
+    let out = Map.new<str, ResolvedIdentity>()
+    if lib.rows.is_empty() || profiles.is_empty() { return move out }
+    if !has_realms && profiles.len() > 1 { return move out }
+    let realm_names = Map.new<i64, str>()
+    if has_realms && realms is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let rid = number(row, "id")
+            let rname = field_text(row, "name")
+            if rid > 0 && !rname.is_empty() { realm_names.insert(rid, move rname) }
+        }
+    }
     let conflicts = Set.new<str>()
     for profile in profiles {
         let area = field_text(profile, "region")
         let matched = if has_realms { match_roster(profile, lib, realms) } else { match_roster_direct(profile, lib) }
-        let guilds = Map.new<i64, str>()
-        let synced: Option<Vec<std.json.Value>> = try load_synced_chars(root, area)
-        if synced is .Some(snaps) {
-            for snap in snaps {
-                let summary = jget(snap, "summary")
-                let bid = number(summary, "blizzardId")
-                let gname = field_text(summary, "guildName")
-                if bid > 0 && !gname.is_empty() { guilds.insert(bid, move gname) }
-            }
-        }
+        let guilds_view = guilds_by_area.get_view(area)
         if jget(matched, "characters") is .List { items } {
             for i in 0..items.len() {
                 let row = items.get(i)
@@ -156,6 +170,7 @@ fn resolve_collector_identities(root: str, lib: Library) -> Map<str, ResolvedIde
                 }
                 let bid = number(row, "blizzardId")
                 let rid = number(row, "realmId")
+                let gname = match guilds_view { .Some(g) => g.get(bid) ?? "", .None => "" }
                 out.insert(move guid, ResolvedIdentity {
                     area: area.clone(),
                     blizzardId: bid,
@@ -167,7 +182,7 @@ fn resolve_collector_identities(root: str, lib: Library) -> Map<str, ResolvedIde
                     raceId: number(row, "raceId"),
                     faction: field_text(row, "faction"),
                     gender: field_text(row, "gender"),
-                    guild: guilds.get(bid) ?? "",
+                    guild: move gname,
                     level: number(row, "level"),
                 })
             }

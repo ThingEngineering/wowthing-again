@@ -180,59 +180,92 @@ struct FactionDef {
 
 fn learn(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
     let folder = w.st.folder
-    for kind in ["mounts", "pets"] {
-        let rows: Option<std.json.Value> = try catalog_rows(folder, kind)
-        if rows is .Some(doc) && doc is .List { items } {
+    let sf_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "static", [
+        "rawMounts", "rawPets", "rawDecor", "rawTransmogSets", "reputationTiers", "rawReputations",
+    ])
+    let it_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "item", [
+        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest",
+    ])
+    learn_from_raw(mut book, sf_opt, it_opt)
+}
+
+// Expects static_fields = [rawMounts, rawPets, rawDecor, rawTransmogSets, reputationTiers, rawReputations]
+// and item_fields = [teachesTransmog, teachesIllusion, appearanceMap, completesQuest].
+fn learn_from_raw(mut book: Ledger, static_fields: Option<Vec<Option<std.json.Value>>>, item_fields: Option<Vec<Option<std.json.Value>>>) {
+    if static_fields is .Some(sf) {
+        let kinds = ["mounts", "pets"]
+        for kidx in 0..kinds.len() {
+            let kind = kinds[kidx]
+            let .Some(raw) = sf[kidx] else { continue }
+            let rows: Option<std.json.Value> = try decode_catalog_rows(kind, raw)
+            if rows is .Some(doc) && doc is .List { items } {
+                for i in 0..items.len() {
+                    let id = number(items.get(i), "id")
+                    book.names.insert("$kind/$id", field_text(items.get(i), "name"))
+                    let ids = jget(items.get(i), "itemIds")
+                    for j in 0..ids.len() {
+                        let item = element(ids, j).as_i64() ?? 0
+                        if kind == "mounts" { book.mountOf.insert(item, id) } else { book.petOf.insert(item, id) }
+                    }
+                }
+            }
+        }
+        if sf[2] is .Some(cats) && cats is .List { items } {
             for i in 0..items.len() {
-                let id = number(items.get(i), "id")
-                book.names.insert("$kind/$id", field_text(items.get(i), "name"))
-                let ids = jget(items.get(i), "itemIds")
-                for j in 0..ids.len() {
-                    let item = element(ids, j).as_i64() ?? 0
-                    if kind == "mounts" { book.mountOf.insert(item, id) } else { book.petOf.insert(item, id) }
+                let subs = element(items.get(i), 3)
+                for j in 0..subs.len() {
+                    let rows = element(element(subs, j), 3)
+                    for k in 0..rows.len() {
+                        let row = element(rows, k)
+                        book.decorOf.insert(row_num(row, 2), row_num(row, 0))
+                        book.names.insert("decor/${row_num(row, 0)}", row_str(row, 3))
+                    }
                 }
             }
         }
     }
-    let decor: Option<std.json.Value> = try catalog_data(folder, "static", "rawDecor")
-    if decor is .Some(cats) && cats is .List { items } {
-        for i in 0..items.len() {
-            let subs = element(items.get(i), 3)
-            for j in 0..subs.len() {
-                let rows = element(element(subs, j), 3)
-                for k in 0..rows.len() {
-                    let row = element(rows, k)
-                    book.decorOf.insert(row_num(row, 2), row_num(row, 0))
-                    book.names.insert("decor/${row_num(row, 0)}", row_str(row, 3))
-                }
-            }
-        }
+    if item_fields is .Some(itf) {
+        if itf[0] is .Some(v) { read_teachers(mut book.ensemble, v) }
+        if itf[1] is .Some(v) { read_teachers(mut book.illusionOf, v) }
+        if itf[2] is .Some(v) { read_teachers(mut book.canon, v) }
+        if itf[3] is .Some(v) { read_teachers(mut book.unlockOf, v) }
     }
-    let file: Option<std.json.Value> = try catalog_files(folder, "item")
-    let lessons = file ?? std.json.Value.Null
-    read_teachers(mut book.ensemble, jget(lessons, "teachesTransmog"))
-    read_teachers(mut book.illusionOf, jget(lessons, "teachesIllusion"))
-    read_teachers(mut book.canon, jget(lessons, "appearanceMap"))
-    read_teachers(mut book.unlockOf, jget(lessons, "completesQuest"))
     let wanted = Set.new<i64>()
     for item in book.ensemble.keys_view() { let _ = wanted.insert(book.ensemble.get(item) ?? 0) }
-    let sets: Option<std.json.Value> = try catalog_data(folder, "static", "rawTransmogSets")
-    if sets is .Some(rows) && rows is .List { items } {
-        for i in 0..items.len() {
-            if !wanted.contains(row_num(items.get(i), 0)) { continue }
-            let pieces = Vec.new<i64>()
-            let groups = element(items.get(i), 5)
-            for g in 0..groups.len() {
-                let sum: i64 = 0
-                for j in 1..element(groups, g).len() {
-                    sum += row_num(element(groups, g), j)
-                    pieces.push(sum % 10_000_000 * 1000 + row_num(element(groups, g), 0))
+    if static_fields is .Some(sf) {
+        if sf[3] is .Some(rows) && rows is .List { items } {
+            for i in 0..items.len() {
+                if !wanted.contains(row_num(items.get(i), 0)) { continue }
+                let pieces = Vec.new<i64>()
+                let groups = element(items.get(i), 5)
+                for g in 0..groups.len() {
+                    let sum: i64 = 0
+                    for j in 1..element(groups, g).len() {
+                        sum += row_num(element(groups, g), j)
+                        pieces.push(sum % 10_000_000 * 1000 + row_num(element(groups, g), 0))
+                    }
+                }
+                book.sets.insert(row_num(items.get(i), 0), move pieces)
+            }
+        }
+        let tiers = sf[4].clone() ?? std.json.Value.Null
+        if sf[5] is .Some(raw_reps) {
+            let rows: Option<std.json.Value> = try decode_catalog_rows("reputations", raw_reps)
+            if rows is .Some(doc) && doc is .List { items } {
+                for i in 0..items.len() {
+                    let row = items.get(i)
+                    let def = FactionDef {
+                        name: field_text(row, "name"), renown: number(row, "renownCurrencyId"), shared: jget(row, "accountWide").as_bool() ?? false,
+                    }
+                    let step = row_num(jget(row, "maxValues"), 0)
+                    if step > 0 { def.step = step }
+                    let marks = jget(jget(tiers, "${number(row, "tierId")}"), "minValues")
+                    for j in 0..marks.len() { def.marks.push(row_num(marks, j)) }
+                    book.factions.insert(number(row, "id"), move def)
                 }
             }
-            book.sets.insert(row_num(items.get(i), 0), move pieces)
         }
     }
-    learn_factions(mut book, folder)
 }
 
 // Plain map of numbers, or the first entry of a list of them.
@@ -241,26 +274,6 @@ priv fn read_teachers(mut into: Map<i64, i64>, doc: std.json.Value) {
         for i in 0..keys.len() {
             let target = values.get(i).as_i64() ?? row_num(values.get(i), 0)
             if target > 0 { into.insert(literal(keys.get(i)), target) }
-        }
-    }
-}
-
-priv fn learn_factions(mut book: Ledger, folder: str) needs { std.sys.Fs } {
-    let tiers = std.json.Value.Null
-    let found: Option<std.json.Value> = try catalog_data(folder, "static", "reputationTiers")
-    if found is .Some(doc) { tiers = move doc }
-    let rows: Option<std.json.Value> = try catalog_rows(folder, "reputations")
-    if rows is .Some(doc) && doc is .List { items } {
-        for i in 0..items.len() {
-            let row = items.get(i)
-            let def = FactionDef {
-                name: field_text(row, "name"), renown: number(row, "renownCurrencyId"), shared: jget(row, "accountWide").as_bool() ?? false,
-            }
-            let step = row_num(jget(row, "maxValues"), 0)
-            if step > 0 { def.step = step }
-            let marks = jget(jget(tiers, "${number(row, "tierId")}"), "minValues")
-            for j in 0..marks.len() { def.marks.push(row_num(marks, j)) }
-            book.factions.insert(number(row, "id"), move def)
         }
     }
 }
@@ -331,7 +344,7 @@ fn reward_state(book: Ledger, w: HuntWorld, kind: str, id: i64, looks: Vec<i64>)
         "illusions" => (owned_state(w.st.illusions, book.illusionOf.get(id) ?? id), 0)
         "decor" => (reward_ownership_status(w.st, RewardCheck { rewardType: 16, id }, w.items), 0)
         "ensembles" => {
-            let pieces = book.sets.lookup(book.ensemble.get(id) ?? 0) ?? Vec.new<i64>()
+            let .Some(pieces) = book.sets.get_view(book.ensemble.get(id) ?? 0) else { return ("unknown", 0) }
             if pieces.is_empty() { return ("unknown", 0) }
             let left = Set.new<i64>()
             for p in pieces { if !piece_owned(w, p / 1000, p % 1000) { let _ = left.insert(look_of(w, p / 1000, p % 1000)) } }
@@ -479,9 +492,7 @@ priv fn first_place(places: std.json.Value) -> str {
     ""
 }
 
-priv fn manual_offers(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
-    let rows: Option<std.json.Value> = try catalog_data(w.st.folder, "manual", "rawSharedVendors")
-    let .Some(doc) = rows else { return }
+priv fn manual_offers_from_raw(mut book: Ledger, w: HuntWorld, doc: std.json.Value) {
     let .List { items: vendors } = doc else { return }
     for i in 0..vendors.len() {
         let vendor = vendors.get(i)
@@ -688,19 +699,13 @@ priv fn sort_factions(book: Ledger, w: HuntWorld) -> Vec<HuntFaction> {
     move out
 }
 
-priv fn read_chest_gifts(book: Ledger, w: HuntWorld) -> Map<i64, Vec<HuntGift>> needs { std.sys.Fs } {
-    let out = Map.new<i64, Vec<HuntGift>>()
-    let rows: Option<std.json.Value> = try catalog_data(w.st.folder, "manual", "rawReputationSets")
-    if rows is .Some(doc) { gather_gifts(mut out, book, w, doc, 0) }
-    move out
-}
-
 // Entries sit at the end of nested groups: [side, faction, icon, short name, rewards].
 priv fn gather_gifts(mut out: Map<i64, Vec<HuntGift>>, book: Ledger, w: HuntWorld, node: std.json.Value, depth: u64) {
     if !node.is_array() || depth > 8 { return }
     let side = row_str(node, 0)
     if side == "both" || side == "alliance" || side == "horde" {
-        let gifts = out.lookup(row_num(node, 1)) ?? Vec.new<HuntGift>()
+        let fid = row_num(node, 1)
+        let gifts = out.remove(fid) ?? Vec.new<HuntGift>()
         let rewards = element(node, 4)
         for i in 0..rewards.len() {
             let (kind, id) = identify(book, w, row_num(element(rewards, i), 0), row_num(element(rewards, i), 1))
@@ -710,14 +715,15 @@ priv fn gather_gifts(mut out: Map<i64, Vec<HuntGift>>, book: Ledger, w: HuntWorl
             let name = book.names.get("$kind/$id") ?? item_name(w.items, id)
             gifts.push(HuntGift { kind: move kind, id, name: if name.is_empty() { "#$id" } else { move name }, sure: status == "missing" })
         }
-        if !gifts.is_empty() { out.insert(row_num(node, 1), move gifts) }
+        if !gifts.is_empty() { out.insert(fid, move gifts) }
         return
     }
     for i in 0..node.len() { gather_gifts(mut out, book, w, element(node, i), depth + 1) }
 }
 
-priv fn sort_chests(book: Ledger, w: HuntWorld) -> Vec<HuntChest> needs { std.sys.Fs } {
-    let gifts = read_chest_gifts(book, w)
+priv fn sort_chests(book: Ledger, w: HuntWorld, rep_sets: Option<std.json.Value>) -> Vec<HuntChest> {
+    let gifts = Map.new<i64, Vec<HuntGift>>()
+    if rep_sets is .Some(doc) { gather_gifts(mut gifts, book, w, doc, 0) }
     let out = Vec.new<HuntChest>()
     for held in w.chests {
         let found = gifts.lookup(held.faction) ?? Vec.new<HuntGift>()
@@ -735,11 +741,29 @@ priv fn sort_chests(book: Ledger, w: HuntWorld) -> Vec<HuntChest> needs { std.sy
 
 fn hunt_shop(w: HuntWorld) -> HuntShop needs { std.sys.Fs } {
     if w.crew.is_empty() { return HuntShop {} }
+    let folder = w.st.folder
+    let sf_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "static", [
+        "rawMounts", "rawPets", "rawDecor", "rawTransmogSets", "reputationTiers", "rawReputations",
+    ])
+    let it_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "item", [
+        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest",
+    ])
+    let man_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "manual", [
+        "rawSharedVendors", "rawReputationSets",
+    ])
+    hunt_shop_from_raw(w, sf_opt, it_opt, man_opt)
+}
+
+fn hunt_shop_from_raw(w: HuntWorld, static_fields: Option<Vec<Option<std.json.Value>>>,
+    item_fields: Option<Vec<Option<std.json.Value>>>, manual_fields: Option<Vec<Option<std.json.Value>>>) -> HuntShop
+    needs { std.sys.Fs } {
+    if w.crew.is_empty() { return HuntShop {} }
     let book = Ledger {}
-    learn(mut book, w)
-    manual_offers(mut book, w)
+    learn_from_raw(mut book, static_fields, item_fields)
+    if manual_fields is .Some(mf) && mf[0] is .Some(doc) { manual_offers_from_raw(mut book, w, doc) }
     database_offers(mut book, w)
-    let out = HuntShop { purses: sort_purses(book, w), factions: sort_factions(book, w), chests: sort_chests(book, w), ready: Vec.filled<i64>(7, 0), unsure: Vec.filled<i64>(7, 0) }
+    let rep_sets: Option<std.json.Value> = match manual_fields { .Some(mf) => mf[1].clone(), .None => .None }
+    let out = HuntShop { purses: sort_purses(book, w), factions: sort_factions(book, w), chests: sort_chests(book, w, rep_sets), ready: Vec.filled<i64>(7, 0), unsure: Vec.filled<i64>(7, 0) }
     for o in book.offers {
         if o.state != "ready" { continue }
         if o.sure { out.ready[kind_rank(o.kind).to_u64()] += 1 } else { out.unsure[kind_rank(o.kind).to_u64()] += 1 }

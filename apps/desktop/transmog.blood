@@ -12,22 +12,70 @@ struct ModifiedAppearance {
     sourceType: i64
 }
 
+priv fn parse_csv_i64(raw: str, start: u64, end: u64) -> (i64, u64) fails { ImportError } {
+    let pos = start
+    if pos >= end { fail .Invalid }
+    let neg = false
+    if raw.byte(pos) == '-' {
+        neg = true
+        pos += 1
+        if pos >= end { fail .Invalid }
+    }
+    let val: i64 = 0
+    let digits: u64 = 0
+    while pos < end {
+        let c = raw.byte(pos)
+        if c < '0' || c > '9' { break }
+        if val > 900_000_000_000_000_000 { fail .Invalid }
+        val = val * 10 + (c - '0').to_i64()
+        pos += 1
+        digits += 1
+    }
+    if digits == 0 { fail .Invalid }
+    (if neg { -val } else { val }, pos)
+}
+
 fn read_appearance_table(raw: str) -> Vec<ModifiedAppearance> fails { ImportError } {
-    let rows = Vec.new<ModifiedAppearance>()
     let header = "ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum"
-    let lines = raw.split("\n")
-    if lines.is_empty() || (lines[0].trim() != header && lines[0].trim() != "$header,Flags") { fail .Invalid }
+    let n = raw.len()
+    let pos: u64 = 0
+    let first_end = pos
+    while first_end < n && raw.byte(first_end) != '\n' { first_end += 1 }
+    let head = raw[0..first_end].trim()
+    if head != header && head != "$header,Flags" { fail .Invalid }
+    pos = if first_end < n { first_end + 1 } else { n }
+
+    let rows = Vec.with_capacity<ModifiedAppearance>(n / 28)
     let previous: i64 = 0
-    for i in 1..lines.len() {
-        let line = lines[i].trim()
-        if line.is_empty() { continue }
-        let fields = line.split(",")
-        if fields.len() != 6 && fields.len() != 7 { fail .Invalid }
-        let id = literal(fields[0])
-        let item = literal(fields[1])
-        let modifier = std.num.parse_i64(fields[2]) ?? -1
-        let appearance = std.num.parse_i64(fields[3]) ?? -1
-        let source = std.num.parse_i64(fields[5]) ?? -1
+    while pos < n {
+        let line_start = pos
+        while pos < n && raw.byte(pos) != '\n' { pos += 1 }
+        let line_end = pos
+        if pos < n { pos += 1 }
+        while line_start < line_end && std.text.is_ascii_space(raw.byte(line_start)) { line_start += 1 }
+        while line_end > line_start && std.text.is_ascii_space(raw.byte(line_end - 1)) { line_end -= 1 }
+        if line_start == line_end { continue }
+
+        let at = line_start
+        let (id, a1) = parse_csv_i64(raw, at, line_end)?
+        if a1 >= line_end || raw.byte(a1) != ',' { fail .Invalid }
+        let (item, a2) = parse_csv_i64(raw, a1 + 1, line_end)?
+        if a2 >= line_end || raw.byte(a2) != ',' { fail .Invalid }
+        let (modifier, a3) = parse_csv_i64(raw, a2 + 1, line_end)?
+        if a3 >= line_end || raw.byte(a3) != ',' { fail .Invalid }
+        let (appearance, a4) = parse_csv_i64(raw, a3 + 1, line_end)?
+        if a4 >= line_end || raw.byte(a4) != ',' { fail .Invalid }
+        // Column 4 is OrderIndex (skip value up to next comma).
+        let a5 = a4 + 1
+        while a5 < line_end && raw.byte(a5) != ',' { a5 += 1 }
+        if a5 >= line_end { fail .Invalid }
+        let (source, a6) = parse_csv_i64(raw, a5 + 1, line_end)?
+        if a6 < line_end {
+            if raw.byte(a6) != ',' { fail .Invalid }
+            let a7 = a6 + 1
+            while a7 < line_end && raw.byte(a7) != ',' { a7 += 1 }
+            if a7 != line_end { fail .Invalid }
+        }
         if id <= previous || item <= 0 || item > 2147483647 || modifier < 0 || modifier >= 1000
             || appearance < 0 || source < 0 { fail .Invalid }
         previous = id

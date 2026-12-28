@@ -481,6 +481,13 @@ fn empty_state(mut v: ui.View<Msg>, spec: EmptySpec, move msg: Msg) {
     }
 }
 
+fn loading_rows(s: State, mut v: ui.View<Msg>) {
+    v.row("loading", ui.Box { align: .Center, gap: 9.0, pad: ui.Insets.xy(12.0, 20.0) }) { mut v =>
+        icon(mut v, "g", .Refresh, MUTED, 15.0)
+        label(mut v, "m", tr(s, "Loading…", "Chargement…"), 13.0, SOFT, F_TEXT)
+    }
+}
+
 fn empty_rows(mut v: ui.View<Msg>, text: str) {
     v.col("empty", ui.Box { align: .Center, gap: 10.0, pad: ui.Insets.all(40.0) }) { mut v =>
         icon(mut v, "g", .Search, FAINT, 20.0)

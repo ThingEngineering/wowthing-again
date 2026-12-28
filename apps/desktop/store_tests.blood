@@ -21,3 +21,18 @@ test "reopening the database keeps absent alts, names and the most recent snapsh
         assert saved.rows[1].name == "Aster"
     }
 }
+
+test "only a successful import advances the persisted Collector stamp" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let file = "/export.lua"
+        std.sys.write_text(file, "WWTCSaved={chars={['Player-1-AB']={lastSeen=80, level=90}}}")?
+        let (lib, _) = import_file("/app", file)?
+        assert lib.stamp == last_change(file)?
+        assert restore("/app")?.stamp == lib.stamp
+        // Clock.Fixed gives both writes the same timestamp.
+        std.sys.write_text(file, "WWTCSaved={")?
+        assert last_change(file)? != lib.stamp
+        assert (try import_file("/app", file)) is .Err(.Invalid)
+        assert restore("/app")?.stamp == lib.stamp
+    }
+}

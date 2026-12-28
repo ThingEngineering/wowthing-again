@@ -42,7 +42,7 @@ fn item_index(raw: str) -> Vec<ItemDef> fails { ImportError } {
             if id > 0 && target > 0 { canonical.insert(id, target) }
         }
     }
-    let entries = Vec.new<ItemDef>()
+    let entries = Vec.with_capacity<ItemDef>(rows.len())
     let cursor = rows.elems()
     let id: i64 = 0
     while cursor.next(rows) is .Some(row) {
@@ -77,16 +77,100 @@ fn item_index(raw: str) -> Vec<ItemDef> fails { ImportError } {
     move entries
 }
 
+// Compact binary cache (`index.bin`): magic "WTIX", version 1, item count, then
+// sorted items with fixed LE metadata, length-prefixed UTF-8 name, and appearance pairs.
+priv fn encode_item_index_bin(items: Vec<ItemDef>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(items.len() * 80 + 16)
+    out.push_str("WTIX")
+    out.push_u32_le(1u32)
+    out.push_u32_le(items.len().to_u32())
+    for item in items {
+        out.push_u64_le(item.id.to_u64())
+        out.push_u64_le(item.flags.to_u64())
+        out.push_u64_le(item.classMask.to_u64())
+        out.push_u32_le(item.quality.to_i32().to_u32())
+        out.push_u32_le(item.expansion.to_i32().to_u32())
+        out.push_u32_le(item.itemLevel.to_i32().to_u32())
+        out.push_u32_le(item.itemClass.to_i32().to_u32())
+        out.push_u32_le(item.subclass.to_i32().to_u32())
+        out.push_u32_le(item.inventoryType.to_i32().to_u32())
+        out.push_u32_le(item.name.len().to_u32())
+        out.push_str(item.name)
+        out.push_u32_le(item.appearances.len().to_u32())
+        for v in item.appearances { out.push_u64_le(v.to_u64()) }
+    }
+    move out
+}
+
+priv fn decode_item_index_bin(raw: std.bytes.Bytes) -> Vec<ItemDef> fails { ImportError } {
+    let bs = raw.view_of()
+    let len = bs.len
+    if len < 12 || bs[0] != 'W' || bs[1] != 'T' || bs[2] != 'I' || bs[3] != 'X' { fail .Invalid }
+    if std.bytes.load_u32_le(bs, 4) != 1u32 { fail .Invalid }
+    let count = std.bytes.load_u32_le(bs, 8).to_u64()
+    if count == 0 || count > 2_000_000 { fail .Invalid }
+    let out = Vec.with_capacity<ItemDef>(count)
+    let at: u64 = 12
+    for _ in 0..count {
+        if at + 52 > len { fail .Invalid }
+        let id = std.bytes.load_i64_le(bs, at)
+        let flags = std.bytes.load_i64_le(bs, at + 8)
+        let classMask = std.bytes.load_i64_le(bs, at + 16)
+        let quality = std.bytes.load_i32_le(bs, at + 24).to_i64()
+        let expansion = std.bytes.load_i32_le(bs, at + 28).to_i64()
+        let itemLevel = std.bytes.load_i32_le(bs, at + 32).to_i64()
+        let itemClass = std.bytes.load_i32_le(bs, at + 36).to_i64()
+        let subclass = std.bytes.load_i32_le(bs, at + 40).to_i64()
+        let inventoryType = std.bytes.load_i32_le(bs, at + 44).to_i64()
+        let name_len = std.bytes.load_u32_le(bs, at + 48).to_u64()
+        at += 52
+        if name_len > len - at { fail .Invalid }
+        let name = raw.to_str_range(at, at + name_len) catch { _ => fail .Invalid }
+        at += name_len
+        if at + 4 > len { fail .Invalid }
+        let app_len = std.bytes.load_u32_le(bs, at).to_u64()
+        at += 4
+        if app_len > 1024 || app_len * 8 > len - at { fail .Invalid }
+        let looks = Vec.with_capacity<i64>(app_len)
+        for _ in 0..app_len {
+            looks.push(std.bytes.load_i64_le(bs, at))
+            at += 8
+        }
+        out.push(ItemDef {
+            id, name: move name, quality, expansion, itemLevel, itemClass, subclass, inventoryType,
+            flags, classMask, appearances: move looks,
+        })
+    }
+    if at != len { fail .Invalid }
+    move out
+}
+
 fn write_item_index(folder: str, raw: str) needs { std.sys.Fs } fails { ImportError } {
     let items = item_index(raw)?
-    let index = std.json.encode(items)
-    if index.len() > 67108864 { fail .TooLarge }
-    std.sys.Fs.write_atomic("$folder/index.json", index) catch { _ => fail .Storage }
+    let bin = encode_item_index_bin(items)
+    if bin.len() > 67108864 { fail .TooLarge }
+    std.sys.Fs.write_atomic("$folder/index.bin", bin.view_of()) catch { _ => fail .Storage }
+}
+
+priv fn cache_item_index_bin(path: str, bin: std.bytes.Bytes) -> bool needs { std.sys.Fs } {
+    if bin.len() > 67108864 { return false }
+    match try std.sys.Fs.write_atomic(path, bin.view_of()) {
+        .Ok(_) => true
+        .Err(_) => false
+    }
 }
 
 fn catalog_items(folder: str) -> Vec<ItemDef> needs { std.sys.Fs } fails { ImportError } {
+    let bin_path = "$folder/index.bin"
+    if std.sys.Fs.exists(bin_path) ?? false {
+        let bytes = std.sys.Fs.read_regular_bounded(bin_path, 67108864) catch { _ => fail .Storage }
+        return decode_item_index_bin(bytes)?
+    }
+    // Upgrade legacy catalogs that only carry the verbose JSON index.
     let bytes = std.sys.Fs.read_regular_bounded("$folder/index.json", 67108864) catch { _ => fail .Storage }
-    std.json.decode_bytes<Vec<ItemDef>>(bytes) catch { _ => fail .Invalid }
+    let items = std.json.decode_bytes<Vec<ItemDef>>(bytes) catch { _ => fail .Invalid }
+    let _ = cache_item_index_bin(bin_path, encode_item_index_bin(items))
+    move items
 }
 
 fn item_pos(items: Vec<ItemDef>, id: i64) -> Option<u64> {

@@ -36,7 +36,32 @@ fn active_catalog(root: str) -> Catalog needs { std.sys.Fs } fails { ImportError
 fn bounded_text(path: str) -> str needs { std.sys.Fs } fails { ImportError } {
     let _ = last_change(path)?
     let bytes = std.sys.Fs.read_regular_bounded(path, 64 * 1024 * 1024) catch { _ => fail .Unreadable }
-    bytes.to_str() catch { _ => fail .Invalid }
+    bytes.into_str() catch { _ => fail .Invalid }
+}
+
+// Parse one catalog JSON file once via the zero-copy tape and materialize only
+// the requested top-level fields.
+fn catalog_fields(folder: str, part: str, fields: Vec<str>) -> Vec<Option<std.json.Value>>
+    needs { std.sys.Fs } fails { ImportError } {
+    let text = bounded_text("$folder/$part.json")?
+    let doc = std.json.Doc.parse(text) catch { _ => fail .Invalid }
+    let root = doc.root()
+    let out = Vec.with_capacity<Option<std.json.Value>>(fields.len())
+    for field in fields {
+        match root.get(field) {
+            .Some(node) => out.push(.Some(node.to_value()))
+            .None => out.push(.None)
+        }
+    }
+    move out
+}
+
+fn decode_catalog_rows(kind: str, rows: std.json.Value) -> std.json.Value fails { ImportError } {
+    let table = catalog_table(kind)?
+    if rows.is_object() && table.labels.is_empty() { return list_values(rows) }
+    if !rows.is_array() { fail .Invalid }
+    if table.labels.is_empty() { return rows.clone() }
+    column_rows(rows, table.labels)
 }
 
 fn catalog_data(folder: str, part: str, field: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
@@ -187,6 +212,9 @@ priv fn clear_catalog(folder: str) needs { std.sys.Fs } fails { ImportError } {
         if std.sys.Fs.exists(path) ?? false {
             std.sys.Fs.remove(path) catch { _ => fail .Storage }
         }
+    }
+    if std.sys.Fs.exists("$folder/index.bin") ?? false {
+        std.sys.Fs.remove("$folder/index.bin") catch { _ => fail .Storage }
     }
     if std.sys.Fs.exists("$folder/itemmodifiedappearance.csv") ?? false {
         std.sys.Fs.remove("$folder/itemmodifiedappearance.csv") catch { _ => fail .Storage }

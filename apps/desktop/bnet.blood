@@ -96,7 +96,7 @@ fn bnet_pets(rows: std.json.Value) -> std.json.Value fails { ImportError } {
     for i in 0..items.len() {
         let id = number(jget(items.get(i), "species"), "id")
         if id <= 0 || number(items.get(i), "level") <= 0 { fail .Invalid }
-        let indices = grouped.get(id) ?? Vec.new<u64>()
+        let indices = grouped.remove(id) ?? Vec.new<u64>()
         if indices.len() > 1024 { fail .TooLarge }
         indices.push(i)
         grouped.insert(id, move indices)
@@ -104,13 +104,15 @@ fn bnet_pets(rows: std.json.Value) -> std.json.Value fails { ImportError } {
     let species = std.json.object()
     for id in grouped.keys_view() {
         let pets = std.buf.new<std.json.Value>()
-        for i in grouped.get(id) ?? Vec.new<u64>() {
-            let item = items.get(i)
-            let pet = std.json.object()
-            pet.push("level", jint(number(item, "level")))
-            pet.push("quality", jtext(field_text(jget(item, "quality"), "type")))
-            pet.push("breedId", jint(number(jget(item, "stats"), "breed_id")))
-            pets.push(pet.finish())
+        if grouped.get_view(id) is .Some(list) {
+            for i in list {
+                let item = items.get(i)
+                let pet = std.json.object()
+                pet.push("level", jint(number(item, "level")))
+                pet.push("quality", jtext(field_text(jget(item, "quality"), "type")))
+                pet.push("breedId", jint(number(jget(item, "stats"), "breed_id")))
+                pets.push(pet.finish())
+            }
         }
         species.push("$id", .List { items: move pets })
     }

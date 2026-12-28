@@ -1,0 +1,535 @@
+namespace wowthing
+
+// Keep both sidebar destinations warm, including their independent filter choices.
+fn select_meta(mut s: State, tab: MetaTab) {
+    if tab != s.cache.metaPage.tab {
+        std.mem.swap(mut s.cache.metaPage, mut s.cache.otherMeta)
+    }
+}
+
+// Filter changes supersede the current page request, but never a dashboard
+// recount. Demo data and headless renders still complete in the calling turn.
+fn reload_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
+    s.page_revision += 1
+    match s.page {
+        .Tasks => s.cache.tasks.loaded = false
+        .Matrix => s.cache.matrix.loaded = false
+        .Collections => s.cache.collections.loaded = false
+        .World => s.cache.world.loaded = false
+        .ProgressMeta => {
+            s.cache.metaPage.loaded = false
+            s.cache.metaPage.inspecting = 0
+            s.cache.metaPage.achDetail = .None
+        }
+        .Inventory => s.cache.inventory.loaded = false
+        .Auctions => s.cache.auctions.loaded = false
+        _ => return
+    }
+    if !s.background || s.demo { load_page(mut s, s.page) }
+}
+
+fn missing_page(s: State) -> Option<Page> {
+    if s.importing { return .None }
+    let missing = match s.page {
+        .Roster => !s.visible.is_empty() && s.selected < s.library.rows.len() &&
+            !s.library.rows[s.selected].guid.is_empty() && s.cache.charDetail.loadedGuid != s.library.rows[s.selected].guid
+        .Everything | .Tasks => !s.cache.tasks.loaded
+        .Matrix => !s.cache.matrix.loaded
+        .Collections => !s.cache.collections.loaded
+        .World => !s.cache.world.loaded
+        .ProgressMeta => !s.cache.metaPage.loaded || s.cache.metaPage.inspecting > 0
+        .Inventory => !s.cache.inventory.loaded
+        .Auctions => !s.cache.auctions.loaded
+        .Hunt | .Settings => false
+    }
+    if !missing { return .None }
+    if s.page == .Everything { .Some(.Tasks) } else { .Some(s.page) }
+}
+
+fn load_page(mut s: State, pg: Page) needs { std.sys.Fs, std.sys.Clock } {
+    match pg {
+        .Roster => load_char_detail(mut s, s.library.rows[s.selected].guid)
+        .Tasks => load_tasks_page(mut s)
+        .Matrix => load_matrix_page(mut s)
+        .Collections => load_collections_page(mut s)
+        .World => load_world_page(mut s)
+        .ProgressMeta => {
+            if s.cache.metaPage.inspecting > 0 { load_ach_detail(mut s, s.cache.metaPage.inspecting) }
+            else { load_meta_page(mut s) }
+        }
+        .Inventory => load_inventory_page(mut s)
+        .Auctions => load_auctions_page(mut s)
+        .Everything => load_everything(mut s, true)
+        .Hunt => load_hunt(mut s, true)
+        .Settings => {}
+    }
+}
+
+fn load_page_cached(mut s: State, pg: Page, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
+    match pg {
+        .Roster => load_char_detail_cached(mut s, s.library.rows[s.selected].guid, mut wc)
+        .Tasks => load_tasks_page(mut s)
+        .Matrix => load_matrix_page(mut s)
+        .Collections => load_collections_page_cached(mut s, mut wc)
+        .World => load_world_page_cached(mut s, mut wc)
+        .ProgressMeta => {
+            if s.cache.metaPage.inspecting > 0 { load_ach_detail_cached(mut s, s.cache.metaPage.inspecting, mut wc) }
+            else { load_meta_page_cached(mut s, mut wc) }
+        }
+        .Inventory => load_inventory_page_cached(mut s, mut wc)
+        .Auctions => load_auctions_page_cached(mut s, mut wc)
+        .Everything => load_everything(mut s, true)
+        .Hunt => load_hunt(mut s, true)
+        .Settings => {}
+    }
+}
+
+struct SyncJobReq {
+    root: str
+    area: str
+    locale: str
+    minCharSyncLevel: i64
+    syncCharMaxAgeSecs: i64
+    syncCommodities: bool
+    french: bool
+    now: i64
+    action: SyncAction = .None
+    import_path: str = ""
+    from_form: bool = false
+    was_demo: bool = false
+}
+
+struct SyncJobResult {
+    is_import: bool = false
+    from_form: bool = false
+    ok: bool = false
+    msg_ok: str = ""
+    msg_err: str = ""
+    library: Option<Library> = .None
+    meta: Option<Map<str, RosterMeta>> = .None
+    status: Option<UiDataStatus> = .None
+}
+
+// One visible page, one dashboard recount, and one sync/import job at most.
+// The page worker owns WorkerCache by move while running and returns it on join,
+// keeping 179K items, AccountState, and active catalog slices warm across clicks.
+struct PageJobs {
+    page: Option<std.sys.Thread<(State, WorkerCache)>> = .None
+    recount: Option<std.sys.Thread<State>> = .None
+    sync: Option<std.sys.Thread<SyncJobResult>> = .None
+    cache: WorkerCache = WorkerCache {}
+    polling: bool = false
+}
+
+// Only the requested view's inputs cross threads. No live UI, credentials,
+// unrelated caches or full roster are copied into a worker.
+fn page_request(s: State, pg: Page) -> State {
+    let req = State { page: pg, now: s.now, generation: s.generation, page_revision: s.page_revision, french: s.french, data_root: state_root(s) }
+    req.settings.defaultRegion = state_region(s)
+    let c = s.cache
+    match pg {
+        .Roster => req.library.rows.push(s.library.rows[s.selected].clone())
+        .Tasks => req.cache.tasks = UiTasksData { tab: c.tasks.tab, taskKey: c.tasks.taskKey.clone(), selectedSlug: c.tasks.selectedSlug.clone() }
+        .Matrix => req.cache.matrix = UiMatrixData { xAxis: c.matrix.xAxis.clone(), yAxis: c.matrix.yAxis.clone() }
+        .Collections => req.cache.collections = UiCollectionsData {
+            kind: c.collections.kind.clone(), category: c.collections.category.clone(), filter: c.collections.filter.clone(),
+            search: c.collections.search.clone(), limit: c.collections.limit, completionist: c.collections.completionist,
+        }
+        .World => req.cache.world = UiWorldData {
+            tab: c.world.tab, category: c.world.category.clone(), filter: c.world.filter.clone(),
+            search: c.world.search.clone(), limit: c.world.limit,
+        }
+        .ProgressMeta => req.cache.metaPage = UiMetaData {
+            tab: c.metaPage.tab, profSlug: c.metaPage.profSlug.clone(), profFilter: c.metaPage.profFilter.clone(),
+            achCategory: c.metaPage.achCategory.clone(), achFilter: c.metaPage.achFilter.clone(),
+            achByEra: c.metaPage.achByEra, inspecting: c.metaPage.inspecting,
+        }
+        .Inventory => req.cache.inventory.query = s.cache.inventory.query.clone()
+        .Auctions => req.cache.auctions = UiAuctionsData {
+            tab: c.auctions.tab, kind: c.auctions.kind.clone(), maxGoldText: c.auctions.maxGoldText.clone(),
+        }
+        _ => {}
+    }
+    move req
+}
+
+priv fn run_page_cached(move pair: (State, WorkerCache)) -> (State, WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
+    let (req, wc) = move pair
+    let pg = req.page
+    load_page_cached(mut req, pg, mut wc)
+    (move req, move wc)
+}
+
+priv fn run_recount(move req: State) -> State needs { std.sys.Fs, std.sys.Clock } {
+    let pg = req.page
+    load_page(mut req, pg)
+    move req
+}
+
+priv fn sync_cli_args(req: SyncJobReq) -> Vec<str> {
+    match req.action {
+        .All => ["--sync-all", req.area.clone()]
+        .Catalog => ["--sync", req.locale.clone()]
+        .BnetAccount => ["--bnet", req.area.clone()]
+        .BnetChars => {
+            let args: Vec<str> = ["--bnet-chars", req.area.clone()]
+            if req.minCharSyncLevel > 0 { args.push("--min-level"); args.push("${req.minCharSyncLevel}") }
+            if req.syncCharMaxAgeSecs >= 0 { args.push("--max-age"); args.push("${req.syncCharMaxAgeSecs}") }
+            move args
+        }
+        .World => ["--sync-world", req.area.clone()]
+        .Auctions => {
+            let args: Vec<str> = ["--sync-auctions", req.area.clone(), "auto"]
+            if !req.syncCommodities { args.push("--no-commodities") }
+            move args
+        }
+        .Media => ["--sync-media", req.area.clone(), "avatar"]
+        .BnetLoginAuto => ["--bnet-login", "--timeout", "120", "--sync", req.area.clone()]
+        .None => []
+    }
+}
+
+priv fn sync_done_messages(req: SyncJobReq) -> (str, str) {
+    let fr = req.french
+    match req.action {
+        .All => (if fr { "Synchronisation complète terminée." } else { "Full sync completed." },
+            if fr { "Échec de la synchronisation complète." } else { "Full sync failed." })
+        .Catalog => (if fr { "Catalogue (${req.locale}) mis à jour." } else { "Catalog (${req.locale}) updated." },
+            if fr { "Échec de la synchro catalogue." } else { "Catalog sync failed." })
+        .BnetAccount => (if fr { "Compte Battle.net synchronisé." } else { "Battle.net account synced." },
+            if fr { "Échec synchro Battle.net. Connectez-vous d’abord." } else { "Battle.net sync failed. Sign in first." })
+        .BnetChars => (if fr { "Personnages Battle.net synchronisés." } else { "Battle.net characters synced." },
+            if fr { "Échec synchro personnages." } else { "Character sync failed." })
+        .World => (if fr { "Données du monde & Jeton WoW mis à jour." } else { "World data & WoW Token updated." },
+            if fr { "Échec synchro monde." } else { "World sync failed." })
+        .Auctions => (if fr { "Cache de l’Hôtel des ventes mis à jour." } else { "Auction House cache updated." },
+            if fr { "Échec synchro HDV." } else { "Auction sync failed." })
+        .Media => (if fr { "Portraits des personnages mis à jour." } else { "Character portraits updated." },
+            if fr { "Échec synchro portraits." } else { "Portrait sync failed." })
+        .BnetLoginAuto => (if fr { "Battle.net connecté et profil synchronisé." } else { "Battle.net connected and profile synced." },
+            if fr { "Échec connexion Battle.net. Vérifiez la Redirect URI ou utilisez l’URL manuelle." } else { "Battle.net sign-in failed. Check Redirect URI or use manual paste." })
+        .None => ("", "")
+    }
+}
+
+priv fn run_sync_job_bg(move req: SyncJobReq) -> SyncJobResult
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let scratch = State { now: req.now, french: req.french, demo: req.was_demo, data_root: req.root.clone() }
+    scratch.settings.defaultRegion = req.area.clone()
+
+    if !req.import_path.is_empty() {
+        match try import_roster(req.root, req.import_path) {
+            .Ok(lib) => {
+                enrich_library(req.root, mut lib)
+                scratch.demo = false
+                load_roster_meta(mut scratch)
+                return SyncJobResult {
+                    is_import: true, from_form: req.from_form, ok: true,
+                    library: .Some(move lib), meta: .Some(move scratch.cache.meta),
+                }
+            }
+            .Err(err) => {
+                return SyncJobResult {
+                    is_import: true, from_form: req.from_form, ok: false, msg_err: describe(err, req.french),
+                }
+            }
+        }
+    }
+
+    let (msg_ok, msg_err) = sync_done_messages(req)
+    let ok = false
+    let args = sync_cli_args(req)
+    if !args.is_empty() {
+        if (try std.sys.Process.self_path()) is .Ok(exe) {
+            let cmd = std.sys.command(exe)
+            cmd.timeout_ns = 600_000_000_000
+            cmd.args = move args
+            let ran: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+            if ran is .Some(_) { ok = true }
+        }
+    }
+    if ok {
+        let lib_out: Option<Library> = match try restore(req.root) {
+            .Ok(lib) => if !lib.rows.is_empty() {
+                enrich_library(req.root, mut lib)
+                .Some(move lib)
+            } else { .None }
+            .Err(_) => .None
+        }
+        scratch.demo = false
+        load_roster_meta(mut scratch)
+        return SyncJobResult {
+            ok: true, msg_ok: move msg_ok,
+            library: move lib_out, meta: .Some(move scratch.cache.meta),
+        }
+    }
+    SyncJobResult { ok: false, msg_err: move msg_err }
+}
+
+fn accept_sync(mut s: State, move res: SyncJobResult) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    s.sync_busy = false
+    s.pending_sync = .None
+    s.pending_import = ""
+    s.import_from_form = false
+    if res.is_import {
+        if res.ok {
+            let previous = if s.library.rows.is_empty() { "" } else { s.library.rows[s.selected].guid.clone() }
+            if move res.library is .Some(lib) { s.library = move lib }
+            s.demo = false
+            s.warning = ""
+            s.form_error = ""
+            s.sync_status = ""
+            s.selected = 0
+            for i in 0..s.library.rows.len() {
+                if s.library.rows[i].guid == previous { s.selected = i }
+            }
+            if move res.meta is .Some(m) { s.cache.meta = move m }
+            invalidate_caches(mut s)
+            if move res.status is .Some(st) {
+                if !st.bnetRedirectUri.is_empty() && s.bnet_redirect_input.is_empty() {
+                    s.bnet_redirect_input = st.bnetRedirectUri.clone()
+                }
+                s.cache.status = move st
+            }
+            if res.from_form {
+                s.importing = false
+                s.page = .Everything
+                s.search = ""
+                s.section = .All
+            }
+            filter_rows(mut s)
+            ensure_page_loaded(mut s)
+        } else {
+            s.sync_status = ""
+            if res.from_form { s.form_error = move res.msg_err }
+            else { s.warning = move res.msg_err }
+        }
+        return
+    }
+    if res.ok {
+        s.sync_status = move res.msg_ok
+        s.sync_error = ""
+        if move res.library is .Some(lib) {
+            s.library = move lib
+            s.selected = 0
+        } else if s.demo {
+            s.library = Library {}
+            s.visible = []
+        }
+        s.demo = false
+        if move res.meta is .Some(m) { s.cache.meta = move m }
+        invalidate_caches(mut s)
+        if move res.status is .Some(st) {
+            if !st.bnetRedirectUri.is_empty() && s.bnet_redirect_input.is_empty() {
+                s.bnet_redirect_input = st.bnetRedirectUri.clone()
+            }
+            s.cache.status = move st
+        }
+        filter_rows(mut s)
+        ensure_page_loaded(mut s)
+    } else {
+        s.sync_status = ""
+        s.sync_error = move res.msg_err
+        if move res.status is .Some(st) {
+            if !st.bnetRedirectUri.is_empty() && s.bnet_redirect_input.is_empty() {
+                s.bnet_redirect_input = st.bnetRedirectUri.clone()
+            }
+            s.cache.status = move st
+        } else {
+            load_data_status(mut s)
+        }
+    }
+}
+
+fn accept_page(mut s: State, move result: State) {
+    if s.generation != result.generation || s.demo { return }
+    if result.page != .Everything && result.page != .Hunt && result.page_revision != s.page_revision { return }
+    if !result.warning.is_empty() { s.warning = result.warning.clone() }
+    match result.page {
+        .Roster => {
+            if s.selected < s.library.rows.len() && s.library.rows[s.selected].guid == result.cache.charDetail.loadedGuid {
+                s.cache.charDetail = move result.cache.charDetail
+            }
+        }
+        .Tasks => s.cache.tasks = move result.cache.tasks
+        .Matrix => s.cache.matrix = move result.cache.matrix
+        .Collections => {
+            if s.cache.collections.kind != result.cache.collections.kind { return }
+            if s.cache.collections.search != result.cache.collections.search {
+                result.cache.collections.search = s.cache.collections.search.clone()
+                filter_collection_rows(mut result.cache.collections)
+            }
+            s.cache.collections = move result.cache.collections
+        }
+        .World => {
+            if s.cache.world.tab != result.cache.world.tab { return }
+            if s.cache.world.search != result.cache.world.search {
+                result.cache.world.search = s.cache.world.search.clone()
+                filter_world_rows(mut result.cache.world)
+            }
+            s.cache.world = move result.cache.world
+        }
+        .ProgressMeta => {
+            if result.cache.metaPage.inspecting > 0 {
+                if s.cache.metaPage.tab == .Achievements && s.cache.metaPage.inspecting == result.cache.metaPage.inspecting {
+                    s.cache.metaPage.inspecting = 0
+                    s.cache.metaPage.achDetail = move result.cache.metaPage.achDetail
+                }
+                return
+            }
+            if s.cache.metaPage.tab == result.cache.metaPage.tab { s.cache.metaPage = move result.cache.metaPage }
+            else { s.cache.otherMeta = move result.cache.metaPage }
+        }
+        .Inventory => {
+            result.cache.inventory.query = s.cache.inventory.query.clone()
+            filter_inventory_rows(mut result.cache.inventory)
+            s.cache.inventory = move result.cache.inventory
+        }
+        .Auctions => {
+            result.cache.auctions.maxGoldText = s.cache.auctions.maxGoldText.clone()
+            s.cache.auctions = move result.cache.auctions
+        }
+        .Everything => s.cache.everything = move result.cache.everything
+        .Hunt => {
+            // Keep the tab and filters picked while the report was running.
+            s.cache.hunt.report = move result.cache.hunt.report
+            s.cache.hunt.error = result.cache.hunt.error.clone()
+            s.cache.hunt.pending = false
+            s.cache.hunt.open = -1
+            s.cache.hunt.purse = 0
+            s.cache.hunt.faction = 0
+        }
+        .Settings => {}
+    }
+}
+
+priv fn launch_page(mut s: State, pg: Page, mut cache: WorkerCache) -> Option<std.sys.Thread<(State, WorkerCache)>>
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Clock } {
+    let wc = std.mem.replace(mut cache, WorkerCache {})
+    match std.sys.Thread.spawn((page_request(s, pg), move wc), std.sys.Thread.Options {}, { move pair => run_page_cached(move pair) }) {
+        .Ok(t) => .Some(move t)
+        .Err(err) => {
+            // Preserve functionality if the OS cannot create another thread.
+            let (done, back) = run_page_cached(move err.arg)
+            cache = move back
+            accept_page(mut s, move done)
+            .None
+        }
+    }
+}
+
+priv fn launch_recount(mut s: State, pg: Page) -> Option<std.sys.Thread<State>>
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Clock } {
+    match std.sys.Thread.spawn(page_request(s, pg), std.sys.Thread.Options {}, { move req => run_recount(move req) }) {
+        .Ok(t) => .Some(move t)
+        .Err(err) => {
+            accept_page(mut s, run_recount(move err.arg))
+            .None
+        }
+    }
+}
+
+priv fn launch_sync(mut s: State) -> Option<std.sys.Thread<SyncJobResult>>
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let req = SyncJobReq {
+        root: state_root(s),
+        area: state_region(s),
+        locale: s.settings.locale.clone(),
+        minCharSyncLevel: s.settings.minCharSyncLevel,
+        syncCharMaxAgeSecs: s.settings.syncCharMaxAgeSecs,
+        syncCommodities: s.settings.syncCommodities,
+        french: s.french,
+        now: s.now,
+        action: s.pending_sync,
+        import_path: s.pending_import.clone(),
+        from_form: s.import_from_form,
+        was_demo: s.demo,
+    }
+    s.pending_sync = .None
+    s.pending_import = ""
+    match std.sys.Thread.spawn(move req, std.sys.Thread.Options {}, { move r => run_sync_job_bg(move r) }) {
+        .Ok(t) => .Some(move t)
+        .Err(err) => {
+            accept_sync(mut s, run_sync_job_bg(move err.arg))
+            .None
+        }
+    }
+}
+
+priv fn advance_page_job(mut s: State, move slot: Option<std.sys.Thread<(State, WorkerCache)>>, mut cache: WorkerCache) -> Option<std.sys.Thread<(State, WorkerCache)>>
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Clock } {
+    if move slot is .Some(t) {
+        if !t.is_finished() { return .Some(move t) }
+        let (done, wc) = t.join()
+        cache = move wc
+        accept_page(mut s, move done)
+    }
+    if !s.background || s.demo { return .None }
+    if missing_page(s) is .Some(pg) {
+        return launch_page(mut s, pg, mut cache)
+    }
+    .None
+}
+
+priv fn advance_recount_job(mut s: State, move slot: Option<std.sys.Thread<State>>) -> Option<std.sys.Thread<State>>
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Clock } {
+    if move slot is .Some(t) {
+        if !t.is_finished() { return .Some(move t) }
+        accept_page(mut s, t.join())
+    }
+    if !s.background || s.demo { return .None }
+    if s.cache.everything.pending { return launch_recount(mut s, .Everything) }
+    if s.cache.hunt.pending { return launch_recount(mut s, .Hunt) }
+    .None
+}
+
+priv fn advance_sync_job(mut s: State, move slot: Option<std.sys.Thread<SyncJobResult>>) -> Option<std.sys.Thread<SyncJobResult>>
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    if move slot is .Some(t) {
+        if !t.is_finished() { return .Some(move t) }
+        accept_sync(mut s, t.join())
+    }
+    if !s.background { return .None }
+    if s.pending_sync != .None || !s.pending_import.is_empty() {
+        return launch_sync(mut s)
+    }
+    .None
+}
+
+priv fn drain_page_job(mut jobs: PageJobs, mut s: State) {
+    if move std.mem.replace(mut jobs.page, .None) is .Some(t) {
+        let (done, wc) = t.join()
+        jobs.cache = move wc
+        accept_page(mut s, move done)
+    }
+}
+
+priv fn drain_sync_job(mut jobs: PageJobs, mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if move std.mem.replace(mut jobs.sync, .None) is .Some(t) {
+        accept_sync(mut s, t.join())
+    }
+}
+
+fn finish_jobs(move jobs: PageJobs) {
+    let PageJobs { page, recount, sync, .. } = move jobs
+    if move page is .Some(t) { let _ = t.join() }
+    if move recount is .Some(t) { let _ = t.join() }
+    if move sync is .Some(t) { let _ = t.join() }
+}
+
+fn on_live(handles: std.sync.Mutex<PageJobs>, mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
+    needs { std.sys.Threads, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, ui.desktop.Host } {
+    let poll = msg is .PollLoads
+    let out = on(mut s, move msg, move cmds)
+    handles.with { mut jobs =>
+        if poll { jobs.polling = false }
+        jobs.sync = advance_sync_job(mut s, move jobs.sync)
+        jobs.page = advance_page_job(mut s, move jobs.page, mut jobs.cache)
+        jobs.recount = advance_recount_job(mut s, move jobs.recount)
+        if !jobs.polling && (jobs.page is .Some || jobs.recount is .Some || jobs.sync is .Some) {
+            jobs.polling = true
+            out.after(std.time.millis(25), .PollLoads)
+        }
+    }
+    move out
+}

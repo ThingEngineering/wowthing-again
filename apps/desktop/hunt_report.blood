@@ -134,16 +134,45 @@ fn hunt_picks(r: HuntReport) -> Vec<HuntPick> {
 }
 
 fn hunt_report(root: str, area: str, now: i64) -> HuntReport needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let cat = active_catalog(root)?
-    let folder = cat.folder(root)
-    let index = catalog_items(folder)?
-    let tokens = load_token_book(folder, index)
-    let w = load_hunt_world(root, area, tokens, now)?
-    let loot = load_loot_book(folder)?
-    let hunt = hunt_sets(w, loot, tokens)?
-    let shop = hunt_shop(w)
+    let (st, items) = load_account_with_items(root, area, now, .Required)?
+    let folder = st.folder.clone()
+    let w = HuntWorld { st: move st, items: move items }
+
+    // Parse each catalog dataset once across tokens, loot, sets, and vendor offers.
+    let sfields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "static", [
+        "rawMounts", "rawPets", "rawDecor", "rawTransmogSets", "reputationTiers", "rawReputations",
+        "rawCurrencies", "instancesRaw",
+    ])
+    let ifields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "item", [
+        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest", "itemConversionEntries",
+    ])
+    let jfields = catalog_fields(folder, "journal", ["itemExpansion", "tiers"])?
+    let mfields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "manual", [
+        "rawSharedVendors", "rawReputationSets",
+    ])
+
+    let conv_opt: Option<std.json.Value> = match ifields_opt { .Some(itf) => itf[4].clone(), .None => .None }
+    let tokens = load_token_book_from_raw(w.items, jfields[0].clone(), conv_opt)
+
+    let coin_rows: Option<std.json.Value> = match sfields_opt {
+        .Some(sf) => match sf[6] { .Some(raw) => try decode_catalog_rows("currencies", raw), .None => .None }
+        .None => .None
+    }
+    load_hunt_world_with_coins(mut w, root, tokens, now, coin_rows)?
+
+    let instances_opt: Option<std.json.Value> = match sfields_opt { .Some(sf) => sf[7].clone(), .None => .None }
+    let .Some(tiers_val) = jfields[1] else { fail .Invalid }
+    let loot = load_loot_book_from_raw(instances_opt, tiers_val)?
+
+    let hunt = if w.st.appearances.known {
+        let .Some(sf) = sfields_opt else { fail .Invalid }
+        let .Some(raw_sets) = sf[3] else { fail .Invalid }
+        hunt_sets_from_raw(w, loot, tokens, raw_sets)
+    } else { SetHunt {} }
+
+    let shop = hunt_shop_from_raw(w, sfields_opt, ifields_opt, mfields_opt)
     let out = HuntReport {
-        area: area.clone(), locale: cat.locale.clone(), looksKnown: w.st.appearances.known, mountsKnown: w.st.mounts.known,
+        area: area.clone(), locale: w.st.locale.clone(), looksKnown: w.st.appearances.known, mountsKnown: w.st.mounts.known,
         petsKnown: w.st.pets.known, toysKnown: w.st.toys.known, characters: w.crew.len().to_i64(),
         tokens: hunt_tokens(w, hunt, loot, tokens), drops: hunt_drops(w, loot, tokens),
         raids: hunt.raids.clone(), sets: hunt.sets.clone(), purses: shop.purses.clone(), factions: shop.factions.clone(), chests: shop.chests.clone(),

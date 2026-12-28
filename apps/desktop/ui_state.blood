@@ -54,7 +54,7 @@ enum Msg {
     Idle, Tick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
     Search(str), Path(str), Choose(u64), Order(Sort), DismissNotice, ClosePromo,
     // Dashboard
-    LoadSummary, SetHomeRange(i64), OpenCharacter(str),
+    PollLoads, SetHomeRange(i64), OpenCharacter(str),
     // Command palette
     OpenPalette, ClosePalette, PaletteQuery(str), PaletteMove(i64), PaletteRun(u64),
     // Navigation & character detail
@@ -90,7 +90,7 @@ enum Msg {
     InspectAch(i64),
     CloseAchDetail,
     // Opportunities
-    RunHunt, SetHuntTab(HuntTab), SetHuntRaid(i64), OpenHuntSet(i64), SetHuntDrops(bool),
+    SetHuntTab(HuntTab), SetHuntRaid(i64), OpenHuntSet(i64), SetHuntDrops(bool),
     SetHuntPurse(i64), SetHuntState(str), SetHuntFaction(i64),
     // Inventory
     SetInvQuery(str),
@@ -205,7 +205,6 @@ struct UiEverythingData {
     loaded: bool = false
     // A slow recount is due; the previous figures stay on screen until it ends.
     pending: bool = false
-    queued: bool = false
     error: str = ""
     area: str = "eu"
     locale: str = ""
@@ -339,6 +338,7 @@ struct UiCollectionsData {
     missing: i64 = 0
     total: i64 = 0
     categories: Vec<UiCatSummary> = []
+    allEntries: Vec<UiCollectionEntry> = []
     entries: Vec<UiCollectionEntry> = []
     totalFiltered: u64 = 0
     limit: u64 = 120
@@ -385,6 +385,8 @@ struct UiWorldData {
     owned: i64 = 0
     total: i64 = 0
     categories: Vec<UiCatSummary> = []
+    allCategories: Vec<UiCatSummary> = []
+    allQuests: Vec<UiWorldEntry> = []
     entries: Vec<UiWorldEntry> = []
     delves: Vec<str> = []
     events: Vec<UiWorldEvent> = []
@@ -459,6 +461,7 @@ struct UiMetaData {
     achRows: Vec<UiAchRow> = []
     // Rows behind the filter, shown or not.
     achFiltered: i64 = 0
+    inspecting: i64 = 0
     achDetail: Option<UiAchDetail> = .None
 }
 
@@ -468,7 +471,6 @@ struct UiHuntData {
     loaded: bool = false
     // The figures are older than the data; a new search is due.
     pending: bool = false
-    queued: bool = false
     error: str = ""
     tab: HuntTab = .Now
     // Raid shown in the set and token tabs; 0 lists the sets close to completion.
@@ -490,6 +492,7 @@ struct UiInvItemRow {
     name: str = ""
     total: i64 = 0
     locations: str = ""
+    positions: u64 = 0
 }
 
 struct UiInventoryData {
@@ -498,6 +501,7 @@ struct UiInventoryData {
     query: str = ""
     totalItems: u64 = 0
     totalPositions: u64 = 0
+    allRows: Vec<UiInvItemRow> = []
     rows: Vec<UiInvItemRow> = []
 }
 
@@ -566,6 +570,7 @@ struct UiCache {
     collections: UiCollectionsData = UiCollectionsData {}
     world: UiWorldData = UiWorldData {}
     metaPage: UiMetaData = UiMetaData {}
+    otherMeta: UiMetaData = UiMetaData { tab: .Achievements }
     hunt: UiHuntData = UiHuntData {}
     inventory: UiInventoryData = UiInventoryData {}
     auctions: UiAuctionsData = UiAuctionsData {}

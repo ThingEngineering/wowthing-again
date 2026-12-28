@@ -5,6 +5,69 @@ fn bnet_char_topics() -> Vec<str> {
     ["home", "gear", "specs", "stats", "reputations", "professions", "achievements", "quests", "mythic-plus", "soulbinds", "media", "all"]
 }
 
+struct SyncedCharMeta {
+    syncedAt: i64 = 0
+    blizzardId: i64 = 0
+    level: i64 = 0
+    summary: std.json.Value = .Null
+    mythicRating: f64 = 0.0
+    raiderIoScore: f64 = 0.0
+    hasRaiderIo: bool = false
+    hasSoulbinds: bool = false
+    hasMedia: bool = false
+}
+
+// Extract only the lightweight metadata from each bnet/chars/$area/*.json via
+// the zero-copy JSON tape, skipping large achievements/quests/professions trees.
+fn load_synced_char_summaries(root: str, area: str) -> Vec<SyncedCharMeta> needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    let dir = "$root/bnet/chars/$area"
+    if !(std.sys.Fs.exists(dir) ?? false) { return [] }
+    let entries = std.sys.Fs.list(dir) catch { _ => fail .Storage }
+    let rows = Vec.new<SyncedCharMeta>()
+    for entry in entries {
+        if !entry.name.ends_with(".json") { continue }
+        let text: Option<str> = try bounded_text("$dir/${entry.name}")
+        let .Some(raw) = text else { continue }
+        let parsed = try std.json.Doc.parse(raw)
+        let .Ok(doc) = parsed else { continue }
+        let root_node = doc.root()
+        let .Some(sum_node) = root_node.get("summary") else { continue }
+        let .Some(data_node) = root_node.get("data") else { continue }
+        if !sum_node.is_object() || !data_node.is_object() { continue }
+        let summary = sum_node.to_value()
+        let synced_at = match root_node.get("syncedAt") { .Some(n) => n.as_i64() ?? 0, .None => 0 }
+        let mscore: f64 = 0.0
+        if data_node.get("mythicPlus") is .Some(mp) {
+            mscore = best_mythic_rating(mp.to_value())
+        }
+        let has_rio = false
+        let rscore: f64 = 0.0
+        if data_node.get("raiderIo") is .Some(rio) {
+            has_rio = true
+            if rio.get("highestScore") is .Some(hs) { rscore = hs.as_f64() ?? 0.0 }
+        }
+        let has_sb = data_node.get("soulbinds").is_some()
+        let has_media = data_node.get("media").is_some()
+        rows.push(SyncedCharMeta {
+            syncedAt: synced_at,
+            blizzardId: number(summary, "blizzardId"),
+            level: number(summary, "level"),
+            summary: move summary,
+            mythicRating: mscore,
+            raiderIoScore: rscore,
+            hasRaiderIo: has_rio,
+            hasSoulbinds: has_sb,
+            hasMedia: has_media,
+        })
+    }
+    rows.sort_by { a, b =>
+        let by_lvl = b.level.cmp(a.level)
+        if by_lvl != .Equal { by_lvl } else { a.blizzardId.cmp(b.blizzardId) }
+    }
+    move rows
+}
+
 fn load_synced_chars(root: str, area: str) -> Vec<std.json.Value> needs { std.sys.Fs } fails { ImportError } {
     if root.is_empty() || region_id(area) == 0 { fail .Invalid }
     let dir = "$root/bnet/chars/$area"
@@ -133,8 +196,7 @@ fn bnet_char_report(root: str, q: BnetReportQuery) -> std.json.Value
     out.finish()
 }
 
-priv fn best_mythic_rating(data: std.json.Value) -> f64 {
-    let mp = jget(data, "mythicPlus")
+priv fn best_mythic_rating(mp: std.json.Value) -> f64 {
     let best = jget(mp, "currentRating").as_f64() ?? 0.0
     if jget(mp, "seasons") is .Object { values, .. } {
         for i in 0..values.len() {
@@ -147,12 +209,12 @@ priv fn best_mythic_rating(data: std.json.Value) -> f64 {
 
 fn enrich_profile_with_synced(root: str, area: str, profile: std.json.Value) -> std.json.Value
     needs { std.sys.Fs } {
-    let loaded: Option<Vec<std.json.Value>> = try load_synced_chars(root, area)
+    let loaded: Option<Vec<SyncedCharMeta>> = try load_synced_char_summaries(root, area)
     let .Some(snaps) = loaded else { return profile.clone() }
     if snaps.is_empty() { return profile.clone() }
     let by_id = Map.new<i64, u64>()
     for i in 0..snaps.len() {
-        let bid = number(jget(snaps[i], "summary"), "blizzardId")
+        let bid = snaps[i].blizzardId
         if bid > 0 { by_id.insert(bid, i) }
     }
     let rows = std.buf.new<std.json.Value>()
@@ -163,20 +225,17 @@ fn enrich_profile_with_synced(root: str, area: str, profile: std.json.Value) -> 
             let idx: Option<u64> = try by_id.get(bid)
             if idx is .Some(pos) {
                 let snap = snaps[pos]
-                let summary = jget(snap, "summary")
-                let data = jget(snap, "data")
+                let summary = snap.summary
                 let merged = std.json.object()
                 append_fields(mut merged, row, "")
-                merged.push("syncedAt", jget(snap, "syncedAt"))
+                merged.push("syncedAt", jint(snap.syncedAt))
                 merged.push("averageItemLevel", jget(summary, "averageItemLevel"))
                 merged.push("equippedItemLevel", jget(summary, "equippedItemLevel"))
                 merged.push("activeSpecId", jget(summary, "activeSpecId"))
                 merged.push("achievementPoints", jget(summary, "achievementPoints"))
                 if summary.get_view("guildName") is .Some(g) { merged.push("guildName", g) }
-                let mscore = best_mythic_rating(data)
-                if mscore > 0.0 { merged.push("mythicRating", std.json.Value.from_f64(mscore)) }
-                let rscore = jget(jget(data, "raiderIo"), "highestScore").as_f64() ?? 0.0
-                if rscore > 0.0 { merged.push("raiderIoScore", std.json.Value.from_f64(rscore)) }
+                if snap.mythicRating > 0.0 { merged.push("mythicRating", std.json.Value.from_f64(snap.mythicRating)) }
+                if snap.raiderIoScore > 0.0 { merged.push("raiderIoScore", std.json.Value.from_f64(snap.raiderIoScore)) }
                 rows.push(merged.finish())
             } else {
                 rows.push(row.clone())

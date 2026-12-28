@@ -14,6 +14,7 @@ fn draw_inventory_page(s: State, mut v: ui.View<Msg>, _w: f32) {
         button(mut v, "go", .None, tr(s, "Search", "Rechercher"), .Primary, .RunInvSearch)
     }
     v.key(.Enter, ui.Mods {}, .RunInvSearch)
+    if s.background && !inv.loaded { loading_rows(s, mut v); return }
     if !inv.error.is_empty() {
         need_data(s, mut v, .Bag, tr(s, "Nothing in stock yet", "Aucun stock pour l’instant"), inv.error)
         return
@@ -88,6 +89,7 @@ fn draw_auctions_page(s: State, mut v: ui.View<Msg>, w: f32) {
         tab(mut v, "miss", .Some(.Gem), tr(s, "Missing collectibles", "Objets manquants"), missing, .SetAuctionTab(.Missing))
         tab(mut v, "pets", .Some(.Paw), tr(s, "Spare pets to sell", "Mascottes en double"), !missing, .SetAuctionTab(.ExtraPets))
     }
+    if s.background && !auc.loaded { loading_rows(s, mut v); return }
     if !auc.error.is_empty() {
         need_data(s, mut v, .Gavel, tr(s, "No price recorded yet", "Aucun prix relevé"), auc.error)
         return

@@ -130,6 +130,7 @@ fn draw_collections_page(s: State, mut v: ui.View<Msg>, w: f32) {
     tab_bar(mut v, "kinds") { mut v =>
         for k in kinds { tab(mut v, "k-$k", if w >= 1000.0 { .Some(kind_glyph(k)) } else { .None }, kind_name(s, k), col.kind == k, .SetColKind(k.clone())) }
     }
+    if s.background && !col.loaded { loading_rows(s, mut v); return }
     if !col.error.is_empty() {
         need_data(s, mut v, kind_glyph(col.kind), tr(s, "Nothing to show yet", "Rien à afficher pour l’instant"), col.error)
         return
@@ -202,6 +203,7 @@ fn draw_world_page(s: State, mut v: ui.View<Msg>, _w: f32) {
         tab(mut v, "wt-z", .Some(.Map), "Zones", wd.tab == .Zones, .SetWorldTab(.Zones))
         tab(mut v, "wt-w", .Some(.Compass), tr(s, "World quests and delves", "Expéditions et gouffres"), quests, .SetWorldTab(.WorldQuests))
     }
+    if s.background && !wd.loaded { loading_rows(s, mut v); return }
     if !wd.error.is_empty() {
         need_data(s, mut v, .Globe, tr(s, "Nothing to show yet", "Rien à afficher pour l’instant"), wd.error)
         return
@@ -441,7 +443,7 @@ priv fn draw_achievements_view(s: State, mut v: ui.View<Msg>) {
     }
     v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
         category_pane(s, mut v, if mp.achByEra { tr(s, "Expansions", "Extensions") } else { tr(s, "Categories", "Catégories") }, mp.achCats, mp.achCategory, ach_cat_msg)
-        let open: i64 = match mp.achDetail { .Some(d) => d.id, .None => 0 }
+        let open: i64 = match mp.achDetail { .Some(d) => d.id, .None => mp.inspecting }
         let hidden = mp.achFiltered > mp.achRows.len().to_i64()
         table(mut v, "list", rows_height(mp.achRows.len(), 54.0) + (if hidden { 46.0f32 } else { 0.0f32 })) { mut v =>
             table_head(mut v) { mut v =>
@@ -459,7 +461,8 @@ priv fn draw_achievements_view(s: State, mut v: ui.View<Msg>) {
                             cell(mut v, "n", a.name, .Fill, 13.0, WHITE, F_MED)
                             cell(mut v, "d", a.description, .Fill, 11.5, MUTED, F_TEXT)
                         }
-                        if !a.reward.is_empty() { icon(mut v, "r", .Gift, AMBER, 14.0) }
+                        if a.id == mp.inspecting { icon(mut v, "pending", .Refresh, SOFT, 14.0) }
+                        else if !a.reward.is_empty() { icon(mut v, "r", .Gift, AMBER, 14.0) }
                         cell_right(mut v, "p", "${a.points}", .Fixed(60.0), 13.0, SOFT, F_MED)
                     }
                     v.on_click(.InspectAch(a.id))
@@ -482,6 +485,7 @@ fn draw_meta_page(s: State, mut v: ui.View<Msg>, _w: f32) {
     let sub = if crafts { tr(s, "Recipes and specializations across the warband", "Recettes et spécialisations de tout le bataillon") }
         else { tr(s, "Everything the account has earned", "Tout ce que le compte a obtenu") }
     page_head(mut v, page_title(s), owned_note(s, sub), no_action)
+    if s.background && !mp.loaded { loading_rows(s, mut v); return }
     if !mp.error.is_empty() {
         need_data(s, mut v, if crafts { .Hammer } else { .Trophy }, tr(s, "Nothing to show yet", "Rien à afficher pour l’instant"), mp.error)
         return

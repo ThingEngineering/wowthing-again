@@ -40,31 +40,59 @@ priv fn open_slots(vault: std.json.Value, kind: str) -> i64 {
     n
 }
 
-fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
     let range = s.cache.home.range
     if s.demo { s.cache.home = demo_home(s, range); return }
     let root = state_root(s)
-    let marks: Option<Vec<GoldMark>> = try gold_marks(root)
-    let home = gold_series(marks ?? Vec.new<GoldMark>(), s.now, range)
-    home.loaded = true
-    let doc: Option<std.json.Value> = try report(root, "vault", "", s.now)
-    if doc is .Some(d) && jget(d, "owners") is .List { items } {
-        for i in 0..items.len() {
-            let owner = items.get(i)
-            let vault = jget(jget(owner, "data"), "vaultV2")
-            if !vault.is_object() || (jget(vault, "expired").as_bool() ?? false) { continue }
-            home.vaults.push(UiVaultRow {
-                guid: field_text(owner, "owner"), raids: open_slots(vault, "raids"),
-                dungeons: open_slots(vault, "dungeons"), world: open_slots(vault, "world"),
-            })
+    let db_path = "$root/roster.sqlite3"
+    if root.is_empty() || !(std.sys.Fs.exists(db_path) ?? false) {
+        let home = gold_series(Vec.new<GoldMark>(), s.now, range)
+        home.loaded = true
+        s.cache.home = move home
+        return
+    }
+    let loaded: Option<(Vec<GoldMark>, Vec<Character>, Vec<Scan>)> = try {
+        provide { sql.sqlite.Open(db_path, .{}) } {
+            schema()?
+            let marks = sql.query_as<GoldMark>("""
+                SELECT COALESCE(r.rowid, 0) AS who, h.seen, h.copper
+                FROM history h LEFT JOIN roster r ON r.guid = h.guid
+                ORDER BY h.seen, who
+                """, [])?
+            let chars = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
+            let vaults = sql.query_as<Scan>("SELECT owner, field, scanned, data FROM scans WHERE field = 'vaultV2'", [])?
+            (move marks, move chars, move vaults)
         }
+    }
+    let .Some((marks, chars, scans)) = loaded else {
+        let home = gold_series(Vec.new<GoldMark>(), s.now, range)
+        home.loaded = true
+        s.cache.home = move home
+        return
+    }
+    let home = gold_series(marks, s.now, range)
+    home.loaded = true
+    let by_owner = Map.new<str, std.json.Value>()
+    for sc in scans {
+        if (try std.json.Value.parse(sc.data)) is .Ok(raw) {
+            by_owner.insert(sc.owner.clone(), move raw)
+        }
+    }
+    for c in chars {
+        let .Some(raw) = by_owner.get_view(c.guid) else { continue }
+        let vault = report_value("vaultV2", raw, c, s.now)
+        if !vault.is_object() || (jget(vault, "expired").as_bool() ?? false) { continue }
+        home.vaults.push(UiVaultRow {
+            guid: c.guid.clone(), raids: open_slots(vault, "raids"),
+            dungeons: open_slots(vault, "dungeons"), world: open_slots(vault, "world"),
+        })
     }
     s.cache.home = move home
 }
 
 // The recount walks the whole catalog, so its result is kept beside the data it
 // was made from and reused until one of those files changes.
-fn summary_stamp(s: State, root: str, area: str) -> str needs { std.sys.Fs } {
+fn summary_stamp_for(root: str, area: str) -> str needs { std.sys.Fs } {
     let parts = Vec.new<str>()
     for path in ["roster.sqlite3", "catalog/active.json", "bnet/$area.json", "bnet/chars/$area", "settings.json"] {
         let mark: i64 = match try std.sys.Fs.stat("$root/$path") { .Ok(st) => st.modified.ns, .Err(_) => 0 }
@@ -73,7 +101,11 @@ fn summary_stamp(s: State, root: str, area: str) -> str needs { std.sys.Fs } {
     "3:$area:${std.text.join(parts, ":")}"
 }
 
-fn load_everything(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn summary_stamp(_s: State, root: str, area: str) -> str needs { std.sys.Fs } {
+    summary_stamp_for(root, area)
+}
+
+fn load_everything(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.everything = demo_everything(s); return }
     let area = state_region(s)
     let out = UiEverythingData { loaded: true, area: area.clone() }
@@ -91,7 +123,7 @@ fn load_everything(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.
                     let keep = std.json.object()
                     keep.push("stamp", jtext(stamp))
                     keep.push("summary", d)
-                    std.sys.Fs.write(file, std.bytes.of_str(std.json.encode(keep.finish()))) catch {
+                    std.sys.Fs.write_atomic(file, std.json.encode(keep.finish())) catch {
                         err => s.warning = tr(s, "Cannot save the collection count ($err).", "Impossible d’enregistrer le décompte des collections ($err).")
                     }
                     doc = move d

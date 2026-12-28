@@ -384,6 +384,10 @@ priv fn details(s: State, mut v: ui.View<Msg>, width: f32) {
             }
         }
         v.scroll("sheet", ui.Box { h: .Fill, pad: ui.Insets.xy(18.0, 14.0), gap: 10.0 }) { mut v =>
+            if s.background && s.cache.charDetail.loadedGuid != c.guid {
+                empty_rows(mut v, tr(s, "Loading character…", "Chargement du personnage…"))
+                return
+            }
             match s.char_tab {
                 .Overview => sheet_overview(s, mut v, c)
                 .Gear => sheet_gear(s, mut v)

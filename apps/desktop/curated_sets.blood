@@ -17,6 +17,25 @@ priv fn is_unavailable_name(name: str) -> bool {
     low.contains("unavailable") || low.contains("removed")
 }
 
+fn load_curated_names(folder: str, kind: str) -> Map<i64, str> needs { std.sys.Fs } {
+    let names = Map.new<i64, str>()
+    let rows_opt: Option<std.json.Value> = try catalog_rows(folder, kind)
+    if rows_opt is .Some(rows) && rows is .List { items } {
+        for i in 0..items.len() {
+            let r = items.get(i)
+            let id = number(r, "id")
+            if id > 0 { names.insert(id, field_text(r, "name")) }
+        }
+        if kind == "toys" {
+            for i in 0..items.len() {
+                let iid = number(items.get(i), "itemId")
+                if iid > 0 { names.insert(iid, field_text(items.get(i), "name")) }
+            }
+        }
+    }
+    move names
+}
+
 priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuery) -> std.json.Value
     needs { std.sys.Fs } fails { ImportError } {
     let field = match kind {
@@ -26,19 +45,13 @@ priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuer
         _ => fail .Invalid
     }
     let raw_sets = catalog_data(st.folder, "manual", field)?
-    let names = Map.new<i64, str>()
-    let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, kind)
-    if rows_opt is .Some(rows) && rows is .List { items } {
-        for i in 0..items.len() {
-            let r = items.get(i)
-            let id = number(r, "id")
-            if id > 0 { names.insert(id, field_text(r, "name")) }
-        }
-        for i in 0..items.len() {
-            let iid = if kind == "toys" { number(items.get(i), "itemId") } else { 0 }
-            if iid > 0 { names.insert(iid, field_text(items.get(i), "name")) }
-        }
-    }
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+    let names = if summary_only { Map.new<i64, str>() } else { load_curated_names(st.folder, kind) }
+    eval_manual_collectible_sets_from_raw(st, kind, raw_sets, names, q)
+}
+
+fn eval_manual_collectible_sets_from_raw(st: AccountState, kind: str, raw_sets: std.json.Value, names: Map<i64, str>, q: CuratedQuery) -> std.json.Value {
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
     let hide_unavail = st.settings.hideUnavailableCollections
@@ -133,15 +146,10 @@ priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuer
     out.finish()
 }
 
-priv fn eval_curated_groups(st: AccountState, kind: str, q: CuratedQuery) -> std.json.Value
-    needs { std.sys.Fs } fails { ImportError } {
-    let field = if kind == "heirlooms" { "rawHeirloomGroups" } else { "rawIllusionGroups" }
-    let groups = catalog_data(st.folder, "manual", field)?
+fn load_curated_group_meta(folder: str, items: Vec<ItemDef>, kind: str) -> (Map<i64, i64>, Map<i64, str>) needs { std.sys.Fs } {
     let item_to_heirloom = Map.new<i64, i64>()
     let names = Map.new<i64, str>()
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    let items = items_opt ?? Vec.new<ItemDef>()
-    let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, kind)
+    let rows_opt: Option<std.json.Value> = try catalog_rows(folder, kind)
     if rows_opt is .Some(rows) && rows is .List { items: rlist } {
         for i in 0..rlist.len() {
             let r = rlist.get(i)
@@ -156,6 +164,19 @@ priv fn eval_curated_groups(st: AccountState, kind: str, q: CuratedQuery) -> std
             }
         }
     }
+    (move item_to_heirloom, move names)
+}
+
+priv fn eval_curated_groups(st: AccountState, items: Vec<ItemDef>, kind: str, q: CuratedQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let field = if kind == "heirlooms" { "rawHeirloomGroups" } else { "rawIllusionGroups" }
+    let groups = catalog_data(st.folder, "manual", field)?
+    let (item_to_heirloom, names) = load_curated_group_meta(st.folder, items, kind)
+    eval_curated_groups_from_raw(st, kind, groups, item_to_heirloom, names, q)
+}
+
+fn eval_curated_groups_from_raw(st: AccountState, kind: str, groups: std.json.Value,
+    item_to_heirloom: Map<i64, i64>, names: Map<i64, str>, q: CuratedQuery) -> std.json.Value {
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
     let out_groups = std.buf.new<std.json.Value>()
@@ -217,11 +238,13 @@ priv fn eval_curated_groups(st: AccountState, kind: str, q: CuratedQuery) -> std
     out.finish()
 }
 
-priv fn eval_curated_appearances(st: AccountState, q: CuratedQuery) -> std.json.Value
+priv fn eval_curated_appearances(st: AccountState, items: Vec<ItemDef>, q: CuratedQuery) -> std.json.Value
     needs { std.sys.Fs } fails { ImportError } {
     let raw = catalog_data(st.folder, "appearance", "rawAppearances")?
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    let items = items_opt ?? Vec.new<ItemDef>()
+    eval_curated_appearances_from_raw(st, items, raw, q)
+}
+
+fn eval_curated_appearances_from_raw(st: AccountState, items: Vec<ItemDef>, raw: std.json.Value, q: CuratedQuery) -> std.json.Value {
     let comp = q.completionist || st.settings.completionistMode
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
@@ -329,11 +352,20 @@ priv fn eval_curated_appearances(st: AccountState, q: CuratedQuery) -> std.json.
 fn curated_collections_report(root: str, q: CuratedQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     if !valid_view_filter(q.filter) { fail .Invalid }
-    let st = load_account_state(root, q.area, now)?
+    let (st, items) = load_account_with_items(root, q.area, now, curated_index(q.kind))?
+    curated_with_state(st, items, q)?
+}
+
+fn curated_index(kind: str) -> ItemIndex {
+    if kind == "heirlooms" || kind == "appearances" { .Optional } else { .Skip }
+}
+
+fn curated_with_state(st: AccountState, items: Vec<ItemDef>, q: CuratedQuery) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
     match q.kind {
         "mounts" | "pets" | "toys" => eval_manual_collectible_sets(st, q.kind, q)?
-        "heirlooms" | "illusions" => eval_curated_groups(st, q.kind, q)?
-        "appearances" => eval_curated_appearances(st, q)?
+        "heirlooms" | "illusions" => eval_curated_groups(st, items, q.kind, q)?
+        "appearances" => eval_curated_appearances(st, items, q)?
         _ => fail .Invalid
     }
 }
@@ -372,44 +404,89 @@ priv fn pct_summary(owned: i64, total: i64) -> std.json.Value {
 
 fn everything_report(root: str, area: str, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let st = load_account_state(root, area, now)?
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    let items = items_opt ?? Vec.new<ItemDef>()
+    let (st, items) = load_account_with_items(root, area, now)?
     let sections = std.json.object()
 
-    let cols_opt: Option<std.json.Value> = try collection_report(root, CollectionQuery {
-        kind: "all", filter: "summary", source: "--merged", value: area.clone(),
-    })
-    if cols_opt is .Some(cols) && jget(cols, "collections") is .List { items: clist } {
-        for i in 0..clist.len() {
-            let c = clist.get(i)
-            let k = field_text(c, "kind")
-            sections.push(k, pct_summary(number(c, "owned"), number(c, "total")))
+    // Parse static.json and manual.json once and share their fields across all
+    // collection, decor, customization, and profession summaries.
+    let sfields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(st.folder, "static", [
+        "rawMounts", "rawPets", "rawToys", "heirlooms", "illusions", "rawTransmogSets",
+        "rawDecor", "rawProfessions", "skillLineAbilityItems",
+    ])
+    let mfields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(st.folder, "manual", [
+        "rawCustomizationCategories", "ignoredSkillLineAbilitySpells",
+    ])
+
+    if st.hasBnet && st.collectorAccountCount > 1 {
+        let cols_opt: Option<std.json.Value> = try collection_report(root, CollectionQuery {
+            kind: "all", filter: "summary", source: "--merged", value: area.clone(), includePieces: false,
+        })
+        if cols_opt is .Some(cols) && jget(cols, "collections") is .List { items: clist } {
+            for i in 0..clist.len() {
+                let c = clist.get(i)
+                let k = field_text(c, "kind")
+                sections.push(k, pct_summary(number(c, "owned"), number(c, "total")))
+            }
+        }
+    } else if (st.hasBnet || st.collectorAccountCount == 1) && sfields_opt is .Some(sf) {
+        let collector_only = !st.hasBnet
+        let kinds = collection_kinds()
+        for idx in 0..kinds.len() {
+            let kind = kinds[idx]
+            let .Some(raw_rows) = sf[idx] else { continue }
+            let rows_opt: Option<std.json.Value> = try decode_catalog_rows(kind, raw_rows)
+            let .Some(rows) = rows_opt else { continue }
+            let seen = match kind {
+                "mounts" => st.mounts
+                "pets" => st.pets
+                "toys" => st.toys
+                "heirlooms" => if collector_only { st.collectorHeirlooms } else { st.heirlooms }
+                "illusions" => st.illusions
+                _ => st.appearances
+            }
+            let prog_opt: Option<std.json.Value> = try collection_progress(rows, items, seen, kind, "summary", collector_only, .CountsOnly)
+            if prog_opt is .Some(c) {
+                sections.push(kind, pct_summary(number(c, "owned"), number(c, "total")))
+            }
         }
     }
-    let app_opt: Option<std.json.Value> = try eval_curated_appearances(st, CuratedQuery {
+    let app_opt: Option<std.json.Value> = try eval_curated_appearances(st, items, CuratedQuery {
         area: area.clone(), kind: "appearances", target: "summary", filter: "summary",
     })
     if app_opt is .Some(a) {
         sections.push("appearances", pct_summary(number(a, "owned"), number(a, "total")))
     }
-    let dec_opt: Option<std.json.Value> = try decor_eval_with_state(st, ViewQuery {
-        area: area.clone(), target: "summary", filter: "summary",
-    })
-    if dec_opt is .Some(d) {
-        sections.push("decor", pct_summary(number(d, "owned"), number(d, "total")))
+    if sfields_opt is .Some(sf) {
+        if sf[6] is .Some(raw_dec) {
+            let dec_opt: Option<std.json.Value> = try decor_eval_from_raw(st, raw_dec, ViewQuery {
+                area: area.clone(), target: "summary", filter: "summary",
+            })
+            if dec_opt is .Some(d) {
+                sections.push("decor", pct_summary(number(d, "owned"), number(d, "total")))
+            }
+        }
     }
-    let cust_opt: Option<std.json.Value> = try customizations_eval_with_state(st, items, ViewQuery {
-        area: area.clone(), target: "summary", filter: "summary",
-    })
-    if cust_opt is .Some(cu) {
-        sections.push("customizations", pct_summary(number(cu, "owned"), number(cu, "total")))
+    if mfields_opt is .Some(mf) {
+        if mf[0] is .Some(raw_cust) {
+            let cust_opt: Option<std.json.Value> = try customizations_eval_from_raw(st, items, raw_cust, ViewQuery {
+                area: area.clone(), target: "summary", filter: "summary",
+            })
+            if cust_opt is .Some(cu) {
+                sections.push("customizations", pct_summary(number(cu, "owned"), number(cu, "total")))
+            }
+        }
     }
-    let prof_opt: Option<std.json.Value> = try professions_eval_with_state(st, items, ProfessionQuery {
-        area: area.clone(), slug: "all", filter: "summary",
-    })
-    if prof_opt is .Some(pr) {
-        sections.push("recipes", pct_summary(number(pr, "known"), number(pr, "total")))
+    if sfields_opt is .Some(sf) {
+        if sf[7] is .Some(raw_profs) {
+            let ai = sf[8].clone() ?? std.json.Value.Null
+            let ign = match mfields_opt { .Some(mf) => mf[1].clone() ?? std.json.Value.Null, .None => std.json.Value.Null }
+            let prof_opt: Option<std.json.Value> = try professions_eval_from_raw(st, items, raw_profs, ai, ign, ProfessionQuery {
+                area: area.clone(), slug: "all", filter: "summary",
+            })
+            if prof_opt is .Some(pr) {
+                sections.push("recipes", pct_summary(number(pr, "known"), number(pr, "total")))
+            }
+        }
     }
     let ach_opt: Option<std.json.Value> = try achievements_eval_with_state(st, AchievementQuery {
         area: area.clone(), target: "summary", filter: "all",

@@ -69,24 +69,118 @@ fn scan_stock(mut q: StockQuery, records: std.json.Value) {
     }
 }
 
+priv struct StockOwner {
+    ch: Character
+    meta: std.json.Value
+    data: std.json.ObjectBuilder
+}
+
 fn inventory_search(root: str, term: str, filter: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let q_term = term.trim().lower()
+    if q_term.is_empty() { fail .Invalid }
+    let catalog: Option<Catalog> = try active_catalog(root)
+    let index = match catalog {
+        .Some(c) => catalog_items(c.folder(root))?
+        .None => {
+            if literal(term) <= 0 && term != "*" { fail .Empty }
+            Vec.new<ItemDef>()
+        }
+    }
+    inventory_search_using_items(root, q_term, filter, mut index)?
+}
+
+fn inventory_search_using_items(root: str, term: str, filter: str, mut index: Vec<ItemDef>) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let q = StockQuery { term: term.trim().lower() }
     if q.term.is_empty() { fail .Invalid }
-    let catalog: Option<Catalog> = try active_catalog(root)
-    if catalog is .Some(c) { q.index = catalog_items(c.folder(root))? }
-    else if literal(term) <= 0 && term != "*" { fail .Empty }
+    let db = "$root/roster.sqlite3"
+    if root.is_empty() || !(std.sys.Fs.exists(db) ?? false) { fail .Empty }
     let now = clock_seconds()
-    for topic in ["items", "gear"] {
-        let data = report(root, topic, filter, now)?
-        if data.get_view("owners") is .Some(owners) && owners.len() == 0 { fail .Empty }
-        scan_stock(mut q, data)
+    let (roster_rows, members, scans) = try {
+        provide { sql.sqlite.Open(db, .{}) } {
+            schema()?
+            let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
+            let mems = Map.new<str, str>()
+            let mrows = sql.query_as<MemberRow>("SELECT guid, account FROM members", [])?
+            for m in move mrows { mems.insert(move m.guid, move m.account) }
+            let scs = sql.query_as<Scan>("""
+                SELECT owner, field, scanned, data FROM scans
+                WHERE field IN ('equipmentV2','items','warbank','guilds')
+                """, [])?
+            (move rows, move mems, move scs)
+        }
+    } catch { _ => fail .Storage }
+
+    let lib = Library { rows: roster_rows.clone() }
+    let identities = resolve_collector_identities(root, lib)
+    let char_owners = Vec.new<StockOwner>()
+    let char_at = Map.new<str, u64>()
+    let accounts = Set.new<str>()
+    for row in roster_rows {
+        let c = row.clone()
+        let account = members.get(c.guid) ?? ""
+        let id_opt = identities.lookup(c.guid)
+        if id_opt is .Some(info) {
+            if !info.name.is_empty() { c.name = info.name.clone() }
+            if c.guild.is_empty() && !info.guild.is_empty() { c.guild = info.guild.clone() }
+        }
+        if !matches_owner_filter(c, account, id_opt, filter) { continue }
+        if !account.is_empty() { let _ = accounts.insert(move account) }
+        let meta = std.json.object()
+        meta.push("owner", jtext(c.guid))
+        meta.push("name", jtext(display_name(c)))
+        char_at.insert(c.guid.clone(), char_owners.len())
+        char_owners.push(StockOwner { ch: move c, meta: meta.finish(), data: std.json.object() })
     }
+    if char_owners.is_empty() { fail .Empty }
+
+    let acc_owners = Vec.new<(str, std.json.ObjectBuilder)>()
+    let acc_at = Map.new<str, u64>()
+    for scan in scans {
+        if scan.owner.starts_with("account-") {
+            if !accounts.contains(scan.owner) { continue }
+            let raw = std.json.Value.parse(scan.data) ?? .Null
+            let val = report_value(scan.field, raw, Character {}, now)
+            let seat = acc_at.get(scan.owner) ?? acc_owners.len()
+            if seat == acc_owners.len() {
+                acc_at.insert(scan.owner.clone(), seat)
+                acc_owners.push((scan.owner.clone(), std.json.object()))
+            }
+            acc_owners[seat].1.push(scan.field, val)
+            continue
+        }
+        let .Some(seat) = char_at.lookup(scan.owner) else { continue }
+        let raw = std.json.Value.parse(scan.data) ?? .Null
+        let val = report_value(scan.field, raw, char_owners[seat].ch, now)
+        char_owners[seat].data.push(scan.field, val)
+    }
+
+    let owners_list = std.buf.new<std.json.Value>()
+    for co in move char_owners {
+        let obj = std.json.object()
+        append_fields(mut obj, co.meta, "")
+        obj.push("data", co.data.finish())
+        owners_list.push(obj.finish())
+    }
+    for (acc_key, acc_data) in move acc_owners {
+        let obj = std.json.object()
+        obj.push("owner", jtext(acc_key))
+        obj.push("data", acc_data.finish())
+        owners_list.push(obj.finish())
+    }
+    let records = std.json.object()
+    records.push("owners", .List { items: move owners_list })
+
+    std.mem.swap(mut index, mut q.index)
+    scan_stock(mut q, records.finish())
+    std.mem.swap(mut index, mut q.index)
+
     let summary = std.buf.new<std.json.Value>()
     for id in q.totals.keys_view() {
         let row = std.json.object()
         row.push("itemId", jint(id))
-        row.push("name", jtext(item_name(q.index, id)))
+        row.push("name", jtext(item_name(index, id)))
         row.push("count", jint(q.totals.get(id) ?? 0))
         summary.push(row.finish())
     }

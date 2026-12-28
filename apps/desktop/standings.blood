@@ -63,14 +63,23 @@ priv fn owner_standings(index: ReputationIndex, data: std.json.Value) -> std.jso
 
 fn reputation_standings(folder: str, data: std.json.Value) -> std.json.Value
     needs { std.sys.Fs } fails { ImportError } {
-    let index = ReputationIndex { tiers: catalog_data(folder, "static", "reputationTiers")? }
-    if catalog_rows(folder, "currencies")? is .List { items } {
+    let fields = catalog_fields(folder, "static", ["reputationTiers", "rawCurrencies", "rawReputations"])?
+    let .Some(tiers) = fields[0] else { fail .Invalid }
+    let .Some(raw_cur) = fields[1] else { fail .Invalid }
+    let .Some(raw_rep) = fields[2] else { fail .Invalid }
+    reputation_standings_from_raw(tiers, raw_cur, raw_rep, data)?
+}
+
+fn reputation_standings_from_raw(tiers: std.json.Value, raw_cur: std.json.Value, raw_rep: std.json.Value, data: std.json.Value) -> std.json.Value
+    fails { ImportError } {
+    let index = ReputationIndex { tiers: tiers.clone() }
+    if decode_catalog_rows("currencies", raw_cur)? is .List { items } {
         for i in 0..items.len() {
             let row = items.get(i)
             index.caps.insert(number(row, "id"), number(row, "maxTotal"))
         }
     }
-    if catalog_rows(folder, "reputations")? is .List { items } {
+    if decode_catalog_rows("reputations", raw_rep)? is .List { items } {
         for i in 0..items.len() {
             let row = items.get(i)
             index.defs.insert(number(row, "id"), row.clone())

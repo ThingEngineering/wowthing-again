@@ -14,45 +14,8 @@ struct SyncAllOptions {
     limit: u64 = 0
 }
 
-priv fn collector_data_status(root: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
+priv fn catalog_data_status(root: str, cat_opt: Option<Catalog>) -> std.json.Value needs { std.sys.Fs } {
     let out = std.json.object()
-    let db = "$root/roster.sqlite3"
-    let present = !root.is_empty() && (std.sys.Fs.exists(db) ?? false)
-    out.push("present", jbool(present))
-    if !present { return out.finish() }
-    let lib_opt: Option<Library> = try restore(root)
-    if lib_opt is .Some(lib) {
-        out.push("sourcePath", jtext(lib.source))
-        out.push("characters", jint(lib.rows.len().to_i64()))
-        out.push("warbankGold", jint(lib.warbank_copper / 10000))
-        let latest: i64 = 0
-        let total_copper = lib.warbank_copper
-        for c in lib.rows {
-            if c.seen > latest { latest = c.seen }
-            total_copper += c.copper
-        }
-        out.push("totalGold", jint(total_copper / 10000))
-        out.push("latestLastSeen", jint(latest))
-        let ids = resolve_collector_identities(root, lib)
-        out.push("resolvedIdentities", jint(ids.len().to_i64()))
-    }
-    let stats_opt: Option<(i64, i64)> = try {
-        provide { sql.sqlite.Open(db, .{}) } {
-            let sc = sql.scalar<i64>("SELECT COUNT(*) FROM scans", [])?
-            let hi = sql.scalar<i64>("SELECT COUNT(*) FROM history", [])?
-            (sc, hi)
-        }
-    }
-    if stats_opt is .Some((sc, hi)) {
-        out.push("scanRows", jint(sc))
-        out.push("historyRows", jint(hi))
-    }
-    out.finish()
-}
-
-priv fn catalog_data_status(root: str) -> std.json.Value needs { std.sys.Fs } {
-    let out = std.json.object()
-    let cat_opt: Option<Catalog> = try active_catalog(root)
     let .Some(c) = cat_opt else {
         out.push("present", jbool(false))
         return out.finish()
@@ -75,13 +38,100 @@ priv fn catalog_data_status(root: str) -> std.json.Value needs { std.sys.Fs } {
     out.finish()
 }
 
-priv fn bnet_regions_status(root: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
-    let accounts = std.json.object()
-    let chars = std.json.object()
-    let worlds = std.json.object()
+fn data_status_report(root: str, now: i64) -> std.json.Value needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let settings = load_local_settings(root)
+    let cat_opt: Option<Catalog> = try active_catalog(root)
+
+    // Load Collector roster & counts in a single SQLite pass.
+    let db = "$root/roster.sqlite3"
+    let col_present = !root.is_empty() && (std.sys.Fs.exists(db) ?? false)
+    let lib_opt: Option<Library> = .None
+    let stats_opt: Option<(i64, i64)> = .None
+    if col_present {
+        let loaded: Option<(Library, i64, i64)> = try {
+            provide { sql.sqlite.Open(db, .{}) } {
+                schema()?
+                let lib = load_library()?
+                let sc = sql.scalar<i64>("SELECT COUNT(*) FROM scans", [])?
+                let hi = sql.scalar<i64>("SELECT COUNT(*) FROM history", [])?
+                (move lib, sc, hi)
+            }
+        }
+        if move loaded is .Some((lib, sc, hi)) {
+            lib_opt = .Some(move lib)
+            stats_opt = .Some((sc, hi))
+        }
+    }
+
+    // Load Battle.net profiles & lightweight character summaries once across regions.
+    let profiles = Vec.new<std.json.Value>()
+    let profile_by_area = Map.new<str, u64>()
+    let guilds_by_area = Map.new<str, Map<i64, str>>()
+    let chars_obj = std.json.object()
+    let worlds_obj = std.json.object()
     for area in ["eu", "us", "kr", "tw"] {
-        let prof_opt: Option<std.json.Value> = try profile_report(root, area)
-        if prof_opt is .Some(p) {
+        let cached: Option<std.json.Value> = try bnet_cache(root, area)
+        if move cached is .Some(p) {
+            profile_by_area.insert(area.clone(), profiles.len())
+            profiles.push(move p)
+        }
+        let snaps_opt: Option<Vec<SyncedCharMeta>> = try load_synced_char_summaries(root, area)
+        if snaps_opt is .Some(snaps) && !snaps.is_empty() {
+            let oldest: i64 = std.i64.MAX
+            let newest: i64 = 0
+            let with_rio: i64 = 0
+            let with_sb: i64 = 0
+            let with_media: i64 = 0
+            let guilds = Map.new<i64, str>()
+            for snap in snaps {
+                if snap.syncedAt > 0 && snap.syncedAt < oldest { oldest = snap.syncedAt }
+                if snap.syncedAt > newest { newest = snap.syncedAt }
+                if snap.hasRaiderIo { with_rio += 1 }
+                if snap.hasSoulbinds { with_sb += 1 }
+                if snap.hasMedia { with_media += 1 }
+                let gname = field_text(snap.summary, "guildName")
+                if snap.blizzardId > 0 && !gname.is_empty() { guilds.insert(snap.blizzardId, move gname) }
+            }
+            guilds_by_area.insert(area.clone(), move guilds)
+            let ch = std.json.object()
+            ch.push("count", jint(snaps.len().to_i64()))
+            ch.push("oldestSyncedAt", jint(if oldest == std.i64.MAX { 0 } else { oldest }))
+            ch.push("newestSyncedAt", jint(newest))
+            ch.push("withRaiderIo", jint(with_rio))
+            ch.push("withSoulbinds", jint(with_sb))
+            ch.push("withMediaUrls", jint(with_media))
+            chars_obj.push(area, ch.finish())
+        }
+        let world_opt: Option<std.json.Value> = try world_cache(root, area, false)
+        if world_opt is .Some(w) {
+            let ws = std.json.object()
+            ws.push("syncedAt", jget(w, "syncedAt"))
+            ws.push("sections", jget(w, "sections"))
+            if w.get_view("wowToken") is .Some(t) { ws.push("tokenGold", jget(t, "priceGold")) }
+            if w.get_view("mythicPeriod") is .Some(mp) { ws.push("mythicPeriodId", jget(mp, "id")) }
+            if w.get_view("mythicSeason") is .Some(ms) { ws.push("mythicSeasonId", jget(ms, "id")) }
+            if w.get_view("dynamicData") is .Some(dd) { ws.push("dynamicData", dd) }
+            worlds_obj.push(area, ws.finish())
+        }
+    }
+
+    // Parse static.json realms at most once, and only when Battle.net profiles exist.
+    let has_realms = false
+    let realms = std.json.Value.Null
+    if !profiles.is_empty() && cat_opt is .Some(c) {
+        let loaded: Option<std.json.Value> = try catalog_rows(c.folder(root), "realms")
+        if loaded is .Some(r) && r is .List { .. } {
+            has_realms = true
+            realms = move r
+        }
+    }
+
+    let accounts_obj = std.json.object()
+    if lib_opt is .Some(lib) {
+        for area in ["eu", "us", "kr", "tw"] {
+            let .Some(pidx) = profile_by_area.lookup(area) else { continue }
+            if cat_opt.is_some() && !has_realms { continue }
+            let p = if has_realms { match_roster(profiles[pidx], lib, realms) } else { match_roster_direct(profiles[pidx], lib) }
             let a = std.json.object()
             let clist = jget(p, "characters")
             let matched: i64 = 0
@@ -99,55 +149,34 @@ priv fn bnet_regions_status(root: str) -> std.json.Value needs { std.sys.Fs, std
             a.push("toys", jint(jget(acc, "toyIds").len().to_i64()))
             a.push("heirlooms", jint(jget(acc, "heirlooms").len().to_i64()))
             a.push("appearances", jint(jget(acc, "appearanceIds").len().to_i64()))
-            accounts.push(area, a.finish())
-        }
-        let snaps_opt: Option<Vec<std.json.Value>> = try load_synced_chars(root, area)
-        if snaps_opt is .Some(snaps) && !snaps.is_empty() {
-            let oldest: i64 = std.i64.MAX
-            let newest: i64 = 0
-            let with_rio: i64 = 0
-            let with_sb: i64 = 0
-            let with_media: i64 = 0
-            for snap in snaps {
-                let ts = number(snap, "syncedAt")
-                if ts > 0 && ts < oldest { oldest = ts }
-                if ts > newest { newest = ts }
-                let d = jget(snap, "data")
-                if d.get_view("raiderIo").is_some() { with_rio += 1 }
-                if d.get_view("soulbinds").is_some() { with_sb += 1 }
-                if d.get_view("media").is_some() { with_media += 1 }
-            }
-            let ch = std.json.object()
-            ch.push("count", jint(snaps.len().to_i64()))
-            ch.push("oldestSyncedAt", jint(if oldest == std.i64.MAX { 0 } else { oldest }))
-            ch.push("newestSyncedAt", jint(newest))
-            ch.push("withRaiderIo", jint(with_rio))
-            ch.push("withSoulbinds", jint(with_sb))
-            ch.push("withMediaUrls", jint(with_media))
-            chars.push(area, ch.finish())
-        }
-        let world_opt: Option<std.json.Value> = try world_cache(root, area, false)
-        if world_opt is .Some(w) {
-            let ws = std.json.object()
-            ws.push("syncedAt", jget(w, "syncedAt"))
-            ws.push("sections", jget(w, "sections"))
-            if w.get_view("wowToken") is .Some(t) { ws.push("tokenGold", jget(t, "priceGold")) }
-            if w.get_view("mythicPeriod") is .Some(mp) { ws.push("mythicPeriodId", jget(mp, "id")) }
-            if w.get_view("mythicSeason") is .Some(ms) { ws.push("mythicSeasonId", jget(ms, "id")) }
-            if w.get_view("dynamicData") is .Some(dd) { ws.push("dynamicData", dd) }
-            worlds.push(area, ws.finish())
+            accounts_obj.push(area, a.finish())
         }
     }
-    let out = std.json.object()
-    out.push("accounts", accounts.finish())
-    out.push("characters", chars.finish())
-    out.push("world", worlds.finish())
-    out.finish()
-}
 
-fn data_status_report(root: str, now: i64) -> std.json.Value needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    let settings = load_local_settings(root)
-    let bnet = bnet_regions_status(root)
+    let col_obj = std.json.object()
+    col_obj.push("present", jbool(col_present))
+    if col_present {
+        if lib_opt is .Some(lib) {
+            col_obj.push("sourcePath", jtext(lib.source))
+            col_obj.push("characters", jint(lib.rows.len().to_i64()))
+            col_obj.push("warbankGold", jint(lib.warbank_copper / 10000))
+            let latest: i64 = 0
+            let total_copper = lib.warbank_copper
+            for c in lib.rows {
+                if c.seen > latest { latest = c.seen }
+                total_copper += c.copper
+            }
+            col_obj.push("totalGold", jint(total_copper / 10000))
+            col_obj.push("latestLastSeen", jint(latest))
+            let ids = resolve_identities_from_data(lib, has_realms, realms, profiles, guilds_by_area)
+            col_obj.push("resolvedIdentities", jint(ids.len().to_i64()))
+        }
+        if stats_opt is .Some((sc, hi)) {
+            col_obj.push("scanRows", jint(sc))
+            col_obj.push("historyRows", jint(hi))
+        }
+    }
+
     let out = std.json.object()
     out.push("asOf", jint(now))
     out.push("dataDir", jtext(root))
@@ -159,12 +188,12 @@ fn data_status_report(root: str, now: i64) -> std.json.Value needs { std.sys.Fs,
     set_summary.push("pinnedCharacters", jint(settings.pinnedCharacters.len().to_i64()))
     set_summary.push("auctionRealms", jint(settings.auctionRealms.len().to_i64()))
     out.push("settings", set_summary.finish())
-    out.push("collector", collector_data_status(root))
-    out.push("catalog", catalog_data_status(root))
+    out.push("collector", col_obj.finish())
+    out.push("catalog", catalog_data_status(root, cat_opt))
     out.push("bnetAuth", bnet_status(root, now))
-    out.push("bnetAccounts", jget(bnet, "accounts"))
-    out.push("bnetCharacters", jget(bnet, "characters"))
-    out.push("world", jget(bnet, "world"))
+    out.push("bnetAccounts", accounts_obj.finish())
+    out.push("bnetCharacters", chars_obj.finish())
+    out.push("world", worlds_obj.finish())
     out.push("auctions", auction_cache_status(root))
     out.push("media", media_cache_status(root))
     out.finish()

@@ -90,24 +90,41 @@ priv struct QuestDesk {
 priv fn open_desk(root: str, area: str, now: i64) -> QuestDesk
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let desk = QuestDesk {}
-    desk.w.st = load_account_state(root, area, now)?
+    let (st, items) = load_account_with_items(root, area, now)?
+    desk.w.st = move st
+    desk.w.items = move items
     let folder = desk.w.st.folder.clone()
-    let items: Option<Vec<ItemDef>> = try catalog_items(folder)
-    desk.w.items = items ?? Vec.new<ItemDef>()
-    learn(mut desk.book, desk.w)
-    for kind in ["quests", "currencies"] {
-        let rows: Option<std.json.Value> = try catalog_rows(folder, kind)
+    let sf_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "static", [
+        "rawMounts", "rawPets", "rawDecor", "rawTransmogSets", "reputationTiers", "rawReputations", "rawCurrencies",
+    ])
+    let it_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "item", [
+        "teachesTransmog", "teachesIllusion", "appearanceMap", "completesQuest",
+    ])
+    learn_from_raw(mut desk.book, sf_opt, it_opt)
+    if sf_opt is .Some(sf) && sf[6] is .Some(raw_cur) {
+        let rows: Option<std.json.Value> = try decode_catalog_rows("currencies", raw_cur)
         if rows is .Some(doc) && doc is .List { items: list } {
             for i in 0..list.len() {
                 let id = number(list.get(i), "id")
                 let name = field_text(list.get(i), "name")
-                if id <= 0 || name.is_empty() { continue }
-                if kind == "quests" { desk.quests.insert(id, move name) } else { desk.coins.insert(id, move name) }
+                if id > 0 && !name.is_empty() { desk.coins.insert(id, move name) }
             }
         }
     }
-    let areas: Option<std.json.Value> = try catalog_data(folder, "quest", "areaNames")
-    desk.areas = areas ?? .Null
+    let qf_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "quest", ["rawQuests", "areaNames"])
+    if qf_opt is .Some(qf) {
+        if qf[0] is .Some(raw_q) {
+            let rows: Option<std.json.Value> = try decode_catalog_rows("quests", raw_q)
+            if rows is .Some(doc) && doc is .List { items: list } {
+                for i in 0..list.len() {
+                    let id = number(list.get(i), "id")
+                    let name = field_text(list.get(i), "name")
+                    if id > 0 && !name.is_empty() { desk.quests.insert(id, move name) }
+                }
+            }
+        }
+        desk.areas = qf[1].clone() ?? std.json.Value.Null
+    }
     move desk
 }
 

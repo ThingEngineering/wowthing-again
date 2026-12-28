@@ -7,6 +7,7 @@ struct CollectionQuery {
     filter: str = "summary"
     source: str = "--account"
     value: str = ""
+    includePieces: bool = true
 }
 
 fn parse_collection(args: Vec<str>) -> CollectionQuery fails { ImportError } {
@@ -64,8 +65,11 @@ priv fn add_piece_detail(mut obj: std.json.ObjectBuilder, pieces: SetProgress) {
     obj.push("pieces", .List { items: move list })
 }
 
+@derive(Copy, Eq)
+enum PieceDetail { Full, CountsOnly }
+
 fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownership,
-    kind: str, filter: str, collector: bool) -> std.json.Value fails { ImportError } {
+    kind: str, filter: str, collector: bool, detail: PieceDetail = .Full) -> std.json.Value fails { ImportError } {
     let owned: i64 = 0
     let partial: i64 = 0
     let unknown: i64 = 0
@@ -81,7 +85,7 @@ fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownershi
         let status = owned_state(seen, key)
         let pieces = SetProgress {}
         if kind == "sets" {
-            let details = filter != "summary" && (wanted == 0 || wanted == id)
+            let details = detail == .Full && filter != "summary" && (wanted == 0 || wanted == id)
             pieces = set_progress(jget(row, "itemDeltas"), index, seen, details, number(row, "classMask"), number(row, "flags"))?
             status = pieces.state()
         }
@@ -154,8 +158,25 @@ fn collection_report(root: str, q: CollectionQuery) -> std.json.Value
     if collector { out.push("account", jget(account, "accountKey")) }
     else if collector_acc is .Some(ca) { out.push("account", jget(ca, "accountKey")) }
     let summaries = std.buf.new<std.json.Value>()
-    for kind in collection_kinds() {
-        if q.kind != "all" && q.kind != kind { continue }
+    if q.kind == "all" {
+        let static_fields = catalog_fields(folder, "static", ["rawMounts", "rawPets", "rawToys", "heirlooms", "illusions", "rawTransmogSets"])?
+        let kinds = collection_kinds()
+        for idx in 0..kinds.len() {
+            let kind = kinds[idx]
+            let .Some(raw_rows) = static_fields[idx] else { fail .Invalid }
+            let rows = decode_catalog_rows(kind, raw_rows)?
+            let seen = if kind == "sets" && collector { collector_set_ownership(folder, account, catalog)? }
+                else { owned_for(kind, account, collector)? }
+            if merged && collector_acc is .Some(ca) && kind != "heirlooms" {
+                let extra = if kind == "sets" { collector_set_ownership(folder, ca, catalog)? }
+                    else { owned_for(kind, ca, true)? }
+                seen = merge_ownership(seen, extra)
+            }
+            let det = if q.includePieces { PieceDetail.Full } else { PieceDetail.CountsOnly }
+            summaries.push(collection_progress(rows, catalog, seen, kind, q.filter, collector, det)?)
+        }
+    } else {
+        let kind = q.kind
         let seen = if kind == "sets" && collector { collector_set_ownership(folder, account, catalog)? }
             else { owned_for(kind, account, collector)? }
         if merged && collector_acc is .Some(ca) && kind != "heirlooms" {
@@ -164,7 +185,8 @@ fn collection_report(root: str, q: CollectionQuery) -> std.json.Value
             seen = merge_ownership(seen, extra)
         }
         let rows = catalog_rows(folder, kind)?
-        summaries.push(collection_progress(rows, catalog, seen, kind, q.filter, collector)?)
+        let det = if q.includePieces { PieceDetail.Full } else { PieceDetail.CountsOnly }
+        summaries.push(collection_progress(rows, catalog, seen, kind, q.filter, collector, det)?)
     }
     out.push("collections", .List { items: move summaries })
     out.finish()

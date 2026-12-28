@@ -123,16 +123,12 @@ priv fn owner_report(owner: str, account: str, c: Character, identity: Option<Re
         if topic == "history" || topic == "all" { detail.push("history", history(owner)?) }
     }
     if topic != "history" {
-        let fields = sql.query_as<FieldName>("SELECT field FROM scans WHERE owner = ? ORDER BY field", [sql.text(owner)])?
-        for f in fields {
-            if f.field == "scanTimes" || (topic != "all" && topic_for(f.field) != topic) { continue }
-            let scans = sql.query_as<Scan>("SELECT owner, field, scanned, data FROM scans WHERE owner = ? AND field = ?",
-                [sql.text(owner), sql.text(f.field)])?
-            for scan in scans {
-                let v = std.json.Value.parse(scan.data) ?? .Null
-                detail.push(scan.field, report_value(scan.field, v, c, now))
-                times.push(scan.field, jint(scan.scanned))
-            }
+        let scans = sql.query_as<Scan>("SELECT owner, field, scanned, data FROM scans WHERE owner = ? ORDER BY field", [sql.text(owner)])?
+        for scan in scans {
+            if scan.field == "scanTimes" || (topic != "all" && topic_for(scan.field) != topic) { continue }
+            let v = std.json.Value.parse(scan.data) ?? .Null
+            detail.push(scan.field, report_value(scan.field, v, c, now))
+            times.push(scan.field, jint(scan.scanned))
         }
     }
     profile.push("scanned", times.finish())
@@ -141,9 +137,9 @@ priv fn owner_report(owner: str, account: str, c: Character, identity: Option<Re
 }
 
 @derive(sql.Row)
-priv struct FieldName { field: str }
+struct MemberRow { guid: str, account: str }
 
-priv fn matches_owner_filter(c: Character, account: str, identity: Option<ResolvedIdentity>, filter: str) -> bool {
+fn matches_owner_filter(c: Character, account: str, identity: Option<ResolvedIdentity>, filter: str) -> bool {
     if filter.is_empty() { return true }
     let low = filter.lower()
     if c.guid == filter || c.name.lower() == low || account == filter { return true }
@@ -158,10 +154,13 @@ priv fn read_report(topic: str, filter: str, now: i64, identities: Map<str, Reso
     let result = std.json.object()
     let owners = std.buf.new<std.json.Value>()
     let accounts = Vec.new<str>()
+    let members = Map.new<str, str>()
+    let mrows = sql.query_as<MemberRow>("SELECT guid, account FROM members", [])?
+    for m in move mrows { members.insert(move m.guid, move m.account) }
     let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
     for row in rows {
         let c = row.clone()
-        let account = sql.scalar_opt<str>("SELECT account FROM members WHERE guid = ?", [sql.text(c.guid)])? ?? ""
+        let account = members.get(c.guid) ?? ""
         let id_opt = identities.lookup(c.guid)
         if id_opt is .Some(info) {
             if !info.name.is_empty() { c.name = info.name.clone() }

@@ -173,6 +173,7 @@ fn draw_tasks_page(s: State, mut v: ui.View<Msg>, w: f32) {
         tab(mut v, "chores", .Some(.Check), tr(s, "Weekly tasks", "Tâches de la semaine"), t.tab == .Chores, .SetTasksTab(.Chores))
         tab(mut v, "sets", .Some(.Target), tr(s, "Progress sets", "Suivis de progression"), t.tab == .ProgressSets, .SetTasksTab(.ProgressSets))
     }
+    if s.background && !t.loaded { loading_rows(s, mut v); return }
     if t.tab == .Chores { draw_chores(s, mut v, w) } else { draw_sets(s, mut v, w) }
 }
 
@@ -205,6 +206,7 @@ fn draw_matrix_page(s: State, mut v: ui.View<Msg>, w: f32) {
             segments(mut v, "s") { mut v => for ax in axes { segment(mut v, "y-$ax", axis_label(s, ax), m.yAxis == ax, .SetMatrixY(ax.clone())) } }
         }
     }
+    if s.background && !m.loaded { loading_rows(s, mut v); return }
     if !m.error.is_empty() {
         need_data(s, mut v, .Grid, tr(s, "No matrix yet", "Pas encore de matrice"), m.error)
         return

@@ -88,12 +88,12 @@ priv fn walk_prof_category(cat: std.json.Value, parent_name: str, st: AccountSta
             let sid = row_num(ab, 1)
             if aid <= 0 || ctx.seenAbilities.contains(aid) || rcat.ignoredSpells.contains(sid) { continue }
             let _ = ctx.seenAbilities.insert(aid)
-            let known_by = st.knownRecipes.get(aid) ?? Vec.new<str>()
-            let is_known = !known_by.is_empty()
+            let is_known = match st.knownRecipes.get_view(aid) { .Some(v) => !v.is_empty(), .None => false }
             if is_known { ctx.known += 1 } else { ctx.missing += 1 }
             let keep = ctx.wantFilter == "all" || (ctx.wantFilter == "known" && is_known)
                 || (ctx.wantFilter == "missing" && !is_known)
             if !keep || ctx.rows.len() >= ctx.limit { continue }
+            let known_by = st.knownRecipes.get(aid) ?? Vec.new<str>()
             let iid = ability_item_id(ab)
             let rname = row_str(ab, 10)
             if rname.is_empty() && iid > 0 { rname = item_name(items, iid) }
@@ -128,18 +128,26 @@ priv fn walk_prof_category(cat: std.json.Value, parent_name: str, st: AccountSta
 fn professions_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ProfessionQuery) -> std.json.Value
     needs { std.sys.Fs } fails { ImportError } {
     if q.filter != "summary" && q.filter != "missing" && q.filter != "known" && q.filter != "all" { fail .Invalid }
-    let raw_profs = catalog_data(st.folder, "static", "rawProfessions")?
-    let ai_opt: Option<std.json.Value> = try catalog_data(st.folder, "static", "skillLineAbilityItems")
-    let ability_items = ai_opt ?? .Null
-    let ignored = Set.new<i64>()
+    let sfields = catalog_fields(st.folder, "static", ["rawProfessions", "skillLineAbilityItems"])?
+    let .Some(raw_profs) = sfields[0] else { fail .Invalid }
+    let ability_items = sfields[1].clone() ?? std.json.Value.Null
     let ign_opt: Option<std.json.Value> = try catalog_data(st.folder, "manual", "ignoredSkillLineAbilitySpells")
-    if ign_opt is .Some(v) && v is .List { items: ilist } {
+    let ignored_raw = ign_opt ?? std.json.Value.Null
+    professions_eval_from_raw(st, items, raw_profs, ability_items, ignored_raw, q)?
+}
+
+fn professions_eval_from_raw(st: AccountState, items: Vec<ItemDef>, raw_profs: std.json.Value,
+    ability_items: std.json.Value, ignored_raw: std.json.Value, q: ProfessionQuery) -> std.json.Value
+    fails { ImportError } {
+    if q.filter != "summary" && q.filter != "missing" && q.filter != "known" && q.filter != "all" { fail .Invalid }
+    let ignored = Set.new<i64>()
+    if ignored_raw is .List { items: ilist } {
         for i in 0..ilist.len() {
             let sid = ilist.get(i).as_i64() ?? 0
             if sid > 0 { let _ = ignored.insert(sid) }
         }
     }
-    let rcat = RecipeCatalogCtx { abilityItems: move ability_items, ignoredSpells: move ignored }
+    let rcat = RecipeCatalogCtx { abilityItems: ability_items.clone(), ignoredSpells: move ignored }
 
     let want = q.slug.trim().lower()
     let prof_out = std.buf.new<std.json.Value>()
@@ -227,8 +235,8 @@ fn professions_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: Profess
                     }
                     let chars_prog = std.buf.new<std.json.Value>()
                     for cname in st.charTraits.keys_view() {
-                        let .Some(by_sub) = st.charTraits.lookup(cname) else { continue }
-                        let .Some(ranks) = by_sub.lookup(sub_id) else { continue }
+                        let .Some(by_sub) = st.charTraits.get_view(cname) else { continue }
+                        let .Some(ranks) = by_sub.get_view(sub_id) else { continue }
                         let cstats = TraitTreeStats {}
                         for k in 0..ttrees.len() {
                             walk_trait_node(element(ttrees.get(k), 1), ranks, mut cstats, 0)
@@ -281,7 +289,6 @@ fn professions_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: Profess
 
 fn professions_report(root: str, q: ProfessionQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let st = load_account_state(root, q.area, now)?
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    professions_eval_with_state(st, items_opt ?? Vec.new<ItemDef>(), q)?
+    let (st, items) = load_account_with_items(root, q.area, now)?
+    professions_eval_with_state(st, items, q)?
 }

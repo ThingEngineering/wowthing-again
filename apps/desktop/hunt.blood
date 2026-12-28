@@ -153,72 +153,97 @@ priv fn read_coins(mut w: HuntWorld, rows: std.json.Value) {
     }
 }
 
-fn load_hunt_world(root: str, area: str, book: TokenBook, now: i64) -> HuntWorld
+fn load_hunt_world(mut w: HuntWorld, root: str, book: TokenBook, now: i64)
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let st = load_account_state(root, area, now)?
-    let items = catalog_items(st.folder)?
-    let w = HuntWorld { st: move st, items: move items }
     let coin_rows: Option<std.json.Value> = try catalog_rows(w.st.folder, "currencies")
+    load_hunt_world_with_coins(mut w, root, book, now, coin_rows)?
+}
+
+fn load_hunt_world_with_coins(mut w: HuntWorld, root: str, book: TokenBook, now: i64, coin_rows: Option<std.json.Value>)
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     if coin_rows is .Some(rows) { read_coins(mut w, rows) }
 
-    let lib = restore(root)?
+    let db_path = "$root/roster.sqlite3"
+    if root.is_empty() || !(std.sys.Fs.exists(db_path) ?? false) { fail .Empty }
+    let (roster_rows, members, scans) = try {
+        provide { sql.sqlite.Open(db_path, .{}) } {
+            schema()?
+            let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
+            let mems = Map.new<str, str>()
+            let mrows = sql.query_as<MemberRow>("SELECT guid, account FROM members", [])?
+            for m in move mrows { mems.insert(move m.guid, move m.account) }
+            let scs = sql.query_as<Scan>("""
+                SELECT owner, field, scanned, data FROM scans
+                WHERE field IN ('equipmentV2','items','currencies','reputationsV2','paragons','warbank','reputations')
+                """, [])?
+            (move rows, move mems, move scs)
+        }
+    } catch { _ => fail .Storage }
+
+    let lib = Library { rows: roster_rows.clone() }
     let seats = Map.new<str, u64>()
-    w.gold = lib.warbank_copper / 10000
+    let seat_chars = Vec.new<Character>()
+    let accounts = Set.new<str>()
     let known = resolve_collector_identities(root, lib)
-    for c in lib.rows {
-        let who = known.lookup(c.guid)
+    for c in roster_rows {
+        let acc = members.get(c.guid) ?? ""
+        if !acc.is_empty() { let _ = accounts.insert(move acc) }
+        let who = known.get_view(c.guid)
         let (class_id, name, bid) = match who {
             .Some(info) => (info.classId, if info.name.is_empty() { c.name.clone() } else { info.name.clone() }, "${info.blizzardId}")
             .None => (0i64, c.name.clone(), "")
         }
         if char_is_excluded(w.st.settings, c.guid, bid, name) { continue }
         seats.insert(c.guid.clone(), w.crew.len())
+        seat_chars.push(c.clone())
         w.gold += c.copper / 10000
         w.crew.push(Hunter {
             guid: c.guid.clone(), name: nick(Character { guid: c.guid.clone(), name }), level: c.level, classId: class_id, copper: c.copper,
         })
     }
 
-    for topic in ["gear", "items", "currencies", "reputations"] {
-        let doc = report(root, topic, "", now)?
-        let .List { items: owners } = jget(doc, "owners") else { continue }
-        for i in 0..owners.len() {
-            let owner = owners.get(i)
-            let guid = field_text(owner, "owner")
-            let rows = jget(owner, "data")
-            let .Some(at) = seats.lookup(guid) else {
-                if !guid.starts_with("account-") { continue }
-                read_bags(mut w, -1, jget(jget(rows, "warbank"), "inventory"), book)
-                read_points(mut w.reps, jget(rows, "reputations"))
-                read_chests(mut w, -1, jget(rows, "paragons"))
-                continue
+    let warbank_copper: i64 = 0
+    for scan in scans {
+        if scan.owner.starts_with("account-") {
+            if !accounts.contains(scan.owner) { continue }
+            let raw = std.json.Value.parse(scan.data) ?? .Null
+            if scan.field == "warbank" { warbank_copper += number(raw, "copper") }
+            let val = report_value(scan.field, raw, Character {}, now)
+            match scan.field {
+                "warbank" => read_bags(mut w, -1, jget(val, "inventory"), book)
+                "reputations" => read_points(mut w.reps, val)
+                "paragons" => read_chests(mut w, -1, val)
+                _ => {}
             }
-            match topic {
-                "gear" => {
-                    if w.crew[at].classId > 0 { continue }
-                    let worn = Vec.new<i64>()
-                    if jget(rows, "equipmentV2") is .Object { values, .. } {
-                        for j in 0..values.len() { worn.push(number(values.get(j), "itemId")) }
-                    }
-                    w.crew[at].classId = class_from_gear(w.items, worn)
+            continue
+        }
+        let .Some(at) = seats.lookup(scan.owner) else { continue }
+        if scan.field == "equipmentV2" && w.crew[at].classId > 0 { continue }
+        let raw = std.json.Value.parse(scan.data) ?? .Null
+        let val = report_value(scan.field, raw, seat_chars[at], now)
+        match scan.field {
+            "equipmentV2" => {
+                let worn = Vec.new<i64>()
+                if val is .Object { values, .. } {
+                    for j in 0..values.len() { worn.push(number(values.get(j), "itemId")) }
                 }
-                "items" => read_bags(mut w, at.to_i64(), jget(rows, "items"), book)
-                "currencies" => {
-                    if jget(rows, "currencies") is .Object { keys, values } {
-                        for j in 0..keys.len() {
-                            let qty = number(values.get(j), "quantity")
-                            if qty > 0 { w.crew[at].wallet.insert(literal(keys.get(j)), qty) }
-                        }
+                w.crew[at].classId = class_from_gear(w.items, worn)
+            }
+            "items" => read_bags(mut w, at.to_i64(), val, book)
+            "currencies" => {
+                if val is .Object { keys, values } {
+                    for j in 0..keys.len() {
+                        let qty = number(values.get(j), "quantity")
+                        if qty > 0 { w.crew[at].wallet.insert(literal(keys.get(j)), qty) }
                     }
-                }
-                _ => {
-                    read_points(mut w.crew[at].reps, jget(rows, "reputationsV2"))
-                    read_chests(mut w, at.to_i64(), jget(rows, "paragons"))
                 }
             }
+            "reputationsV2" => read_points(mut w.crew[at].reps, val)
+            "paragons" => read_chests(mut w, at.to_i64(), val)
+            _ => {}
         }
     }
-    move w
+    w.gold += warbank_copper / 10000
 }
 
 // What one character can put on the counter, helped by the rest of the account

@@ -135,7 +135,7 @@ test "populated collections, everything, auctions and world pages render real da
         ui.dispatch_with(mut scene, mut s, .GoPage(.Everything), draw, on)
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
         assert s.cache.everything.loaded && s.cache.everything.pending
-        ui.dispatch_with(mut scene, mut s, .LoadSummary, draw, on)
+        load_everything(mut s, true)
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
         assert !s.cache.everything.pending && s.cache.everything.error.is_empty()
         assert s.cache.everything.cards.len() >= 8

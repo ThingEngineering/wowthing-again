@@ -2,8 +2,8 @@ namespace wowthing
 
 // Cached typed view-model loaders bridging Phase 1 & Phase 2 engines to the native Blood UI.
 
-fn state_root(s: State) -> str needs { std.sys.Env } {
-    if !s.data_root.is_empty() { s.data_root.clone() } else { database_path() }
+fn state_root(s: State) -> str {
+    s.data_root.clone()
 }
 
 fn state_region(s: State) -> str {
@@ -11,7 +11,10 @@ fn state_region(s: State) -> str {
 }
 
 fn invalidate_caches(mut s: State) {
+    s.generation += 1
     s.cache.charDetail.loadedGuid = ""
+    s.cache.everything.pending = false
+    s.cache.hunt.pending = false
     s.cache.everything.loaded = false
     s.cache.home.loaded = false
     s.cache.hunt.loaded = false
@@ -19,20 +22,26 @@ fn invalidate_caches(mut s: State) {
     s.cache.matrix.loaded = false
     s.cache.collections.loaded = false
     s.cache.world.loaded = false
+    s.cache.otherMeta.inspecting = 0
+    s.cache.metaPage.inspecting = 0
+    s.cache.otherMeta.loaded = false
     s.cache.metaPage.loaded = false
     s.cache.inventory.loaded = false
     s.cache.auctions.loaded = false
     s.cache.status.loaded = false
 }
 
-fn load_roster_meta(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_roster_meta(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
     let meta = Map.new<str, RosterMeta>()
     if s.demo {
         s.cache.meta = demo_meta()
         return
     }
     let root = state_root(s)
-    if root.is_empty() { s.cache.meta = move meta; return }
+    if root.is_empty() || (s.cache.status.loaded && s.cache.status.bnetAccountChars == 0) {
+        s.cache.meta = move meta
+        return
+    }
     let area = state_region(s)
     let prof_opt: Option<std.json.Value> = try profile_report(root, area)
     if prof_opt is .Some(prof) && jget(prof, "characters") is .List { items } {
@@ -83,14 +92,9 @@ priv fn slot_key(raw: str) -> str {
     }
 }
 
-// Localized names of the per-expansion skill lines, keyed by skill line ID.
-priv fn skill_names(root: str) -> Map<i64, str> needs { std.sys.Fs } {
+priv fn skill_names_from_raw(raw_profs: std.json.Value) -> Map<i64, str> {
     let out = Map.new<i64, str>()
-    let raw: Option<std.json.Value> = try {
-        let cat = active_catalog(root)?
-        catalog_data(cat.folder(root), "static", "rawProfessions")?
-    }
-    if raw is .Some(doc) && doc is .List { items } {
+    if raw_profs is .List { items } {
         for i in 0..items.len() {
             if element(items.get(i), 5) is .List { items: lines } {
                 for j in 0..lines.len() { out.insert(row_num(lines.get(j), 0), clean_prof_name(row_str(lines.get(j), 1))) }
@@ -151,78 +155,292 @@ priv fn row_label(s: State, c: std.json.Value) -> str {
     if name == field_text(c, "section") { tr(s, "General", "Général") } else { move name }
 }
 
-fn load_char_detail(mut s: State, guid: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+// Reusable in-memory cache owned by the background page worker so switching
+// characters, categories, filters, or tabs avoids re-reading index.bin,
+// SQLite account state, achievement trees, and active catalog JSON datasets.
+struct WorkerCache {
+    items_folder: str = ""
+    items: Vec<ItemDef> = []
+
+    account_stamp: str = ""
+    account_with_items: bool = false
+    account: AccountState = AccountState {}
+
+    ach_folder: str = ""
+    ach_trees: bool = false
+    ach_cats: std.json.Value = .Null
+    ach_cat: AchCatalog = AchCatalog {}
+
+    rewards_folder: str = ""
+    rewards: SourceLookup = SourceLookup {}
+
+    part_key: str = ""
+    part_val: std.json.Value = .Null
+    part_extra: std.json.Value = .Null
+    part_extra2: std.json.Value = .Null
+    part_names: Map<i64, str> = Map.new<i64, str>()
+    part_ids: Map<i64, i64> = Map.new<i64, i64>()
+}
+
+fn WorkerCache.ensure_items(mut wc: WorkerCache, folder: str) -> bool needs { std.sys.Fs } {
+    if folder.is_empty() { return false }
+    if wc.items_folder == folder { return true }
+    let loaded: Option<Vec<ItemDef>> = try catalog_items(folder)
+    if move loaded is .Some(list) {
+        wc.items = move list
+        wc.items_folder = folder.clone()
+        return true
+    }
+    wc.items.clear()
+    wc.items_folder = ""
+    false
+}
+
+fn WorkerCache.ensure_account(mut wc: WorkerCache, root: str, area: str, now: i64, gen: u64, need_items: bool) -> bool
+    needs { std.sys.Fs, std.sys.Clock } {
+    if root.is_empty() || region_id(area) == 0 { return false }
+    let cat_opt: Option<Catalog> = try active_catalog(root)
+    let .Some(cat) = cat_opt else { return false }
+    let folder = cat.folder(root)
+    let stamp = "${summary_stamp_for(root, area)}:${now / 60}:$gen"
+    let have_items = if need_items { wc.ensure_items(folder) } else { false }
+    if wc.account_stamp == stamp && (!need_items || wc.account_with_items) { return true }
+    let empty_items = Vec.new<ItemDef>()
+    let st_opt: Option<AccountState> = if have_items {
+        try load_account_using_items(root, area, now, cat, wc.items, true)
+    } else {
+        try load_account_using_items(root, area, now, cat, empty_items, need_items)
+    }
+    if move st_opt is .Some(st) {
+        wc.account = move st
+        wc.account_stamp = move stamp
+        wc.account_with_items = need_items
+        return true
+    }
+    false
+}
+
+fn WorkerCache.ensure_rewards(mut wc: WorkerCache, folder: str) needs { std.sys.Fs } {
+    if folder.is_empty() || wc.rewards_folder == folder { return }
+    let db = SourceLookup {}
+    let fields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "static", ["rawCurrencies", "rawMounts", "rawPets"])
+    if fields_opt is .Some(fields) {
+        let kinds = ["currencies", "mounts", "pets"]
+        for i in 0..kinds.len() {
+            if fields[i] is .Some(raw) {
+                let rows_opt: Option<std.json.Value> = try decode_catalog_rows(kinds[i], raw)
+                if rows_opt is .Some(rows) { load_rewards(mut db, rows, kinds[i]) }
+            }
+        }
+    }
+    wc.rewards = move db
+    wc.rewards_folder = folder.clone()
+}
+
+fn WorkerCache.ensure_ach(mut wc: WorkerCache, folder: str, with_trees: bool) -> bool needs { std.sys.Fs } {
+    if folder.is_empty() { return false }
+    if wc.ach_folder == folder && (!with_trees || wc.ach_trees) { return true }
+    let loaded: Option<(std.json.Value, AchCatalog)> = try load_ach_catalog(folder, with_trees)
+    if move loaded is .Some((cats, cat)) {
+        wc.ach_cats = move cats
+        wc.ach_cat = move cat
+        wc.ach_folder = folder.clone()
+        wc.ach_trees = with_trees
+        return true
+    }
+    false
+}
+
+priv struct CatalogPartRef {
+    folder: str
+    part: str
+    field: str
+}
+
+priv fn WorkerCache.ensure_part(mut wc: WorkerCache, target: CatalogPartRef) -> bool needs { std.sys.Fs } {
+    let key = "${target.part}:${target.field}:${target.folder}"
+    if wc.part_key == key { return true }
+    let val_opt: Option<std.json.Value> = try catalog_data(target.folder, target.part, target.field)
+    if move val_opt is .Some(v) {
+        wc.part_key = move key
+        wc.part_val = move v
+        wc.part_extra = .Null
+        wc.part_extra2 = .Null
+        wc.part_names = Map.new<i64, str>()
+        wc.part_ids = Map.new<i64, i64>()
+        return true
+    }
+    false
+}
+
+fn WorkerCache.ensure_prof_parts(mut wc: WorkerCache, folder: str) -> bool needs { std.sys.Fs } {
+    let key = "prof:$folder"
+    if wc.part_key == key { return true }
+    let sf_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "static", ["rawProfessions", "skillLineAbilityItems"])
+    let .Some(sf) = sf_opt else { return false }
+    let .Some(raw_profs) = sf[0] else { return false }
+    let ai = sf[1].clone() ?? std.json.Value.Null
+    let ign_opt: Option<std.json.Value> = try catalog_data(folder, "manual", "ignoredSkillLineAbilitySpells")
+    wc.part_key = move key
+    wc.part_val = raw_profs.clone()
+    wc.part_extra = move ai
+    wc.part_extra2 = ign_opt ?? std.json.Value.Null
+    wc.part_names = Map.new<i64, str>()
+    wc.part_ids = Map.new<i64, i64>()
+    true
+}
+
+fn WorkerCache.ensure_curated_part(mut wc: WorkerCache, kind: str, folder: str) -> bool needs { std.sys.Fs } {
+    let key = "curated:$kind:$folder"
+    if wc.part_key == key { return true }
+    let (raw_part, raw_field) = match kind {
+        "mounts" => ("manual", "rawMountSets")
+        "pets" => ("manual", "rawPetSets")
+        "toys" => ("manual", "rawToySets")
+        "heirlooms" => ("manual", "rawHeirloomGroups")
+        "illusions" => ("manual", "rawIllusionGroups")
+        _ => ("appearance", "rawAppearances")
+    }
+    let val_opt: Option<std.json.Value> = try catalog_data(folder, raw_part, raw_field)
+    let .Some(v) = val_opt else { return false }
+    wc.part_key = move key
+    wc.part_val = move v
+    wc.part_extra = .Null
+    wc.part_extra2 = .Null
+    if kind == "heirlooms" || kind == "illusions" {
+        let (ids, names) = load_curated_group_meta(folder, wc.items, kind)
+        wc.part_ids = move ids
+        wc.part_names = move names
+    } else if kind == "mounts" || kind == "pets" || kind == "toys" {
+        wc.part_ids = Map.new<i64, i64>()
+        wc.part_names = load_curated_names(folder, kind)
+    } else {
+        wc.part_ids = Map.new<i64, i64>()
+        wc.part_names = Map.new<i64, str>()
+    }
+    true
+}
+
+fn load_char_detail(mut s: State, guid: str) needs { std.sys.Fs, std.sys.Clock } {
+    let wc = WorkerCache {}
+    load_char_detail_cached(mut s, guid, mut wc)
+}
+
+fn load_char_detail_cached(mut s: State, guid: str, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     if guid.is_empty() || s.cache.charDetail.loadedGuid == guid { return }
     let detail = UiCharDetail { loadedGuid: guid.clone() }
     if s.demo { s.cache.charDetail = demo_detail(s, guid); return }
     let root = state_root(s)
-    if root.is_empty() { s.cache.charDetail = move detail; return }
-    let items_opt: Option<Vec<ItemDef>> = try {
-        let cat = active_catalog(root)?
-        catalog_items(cat.folder(root))?
-    }
-    let items = items_opt ?? Vec.new<ItemDef>()
+    let db_path = "$root/roster.sqlite3"
+    if root.is_empty() || !(std.sys.Fs.exists(db_path) ?? false) { s.cache.charDetail = move detail; return }
 
-    let rep_opt: Option<std.json.Value> = try report(root, "all", guid, s.now)
-    if rep_opt is .Some(raw) {
-        let with_standings_opt: Option<std.json.Value> = try enrich_report(root, "reputations", raw)
-        let with_standings = with_standings_opt ?? raw
-        let owners = jget(with_standings, "owners")
-        if owners is .List { items: olist } && olist.len() > 0 {
-            let owner = olist.get(0)
-            let data = jget(owner, "data")
-            // Gear
-            if jget(data, "equipmentV2") is .Object { keys, values } {
-                for i in 0..values.len() {
-                    let g = values.get(i)
-                    let iid = number(g, "itemId")
-                    if iid <= 0 { continue }
-                    let nm = item_name(items, iid)
-                    detail.gear.push(UiGearRow {
-                        slot: slot_key(keys.get(i)),
-                        itemId: iid,
-                        name: if nm.is_empty() { "Item #$iid" } else { move nm },
-                        ilvl: number(g, "itemLevel"),
-                        quality: number(g, "quality"),
-                    })
-                }
-                detail.gear.sort_by { a, b => slot_rank(a.slot).cmp(slot_rank(b.slot)) }
+    let loaded: Option<Option<(Character, Vec<Scan>)>> = try {
+        provide { sql.sqlite.Open(db_path, .{}) } {
+            schema()?
+            let rows = sql.query_as<Character>("SELECT * FROM roster WHERE guid = ?", [sql.text(guid)])?
+            if rows.is_empty() {
+                Option.None
+            } else {
+                let scans = sql.query_as<Scan>("""
+                    SELECT owner, field, scanned, data FROM scans
+                    WHERE owner = ? AND field IN ('equipmentV2','vaultV2','lockouts','professions','mythicPlusV2','reputationsV2','reputations')
+                    """, [sql.text(guid)])?
+                Option.Some((rows[0].clone(), move scans))
             }
-            // Vault
-            let vault = jget(data, "vaultV2")
-            detail.vaultExpired = jget(vault, "expired").as_bool() ?? false
-            for kind in ["raids", "dungeons", "world"] {
-                if jget(jget(vault, kind), "tiers") is .List { items: slist } {
-                    for j in 0..slist.len() {
-                        let sl = slist.get(j)
-                        detail.vault.push(UiVaultSlot {
-                            category: kind.clone(),
-                            tier: j.to_i64() + 1,
-                            progress: number(sl, "progress"),
-                            threshold: number(sl, "threshold"),
-                            level: number(sl, "level"),
-                        })
-                    }
-                }
+        }
+    }
+    let .Some(.Some((ch, scans))) = loaded else { s.cache.charDetail = move detail; return }
+
+    let data_obj = std.json.object()
+    let has_gear = false
+    let has_profs = false
+    let has_reps = false
+    for sc in scans {
+        let raw = std.json.Value.parse(sc.data) ?? .Null
+        let val = report_value(sc.field, raw, ch, s.now)
+        if sc.field == "equipmentV2" { has_gear = true }
+        else if sc.field == "professions" { has_profs = true }
+        else if sc.field == "reputationsV2" || sc.field == "reputations" { has_reps = true }
+        data_obj.push(sc.field, val)
+    }
+    let data = data_obj.finish()
+
+    let cat_opt: Option<Catalog> = try active_catalog(root)
+    let folder = match cat_opt { .Some(c) => c.folder(root), .None => "" }
+
+    // Gear
+    if has_gear && jget(data, "equipmentV2") is .Object { keys, values } {
+        let have_items = !folder.is_empty() && wc.ensure_items(folder)
+        for i in 0..values.len() {
+            let g = values.get(i)
+            let iid = number(g, "itemId")
+            if iid <= 0 { continue }
+            let nm = if have_items { item_name(wc.items, iid) } else { "" }
+            detail.gear.push(UiGearRow {
+                slot: slot_key(keys.get(i)),
+                itemId: iid,
+                name: if nm.is_empty() { "Item #$iid" } else { move nm },
+                ilvl: number(g, "itemLevel"),
+                quality: number(g, "quality"),
+            })
+        }
+        detail.gear.sort_by { a, b => slot_rank(a.slot).cmp(slot_rank(b.slot)) }
+    }
+    // Vault
+    let vault = jget(data, "vaultV2")
+    detail.vaultExpired = jget(vault, "expired").as_bool() ?? false
+    for kind in ["raids", "dungeons", "world"] {
+        if jget(jget(vault, kind), "tiers") is .List { items: slist } {
+            for j in 0..slist.len() {
+                let sl = slist.get(j)
+                detail.vault.push(UiVaultSlot {
+                    category: kind.clone(),
+                    tier: j.to_i64() + 1,
+                    progress: number(sl, "progress"),
+                    threshold: number(sl, "threshold"),
+                    level: number(sl, "level"),
+                })
             }
-            // Lockouts
-            if jget(data, "lockouts") is .List { items: llist } {
-                for i in 0..llist.len() {
-                    let lo = llist.get(i)
-                    if jget(lo, "expired").as_bool() ?? false { continue }
-                    let nm = field_text(lo, "name")
-                    if nm.is_empty() { nm = "Instance #${number(lo, "id")}" }
-                    detail.lockouts.push(UiLockoutRow {
-                        name: move nm,
-                        difficulty: "${number(lo, "difficulty")}",
-                        defeated: number(lo, "defeatedBosses"),
-                        maxBosses: number(lo, "maxBosses"),
-                    })
-                }
+        }
+    }
+    // Lockouts
+    if jget(data, "lockouts") is .List { items: llist } {
+        for i in 0..llist.len() {
+            let lo = llist.get(i)
+            if jget(lo, "expired").as_bool() ?? false { continue }
+            let nm = field_text(lo, "name")
+            if nm.is_empty() { nm = "Instance #${number(lo, "id")}" }
+            detail.lockouts.push(UiLockoutRow {
+                name: move nm,
+                difficulty: "${number(lo, "difficulty")}",
+                defeated: number(lo, "defeatedBosses"),
+                maxBosses: number(lo, "maxBosses"),
+            })
+        }
+    }
+    // Best Mythic+ key per dungeon of the latest scanned season
+    if jget(jget(data, "mythicPlusV2"), "seasons") is .Object { keys, values } && values.len() > 0 {
+        let latest: u64 = 0
+        for i in 1..keys.len() { if literal(keys.get(i)) > literal(keys.get(latest)) { latest = i } }
+        if jget(values.get(latest), "maps") is .Object { values: maps, .. } {
+            for i in 0..maps.len() {
+                let run = maps.get(i)
+                let timed = number(run, "bestTimed")
+                let over = number(run, "bestOverTime")
+                if timed == 0 && over == 0 { continue }
+                detail.runs.push(UiRunRow { name: field_text(run, "name"), level: std.num.max<i64>(timed, over), late: over > timed })
             }
-            // Professions, newest expansion first
-            if jget(data, "professions") is .Object { keys, values } {
-                let names = skill_names(root)
+            detail.runs.sort_by { a, b => b.level.cmp(a.level) }
+        }
+    }
+    // Parse static.json at most once for professions + reputation standings.
+    if !folder.is_empty() && (has_profs || has_reps) {
+        let sf_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(folder, "static", [
+            "reputationTiers", "rawCurrencies", "rawReputations", "rawProfessions",
+        ])
+        if sf_opt is .Some(sf) {
+            if has_profs && jget(data, "professions") is .Object { keys, values } {
+                let names = match sf[3] { .Some(rp) => skill_names_from_raw(rp), .None => Map.new<i64, str>() }
                 let ids = Vec.new<i64>()
                 for i in 0..values.len() { ids.push(literal(keys.get(i))) }
                 ids.sort_by { a, b => b.cmp(a) }
@@ -233,46 +451,39 @@ fn load_char_detail(mut s: State, guid: str) needs { std.sys.Fs, std.sys.Env, st
                     detail.profs.push(UiProfSummaryRow { name: names.get(id) ?? "", skill: number(pr, "currentSkill"), maxSkill: max_s })
                 }
             }
-            // Best Mythic+ key per dungeon of the latest scanned season
-            if jget(jget(data, "mythicPlusV2"), "seasons") is .Object { keys, values } && values.len() > 0 {
-                let latest: u64 = 0
-                for i in 1..keys.len() { if literal(keys.get(i)) > literal(keys.get(latest)) { latest = i } }
-                if jget(values.get(latest), "maps") is .Object { values: maps, .. } {
-                    for i in 0..maps.len() {
-                        let run = maps.get(i)
-                        let timed = number(run, "bestTimed")
-                        let over = number(run, "bestOverTime")
-                        if timed == 0 && over == 0 { continue }
-                        detail.runs.push(UiRunRow { name: field_text(run, "name"), level: std.num.max<i64>(timed, over), late: over > timed })
+            if has_reps && sf[0] is .Some(tiers) && sf[1] is .Some(raw_cur) && sf[2] is .Some(raw_rep) {
+                let owner_wrap = std.json.object()
+                owner_wrap.push("owner", jtext(guid))
+                owner_wrap.push("data", data)
+                let owners_list = std.buf.new<std.json.Value>()
+                owners_list.push(owner_wrap.finish())
+                let rep_input = std.json.object()
+                rep_input.push("owners", .List { items: move owners_list })
+                let st_opt: Option<std.json.Value> = try reputation_standings_from_raw(tiers, raw_cur, raw_rep, rep_input.finish())
+                if st_opt is .Some(st_map) && st_map.get_view(guid) is .Some(rlist) && rlist is .List { items: reps } {
+                    let count: u64 = 0
+                    for i in 0..reps.len() {
+                        if count >= 25 { break }
+                        let rp = reps.get(i)
+                        let val = number(rp, "value")
+                        if val == 0 { continue }
+                        let nm = field_text(rp, "name")
+                        let standing = field_text(rp, "standing")
+                        if standing.is_empty() {
+                            let ren = number(rp, "renown")
+                            if ren > 0 { standing = "Renown $ren" }
+                        }
+                        let cur = number(rp, "current")
+                        let rem = number(rp, "remaining")
+                        detail.reps.push(UiRepRow {
+                            name: if nm.is_empty() { "#${number(rp, "id")}" } else { move nm },
+                            standing: move standing,
+                            value: cur,
+                            maxVal: cur + rem,
+                        })
+                        count += 1
                     }
-                    detail.runs.sort_by { a, b => b.level.cmp(a.level) }
                 }
-            }
-        }
-        // Standings
-        let st_map = jget(with_standings, "standings")
-        if st_map.get_view(guid) is .Some(rlist) && rlist is .List { items: reps } {
-            let count: u64 = 0
-            for i in 0..reps.len() {
-                if count >= 25 { break }
-                let rp = reps.get(i)
-                let val = number(rp, "value")
-                if val == 0 { continue }
-                let nm = field_text(rp, "name")
-                let standing = field_text(rp, "standing")
-                if standing.is_empty() {
-                    let ren = number(rp, "renown")
-                    if ren > 0 { standing = "Renown $ren" }
-                }
-                let cur = number(rp, "current")
-                let rem = number(rp, "remaining")
-                detail.reps.push(UiRepRow {
-                    name: if nm.is_empty() { "#${number(rp, "id")}" } else { move nm },
-                    standing: move standing,
-                    value: cur,
-                    maxVal: cur + rem,
-                })
-                count += 1
             }
         }
     }
@@ -346,7 +557,7 @@ fn push_domain_card(mut out: Vec<UiDomainCard>, sections: std.json.Value, key: s
     })
 }
 
-fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.tasks = demo_tasks(s); return }
     let root = state_root(s)
     let area = state_region(s)
@@ -482,7 +693,62 @@ fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
     s.cache.tasks = move data
 }
 
-priv fn matrix_dim_label(axis: str, id: i64, french: bool, static_doc: std.json.Value) -> str {
+priv struct MatrixLabels {
+    races: Map<i64, str> = Map.new<i64, str>()
+    realms: Map<i64, str> = Map.new<i64, str>()
+    profs: Map<i64, str> = Map.new<i64, str>()
+}
+
+priv fn load_matrix_labels(root: str, x: str, y: str) -> MatrixLabels needs { std.sys.Fs } {
+    let out = MatrixLabels {}
+    let want_race = x == "race" || y == "race"
+    let want_realm = x == "realm" || y == "realm"
+    let want_prof = x == "profession" || y == "profession"
+    if !want_race && !want_realm && !want_prof { return move out }
+    let cat_opt: Option<Catalog> = try active_catalog(root)
+    let .Some(c) = cat_opt else { return move out }
+    let fields = Vec.new<str>()
+    if want_race { fields.push("characterRaces") }
+    if want_realm { fields.push("rawRealms") }
+    if want_prof { fields.push("rawProfessions") }
+    let loaded: Option<Vec<Option<std.json.Value>>> = try catalog_fields(c.folder(root), "static", fields)
+    let .Some(vals) = loaded else { return move out }
+    let idx: u64 = 0
+    if want_race {
+        if vals[idx] is .Some(races) && races is .Object { keys, values } {
+            for i in 0..keys.len() {
+                let id = literal(keys.get(i))
+                let nm = field_text(values.get(i), "name")
+                if id > 0 && !nm.is_empty() { out.races.insert(id, move nm) }
+            }
+        }
+        idx += 1
+    }
+    if want_realm {
+        if vals[idx] is .Some(realms) && realms is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let id = element(row, 0).as_i64() ?? 0
+                let nm = element(row, 3).as_str() ?? ""
+                if id > 0 && !nm.is_empty() { out.realms.insert(id, move nm) }
+            }
+        }
+        idx += 1
+    }
+    if want_prof {
+        if vals[idx] is .Some(profs) && profs is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let id = element(row, 0).as_i64() ?? 0
+                let nm = clean_prof_name(element(row, 2).as_str() ?? "")
+                if id > 0 && !nm.is_empty() { out.profs.insert(id, move nm) }
+            }
+        }
+    }
+    move out
+}
+
+priv fn matrix_dim_label(axis: str, id: i64, french: bool, labels: MatrixLabels) -> str {
     if id <= 0 && axis != "faction" && axis != "gender" { return if french { "Aucun" } else { "None" } }
     match axis {
         "class" => {
@@ -499,41 +765,14 @@ priv fn matrix_dim_label(axis: str, id: i64, french: bool, static_doc: std.json.
             1 => if french { "Féminin" } else { "Female" }
             _ => "#$id"
         }
-        "race" => {
-            let r = jget(jget(static_doc, "characterRaces"), "$id")
-            let nm = field_text(r, "name")
-            if !nm.is_empty() { move nm } else { "Race #$id" }
-        }
-        "realm" => {
-            if jget(static_doc, "rawRealms") is .List { items } {
-                for i in 0..items.len() {
-                    let row = items.get(i)
-                    if element(row, 0).as_i64() == .Some(id) {
-                        let nm = element(row, 3).as_str() ?? ""
-                        if !nm.is_empty() { return move nm }
-                    }
-                }
-            }
-            "Realm #$id"
-        }
-        "profession" => {
-            if jget(static_doc, "rawProfessions") is .List { items } {
-                for i in 0..items.len() {
-                    let row = items.get(i)
-                    if element(row, 0).as_i64() == .Some(id) {
-                        let raw = element(row, 2).as_str() ?? ""
-                        let parts = raw.split("|")
-                        if !parts.is_empty() && !parts[0].is_empty() { return parts[0].clone() }
-                    }
-                }
-            }
-            "Prof #$id"
-        }
+        "race" => labels.races.get(id) ?? "Race #$id"
+        "realm" => labels.realms.get(id) ?? "Realm #$id"
+        "profession" => labels.profs.get(id) ?? "Prof #$id"
         _ => "#$id"
     }
 }
 
-fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.matrix = demo_matrix(s); return }
     let x = if s.cache.matrix.xAxis.is_empty() { "class" } else { s.cache.matrix.xAxis.clone() }
     let y = if s.cache.matrix.yAxis.is_empty() { "faction" } else { s.cache.matrix.yAxis.clone() }
@@ -548,11 +787,7 @@ fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
         s.cache.matrix = move out
         return
     }
-    let static_opt: Option<std.json.Value> = try {
-        let cat = active_catalog(root)?
-        catalog_files(cat.folder(root), "static")?
-    }
-    let static_doc = static_opt ?? .Null
+    let labels = load_matrix_labels(root, x, y)
     out.totalChars = number(doc, "totalCharacters")
     let xs = Vec.new<str>()
     let ys = Vec.new<str>()
@@ -560,8 +795,8 @@ fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     if jget(doc, "cells") is .List { items } {
         for i in 0..items.len() {
             let cell_v = items.get(i)
-            let xv = matrix_dim_label(x, number(cell_v, "x"), s.french, static_doc)
-            let yv = matrix_dim_label(y, number(cell_v, "y"), s.french, static_doc)
+            let xv = matrix_dim_label(x, number(cell_v, "x"), s.french, labels)
+            let yv = matrix_dim_label(y, number(cell_v, "y"), s.french, labels)
             let cnt = number(cell_v, "count")
             if !xs.contains(xv) { xs.push(xv.clone()) }
             if !ys.contains(yv) { ys.push(yv.clone()) }
@@ -585,8 +820,31 @@ fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     s.cache.matrix = move out
 }
 
-fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+// Retain the report for the current category. Typing and pagination only
+// rebuild the visible slice, without reopening the catalog or SQLite.
+fn filter_collection_rows(mut col: UiCollectionsData) {
+    let needle = col.search.trim().lower()
+    col.entries.clear()
+    col.totalFiltered = 0
+    for row in col.allEntries {
+        if !needle.is_empty() && !row.name.lower().contains(needle) { continue }
+        col.totalFiltered += 1
+        if col.entries.len() < col.limit { col.entries.push(row.clone()) }
+    }
+}
+
+fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
+    let wc = WorkerCache {}
+    load_collections_page_cached(mut s, mut wc)
+}
+
+fn load_collections_page_cached(mut s: State, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.collections = demo_collections(s); return }
+    read_collections_cached(mut s, mut wc)
+    filter_collection_rows(mut s.cache.collections)
+}
+
+priv fn read_collections_cached(mut s: State, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     let kind = if s.cache.collections.kind.is_empty() { "mounts" } else { s.cache.collections.kind.clone() }
     let filter = if s.cache.collections.filter.is_empty() { "missing" } else { s.cache.collections.filter.clone() }
     let cat = s.cache.collections.category.clone()
@@ -595,47 +853,55 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
     let lim = if s.cache.collections.limit < 60 { 120u64 } else { s.cache.collections.limit }
     let out = UiCollectionsData {
         loaded: true, kind: kind.clone(), filter: filter.clone(), category: move cat,
-        search: search.clone(), completionist: comp, limit: lim,
+        search: move search, completionist: comp, limit: lim,
     }
     let root = state_root(s)
     let area = state_region(s)
-    let needle = search.trim().lower()
 
     if kind == "sets" {
-        let q = CollectionQuery { kind: "sets", filter: filter.clone(), source: "--merged", value: area.clone() }
-        let rep_opt: Option<std.json.Value> = try collection_report(root, q)
-        let .Some(doc) = rep_opt else {
+        let fast_col: Option<std.json.Value> = if wc.ensure_account(root, area, s.now, s.generation, true)
+            && (wc.account.hasBnet || wc.account.collectorAccountCount == 1)
+            && !(wc.account.hasBnet && wc.account.collectorAccountCount > 1)
+            && wc.ensure_part(CatalogPartRef { folder: wc.account.folder.clone(), part: "static", field: "rawTransmogSets" }) {
+            try {
+                let rows = decode_catalog_rows("sets", wc.part_val)?
+                collection_progress(rows, wc.items, wc.account.appearances, "sets", filter, !wc.account.hasBnet, .CountsOnly)?
+            }
+        } else { .None }
+        let c_opt: Option<std.json.Value> = match move fast_col {
+            .Some(c) => .Some(move c)
+            .None => {
+                let q = CollectionQuery { kind: "sets", filter: filter.clone(), source: "--merged", value: area.clone(), includePieces: false }
+                let rep_opt: Option<std.json.Value> = try collection_report(root, q)
+                match rep_opt {
+                    .Some(doc) => if jget(doc, "collections") is .List { items: cols } && cols.len() > 0 { .Some(cols.get(0).clone()) } else { .None }
+                    .None => .None
+                }
+            }
+        }
+        let .Some(c) = c_opt else {
             out.error = tr(s, "Sync the catalog to browse transmog sets.",
                 "Synchronisez le catalogue pour consulter les ensembles de transmogrification.")
             s.cache.collections = move out
             return
         }
-        if jget(doc, "collections") is .List { items: cols } && cols.len() > 0 {
-            let c = cols.get(0)
-            out.owned = number(c, "owned")
-            out.missing = number(c, "missing") + number(c, "partial")
-            out.total = number(c, "total")
-            if jget(c, "results") is .List { items: rows } {
-                let matched: u64 = 0
-                for i in 0..rows.len() {
-                    let r = rows.get(i)
-                    let nm = field_text(r, "name")
-                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                    matched += 1
-                    if out.entries.len() < lim {
-                        let op = number(r, "ownedPieces")
-                        let mp = number(r, "missingPieces")
-                        let totp = op + mp + number(r, "unknownPieces")
-                        out.entries.push(UiCollectionEntry {
-                            id: number(r, "id"),
-                            name: move nm,
-                            group: tr(s, "Set", "Ensemble"),
-                            status: field_text(r, "status"),
-                            extra: "$op/$totp",
-                        })
-                    }
-                }
-                out.totalFiltered = matched
+        out.owned = number(c, "owned")
+        out.missing = number(c, "missing") + number(c, "partial")
+        out.total = number(c, "total")
+        if jget(c, "results") is .List { items: rows } {
+            for i in 0..rows.len() {
+                let r = rows.get(i)
+                let nm = field_text(r, "name")
+                let op = number(r, "ownedPieces")
+                let mp = number(r, "missingPieces")
+                let totp = op + mp + number(r, "unknownPieces")
+                out.allEntries.push(UiCollectionEntry {
+                    id: number(r, "id"),
+                    name: move nm,
+                    group: tr(s, "Set", "Ensemble"),
+                    status: field_text(r, "status"),
+                    extra: "$op/$totp",
+                })
             }
         }
         s.cache.collections = move out
@@ -643,8 +909,12 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
     }
 
     if kind == "decor" {
-        let sum_opt: Option<std.json.Value> = try decor_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
-        let .Some(sdoc) = sum_opt else {
+        let ok = wc.ensure_account(root, area, s.now, s.generation, false)
+            && wc.ensure_part(CatalogPartRef { folder: wc.account.folder.clone(), part: "static", field: "rawDecor" })
+        let sdoc_opt: Option<std.json.Value> = if ok {
+            try decor_eval_from_raw(wc.account, wc.part_val, ViewQuery { area: area.clone(), target: "summary", filter: "summary" })
+        } else { .None }
+        let .Some(sdoc) = sdoc_opt else {
             out.error = tr(s, "Sync the catalog to browse housing decor.", "Synchronisez le catalogue pour consulter la décoration.")
             s.cache.collections = move out
             return
@@ -665,30 +935,24 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
             }
         }
         if !out.category.is_empty() {
-            let det_opt: Option<std.json.Value> = try decor_eval_report(root, ViewQuery {
+            let det_opt: Option<std.json.Value> = try decor_eval_from_raw(wc.account, wc.part_val, ViewQuery {
                 area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: 500,
-            }, s.now)
+            })
             if det_opt is .Some(ddoc) && jget(ddoc, "categories") is .List { items: cats } {
-                let matched: u64 = 0
                 for i in 0..cats.len() {
                     if jget(cats.get(i), "entries") is .List { items: es } {
                         for j in 0..es.len() {
                             let e = es.get(j)
                             let nm = field_text(e, "name")
-                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                            matched += 1
-                            if out.entries.len() < lim {
-                                out.entries.push(UiCollectionEntry {
-                                    id: number(e, "decorId"), name: move nm,
-                                    group: field_text(e, "subcategory"),
-                                    status: field_text(e, "status"),
-                                    extra: "${number(e, "placed")}/${number(e, "available")}",
-                                })
-                            }
+                            out.allEntries.push(UiCollectionEntry {
+                                id: number(e, "decorId"), name: move nm,
+                                group: field_text(e, "subcategory"),
+                                status: field_text(e, "status"),
+                                extra: "${number(e, "placed")}/${number(e, "available")}",
+                            })
                         }
                     }
                 }
-                out.totalFiltered = matched
             }
         }
         s.cache.collections = move out
@@ -696,8 +960,12 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
     }
 
     if kind == "customizations" {
-        let sum_opt: Option<std.json.Value> = try customizations_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
-        let .Some(sdoc) = sum_opt else {
+        let ok = wc.ensure_account(root, area, s.now, s.generation, true)
+            && wc.ensure_part(CatalogPartRef { folder: wc.account.folder.clone(), part: "manual", field: "rawCustomizationCategories" })
+        let sdoc_opt: Option<std.json.Value> = if ok {
+            try customizations_eval_from_raw(wc.account, wc.items, wc.part_val, ViewQuery { area: area.clone(), target: "summary", filter: "summary" })
+        } else { .None }
+        let .Some(sdoc) = sdoc_opt else {
             out.error = tr(s, "Sync the catalog to browse customizations.", "Synchronisez le catalogue pour consulter les personnalisations.")
             s.cache.collections = move out
             return
@@ -717,29 +985,23 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
             }
         }
         if !out.category.is_empty() {
-            let det_opt: Option<std.json.Value> = try customizations_eval_report(root, ViewQuery {
+            let det_opt: Option<std.json.Value> = try customizations_eval_from_raw(wc.account, wc.items, wc.part_val, ViewQuery {
                 area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: 500,
-            }, s.now)
+            })
             if det_opt is .Some(ddoc) && jget(ddoc, "categories") is .List { items: cats } {
-                let matched: u64 = 0
                 for i in 0..cats.len() {
                     if jget(cats.get(i), "entries") is .List { items: es } {
                         for j in 0..es.len() {
                             let e = es.get(j)
                             let nm = field_text(e, "name")
-                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                            matched += 1
-                            if out.entries.len() < lim {
-                                out.entries.push(UiCollectionEntry {
-                                    id: number(e, "id"), name: move nm,
-                                    group: field_text(e, "group"),
-                                    status: field_text(e, "status"),
-                                })
-                            }
+                            out.allEntries.push(UiCollectionEntry {
+                                id: number(e, "id"), name: move nm,
+                                group: field_text(e, "group"),
+                                status: field_text(e, "status"),
+                            })
                         }
                     }
                 }
-                out.totalFiltered = matched
             }
         }
         s.cache.collections = move out
@@ -747,10 +1009,9 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
     }
 
     // Curated collections: mounts, pets, toys, heirlooms, illusions, appearances
-    let sum_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
-        area: area.clone(), kind: kind.clone(), target: "summary", filter: "summary", completionist: comp,
-    }, s.now)
-    let .Some(sdoc) = sum_opt else {
+    let ready = wc.ensure_account(root, area, s.now, s.generation, curated_index(kind) != .Skip)
+        && wc.ensure_curated_part(kind, wc.account.folder)
+    if !ready {
         // Fallback to direct merged catalog collection list when curated sets aren't populated.
         if kind == "mounts" || kind == "pets" || kind == "toys" || kind == "heirlooms" || kind == "illusions" {
             let fb_opt: Option<std.json.Value> = try collection_report(root, CollectionQuery {
@@ -762,20 +1023,14 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                 out.missing = number(c, "missing")
                 out.total = number(c, "total")
                 if jget(c, "results") is .List { items: rows } {
-                    let matched: u64 = 0
                     for i in 0..rows.len() {
                         let r = rows.get(i)
                         let nm = field_text(r, "name")
-                        if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                        matched += 1
-                        if out.entries.len() < lim {
-                            out.entries.push(UiCollectionEntry {
-                                id: number(r, "id"), name: move nm,
-                                group: kind.clone(), status: field_text(r, "status"),
-                            })
-                        }
+                        out.allEntries.push(UiCollectionEntry {
+                            id: number(r, "id"), name: move nm,
+                            group: kind.clone(), status: field_text(r, "status"),
+                        })
                     }
-                    out.totalFiltered = matched
                 }
                 s.cache.collections = move out
                 return
@@ -786,11 +1041,14 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
         s.cache.collections = move out
         return
     }
-    out.owned = number(sdoc, "owned")
-    out.missing = number(sdoc, "missing")
-    out.total = number(sdoc, "total")
-
+    let sum_q = CuratedQuery {
+        area: area.clone(), kind: kind.clone(), target: "summary", filter: "summary", completionist: comp,
+    }
     if kind == "appearances" {
+        let sdoc = eval_curated_appearances_from_raw(wc.account, wc.items, wc.part_val, sum_q)
+        out.owned = number(sdoc, "owned")
+        out.missing = number(sdoc, "missing")
+        out.total = number(sdoc, "total")
         if jget(sdoc, "byExpansion") is .Object { keys, values } {
             for i in 0..keys.len() {
                 let ek = keys.get(i)
@@ -803,30 +1061,28 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
             }
         }
         if !out.category.is_empty() {
-            let det_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
+            let ddoc = eval_curated_appearances_from_raw(wc.account, wc.items, wc.part_val, CuratedQuery {
                 area: area.clone(), kind: "appearances", target: out.category.clone(),
                 filter: filter.clone(), completionist: comp, limit: 500,
-            }, s.now)
-            if det_opt is .Some(ddoc) && jget(ddoc, "entries") is .List { items: es } {
-                let matched: u64 = 0
+            })
+            if jget(ddoc, "entries") is .List { items: es } {
                 for i in 0..es.len() {
                     let e = es.get(i)
                     let nm = field_text(e, "name")
                     if nm.is_empty() { nm = "Appearance #${number(e, "appearanceId")}" }
-                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                    matched += 1
-                    if out.entries.len() < lim {
-                        out.entries.push(UiCollectionEntry {
-                            id: number(e, "itemId"), name: move nm,
-                            group: field_text(e, "bucket"),
-                            status: field_text(e, "status"),
-                        })
-                    }
+                    out.allEntries.push(UiCollectionEntry {
+                        id: number(e, "itemId"), name: move nm,
+                        group: field_text(e, "bucket"),
+                        status: field_text(e, "status"),
+                    })
                 }
-                out.totalFiltered = matched
             }
         }
     } else if kind == "heirlooms" || kind == "illusions" {
+        let sdoc = eval_curated_groups_from_raw(wc.account, kind, wc.part_val, wc.part_ids, wc.part_names, sum_q)
+        out.owned = number(sdoc, "owned")
+        out.missing = number(sdoc, "missing")
+        out.total = number(sdoc, "total")
         if jget(sdoc, "groups") is .List { items: gs } {
             for i in 0..gs.len() {
                 let g = gs.get(i)
@@ -839,34 +1095,32 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
             }
         }
         if !out.category.is_empty() {
-            let det_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
+            let ddoc = eval_curated_groups_from_raw(wc.account, kind, wc.part_val, wc.part_ids, wc.part_names, CuratedQuery {
                 area: area.clone(), kind: kind.clone(), target: out.category.clone(),
                 filter: filter.clone(), completionist: comp, limit: 500,
-            }, s.now)
-            if det_opt is .Some(ddoc) && jget(ddoc, "groups") is .List { items: gs } {
-                let matched: u64 = 0
+            })
+            if jget(ddoc, "groups") is .List { items: gs } {
                 for i in 0..gs.len() {
                     let gname = field_text(gs.get(i), "name")
                     if jget(gs.get(i), "entries") is .List { items: es } {
                         for j in 0..es.len() {
                             let e = es.get(j)
                             let nm = field_text(e, "name")
-                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                            matched += 1
-                            if out.entries.len() < lim {
-                                out.entries.push(UiCollectionEntry {
-                                    id: number(e, "id"), name: move nm,
-                                    group: gname.clone(), status: field_text(e, "status"),
-                                })
-                            }
+                            out.allEntries.push(UiCollectionEntry {
+                                id: number(e, "id"), name: move nm,
+                                group: gname.clone(), status: field_text(e, "status"),
+                            })
                         }
                     }
                 }
-                out.totalFiltered = matched
             }
         }
     } else {
         // mounts, pets, toys
+        let sdoc = eval_manual_collectible_sets_from_raw(wc.account, kind, wc.part_val, wc.part_names, sum_q)
+        out.owned = number(sdoc, "owned")
+        out.missing = number(sdoc, "missing")
+        out.total = number(sdoc, "total")
         if jget(sdoc, "categories") is .List { items: cats } {
             for i in 0..cats.len() {
                 let c = cats.get(i)
@@ -879,30 +1133,24 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
             }
         }
         if !out.category.is_empty() {
-            let det_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
+            let ddoc = eval_manual_collectible_sets_from_raw(wc.account, kind, wc.part_val, wc.part_names, CuratedQuery {
                 area: area.clone(), kind: kind.clone(), target: out.category.clone(),
                 filter: filter.clone(), completionist: comp, limit: 500,
-            }, s.now)
-            if det_opt is .Some(ddoc) && jget(ddoc, "categories") is .List { items: cats } {
-                let matched: u64 = 0
+            })
+            if jget(ddoc, "categories") is .List { items: cats } {
                 for i in 0..cats.len() {
                     if jget(cats.get(i), "entries") is .List { items: es } {
                         for j in 0..es.len() {
                             let e = es.get(j)
                             let nm = field_text(e, "name")
-                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                            matched += 1
-                            if out.entries.len() < lim {
-                                out.entries.push(UiCollectionEntry {
-                                    id: number(e, "id"), name: move nm,
-                                    group: field_text(e, "group"),
-                                    status: field_text(e, "status"),
-                                })
-                            }
+                            out.allEntries.push(UiCollectionEntry {
+                                id: number(e, "id"), name: move nm,
+                                group: field_text(e, "group"),
+                                status: field_text(e, "status"),
+                            })
                         }
                     }
                 }
-                out.totalFiltered = matched
             }
         }
     }
@@ -916,7 +1164,12 @@ priv struct LootRow {
     modes: Vec<str> = []
 }
 
-fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
+    let wc = WorkerCache {}
+    load_world_page_cached(mut s, mut wc)
+}
+
+fn load_world_page_cached(mut s: State, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.world = demo_world(s); return }
     let tab = s.cache.world.tab
     let cat = s.cache.world.category.clone()
@@ -924,16 +1177,19 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
     let search = s.cache.world.search.clone()
     let lim = if s.cache.world.limit < 60 { 120u64 } else { s.cache.world.limit }
     let out = UiWorldData {
-        loaded: true, tab, category: move cat, filter: filter.clone(), search: search.clone(), limit: lim,
+        loaded: true, tab, category: move cat, filter: filter.clone(), search: move search, limit: lim,
     }
     let root = state_root(s)
     let area = state_region(s)
-    let needle = search.trim().lower()
 
     match tab {
         .Journal => {
-            let sum_opt: Option<std.json.Value> = try journal_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
-            let .Some(sdoc) = sum_opt else {
+            let ok = wc.ensure_account(root, area, s.now, s.generation, true)
+                && wc.ensure_part(CatalogPartRef { folder: wc.account.folder.clone(), part: "journal", field: "tiers" })
+            let sdoc_opt: Option<std.json.Value> = if ok {
+                try journal_eval_from_tiers(wc.account, wc.items, wc.part_val, ViewQuery { area: area.clone(), target: "summary", filter: "summary" })
+            } else { .None }
+            let .Some(sdoc) = sdoc_opt else {
                 out.error = tr(s, "Sync the catalog to browse the Dungeon Journal.",
                     "Synchronisez le catalogue pour consulter le journal de butin.")
                 s.cache.world = move out
@@ -950,14 +1206,13 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                             let inst = insts.get(j)
                             let sl = row_path(inst)
                             let nm = field_text(inst, "name")
-                            if !needle.is_empty() && !nm.lower().contains(needle) && !tname.lower().contains(needle) { continue }
                             if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
                             let lock_note = ""
                             if jget(inst, "activeLockouts") is .List { items: ls } && ls.len() > 0 {
                                 let l0 = ls.get(0)
                                 lock_note = "${number(l0, "defeated")}/${number(l0, "maxBosses")}"
                             }
-                            out.categories.push(UiCatSummary {
+                            out.allCategories.push(UiCatSummary {
                                 slug: move sl, section: tname.clone(), name: move nm,
                                 owned: number(inst, "owned"), total: number(inst, "total"),
                                 extra: move lock_note,
@@ -967,9 +1222,9 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                 }
             }
             if !out.category.is_empty() {
-                let det_opt: Option<std.json.Value> = try journal_eval_report(root, ViewQuery {
+                let det_opt: Option<std.json.Value> = try journal_eval_from_tiers(wc.account, wc.items, wc.part_val, ViewQuery {
                     area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: lim,
-                }, s.now)
+                })
                 if det_opt is .Some(ddoc) && jget(ddoc, "tiers") is .List { items: tiers } {
                     for i in 0..tiers.len() {
                         if jget(tiers.get(i), "instances") is .List { items: insts } {
@@ -1007,8 +1262,16 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
             }
         }
         .Vendors => {
-            let sum_opt: Option<std.json.Value> = try vendors_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
-            let .Some(sdoc) = sum_opt else {
+            let ok = wc.ensure_account(root, area, s.now, s.generation, true)
+                && wc.ensure_part(CatalogPartRef { folder: wc.account.folder.clone(), part: "manual", field: "rawSharedVendors" })
+            if ok { wc.ensure_rewards(wc.account.folder) }
+            let sdoc_opt: Option<std.json.Value> = if ok {
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
+                let res: Option<std.json.Value> = try vendors_eval_from_raw(wc.account, wc.rewards, wc.part_val, ViewQuery { area: area.clone(), target: "summary", filter: "summary" })
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
+                move res
+            } else { .None }
+            let .Some(sdoc) = sdoc_opt else {
                 out.error = tr(s, "Sync the catalog to browse vendors.", "Synchronisez le catalogue pour consulter les marchands.")
                 s.cache.world = move out
                 return
@@ -1019,19 +1282,20 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                 for i in 0..vs.len() {
                     let vn = vs.get(i)
                     let nm = field_text(vn, "name")
-                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
                     let vid = "${number(vn, "id")}"
                     if out.category.is_empty() { out.category = vid.clone() }
-                    out.categories.push(UiCatSummary {
+                    out.allCategories.push(UiCatSummary {
                         slug: move vid, name: move nm,
                         owned: number(vn, "owned"), total: number(vn, "total"),
                     })
                 }
             }
             if !out.category.is_empty() {
-                let det_opt: Option<std.json.Value> = try vendors_eval_report(root, ViewQuery {
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
+                let det_opt: Option<std.json.Value> = try vendors_eval_from_raw(wc.account, wc.rewards, wc.part_val, ViewQuery {
                     area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: lim,
-                }, s.now)
+                })
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
                 if det_opt is .Some(ddoc) && jget(ddoc, "vendors") is .List { items: vs } {
                     for i in 0..vs.len() {
                         if jget(vs.get(i), "offers") is .List { items: os } {
@@ -1059,8 +1323,16 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
             }
         }
         .Zones => {
-            let sum_opt: Option<std.json.Value> = try zones_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
-            let .Some(sdoc) = sum_opt else {
+            let ok = wc.ensure_account(root, area, s.now, s.generation, true)
+                && wc.ensure_part(CatalogPartRef { folder: wc.account.folder.clone(), part: "manual", field: "rawZoneMapSets" })
+            if ok { wc.ensure_rewards(wc.account.folder) }
+            let sdoc_opt: Option<std.json.Value> = if ok {
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
+                let res: Option<std.json.Value> = try zones_eval_from_raw(wc.account, wc.rewards, wc.part_val, ViewQuery { area: area.clone(), target: "summary", filter: "summary" })
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
+                move res
+            } else { .None }
+            let .Some(sdoc) = sdoc_opt else {
                 out.error = tr(s, "Sync the catalog to browse zone maps.", "Synchronisez le catalogue pour consulter les zones.")
                 s.cache.world = move out
                 return
@@ -1071,19 +1343,20 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                 for i in 0..zs.len() {
                     let z = zs.get(i)
                     let nm = field_text(z, "name")
-                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
                     let sl = row_path(z)
                     if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
-                    out.categories.push(UiCatSummary {
+                    out.allCategories.push(UiCatSummary {
                         slug: move sl, section: field_text(z, "section"), name: move nm,
                         owned: number(z, "owned"), total: number(z, "total"),
                     })
                 }
             }
             if !out.category.is_empty() {
-                let det_opt: Option<std.json.Value> = try zones_eval_report(root, ViewQuery {
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
+                let det_opt: Option<std.json.Value> = try zones_eval_from_raw(wc.account, wc.rewards, wc.part_val, ViewQuery {
                     area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: lim,
-                }, s.now)
+                })
+                std.mem.swap(mut wc.items, mut wc.rewards.items)
                 if det_opt is .Some(ddoc) && jget(ddoc, "zones") is .List { items: zs } {
                     for i in 0..zs.len() {
                         if jget(zs.get(i), "farms") is .List { items: fs } {
@@ -1133,9 +1406,6 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                     let nm = field_text(wq, "name")
                     let place = field_text(wq, "zone")
                     if place.is_empty() { place = "Zone #${number(wq, "zoneId")}" }
-                    if !needle.is_empty() && !nm.lower().contains(needle) && !place.lower().contains(needle) { continue }
-                    out.totalFiltered += 1
-                    if out.entries.len() >= lim { continue }
                     let miss = jget(wq, "hasMissingReward").as_bool() ?? false
                     let named = Vec.new<str>()
                     if jget(wq, "rewards") is .List { items: rs } {
@@ -1148,7 +1418,7 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                         }
                     }
                     let done = jget(wq, "completedAccountWide").as_bool() ?? false
-                    out.entries.push(UiWorldEntry {
+                    out.allQuests.push(UiWorldEntry {
                         name: move nm,
                         sub: std.text.join(named, ", "),
                         status: if done { "completed" } else if miss { "missing" } else { "owned" },
@@ -1159,7 +1429,27 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
             }
         }
     }
+    filter_world_rows(mut out)
     s.cache.world = move out
+}
+
+fn filter_world_rows(mut world: UiWorldData) {
+    let needle = world.search.trim().lower()
+    if world.tab == .WorldQuests {
+        world.entries.clear()
+        world.totalFiltered = 0
+        for row in world.allQuests {
+            if !needle.is_empty() && !row.name.lower().contains(needle) && !row.place.lower().contains(needle) { continue }
+            world.totalFiltered += 1
+            if world.entries.len() < world.limit { world.entries.push(row.clone()) }
+        }
+        return
+    }
+    world.categories.clear()
+    for c in world.allCategories {
+        if !needle.is_empty() && !c.name.lower().contains(needle) && (world.tab != .Journal || !c.section.lower().contains(needle)) { continue }
+        world.categories.push(c.clone())
+    }
 }
 
 fn event_from(e: std.json.Value) -> UiWorldEvent {
@@ -1225,12 +1515,19 @@ priv fn flatten_criteria_tree(node: std.json.Value, depth: u64, mut out: Vec<UiC
     }
 }
 
-fn load_ach_detail(mut s: State, ach_id: i64) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_ach_detail(mut s: State, ach_id: i64) needs { std.sys.Fs, std.sys.Clock } {
+    let wc = WorkerCache {}
+    load_ach_detail_cached(mut s, ach_id, mut wc)
+}
+
+fn load_ach_detail_cached(mut s: State, ach_id: i64, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     let root = state_root(s)
     let area = state_region(s)
-    let det_opt: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery {
+    if !wc.ensure_account(root, area, s.now, s.generation, false) { return }
+    if !wc.ensure_ach(wc.account.folder, true) { return }
+    let det_opt: Option<std.json.Value> = try achievements_from_catalog(wc.account, wc.ach_cats, wc.ach_cat, AchievementQuery {
         area, target: "$ach_id", filter: "all",
-    }, s.now)
+    })
     let .Some(doc) = det_opt else { return }
     let lines = Vec.new<UiCriteriaLine>()
     flatten_criteria_tree(jget(doc, "criteriaTree"), 0, mut lines)
@@ -1247,7 +1544,12 @@ fn load_ach_detail(mut s: State, ach_id: i64) needs { std.sys.Fs, std.sys.Env, s
     })
 }
 
-fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
+    let wc = WorkerCache {}
+    load_meta_page_cached(mut s, mut wc)
+}
+
+fn load_meta_page_cached(mut s: State, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.metaPage = demo_progress(s); return }
     let tab = s.cache.metaPage.tab
     let pslug = s.cache.metaPage.profSlug.clone()
@@ -1261,10 +1563,14 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
     let area = state_region(s)
 
     if tab == .Professions {
-        let sum_opt: Option<std.json.Value> = try professions_report(root, ProfessionQuery {
-            area: area.clone(), slug: "all", filter: "summary",
-        }, s.now)
-        let .Some(sdoc) = sum_opt else {
+        let ok = wc.ensure_account(root, area, s.now, s.generation, true)
+            && wc.ensure_prof_parts(wc.account.folder)
+        let sdoc_opt: Option<std.json.Value> = if ok {
+            try professions_eval_from_raw(wc.account, wc.items, wc.part_val, wc.part_extra, wc.part_extra2, ProfessionQuery {
+                area: area.clone(), slug: "all", filter: "summary",
+            })
+        } else { .None }
+        let .Some(sdoc) = sdoc_opt else {
             out.error = tr(s, "Sync the catalog to inspect professions and recipes.",
                 "Synchronisez le catalogue pour consulter les métiers et recettes.")
             s.cache.metaPage = move out
@@ -1284,9 +1590,9 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
             }
         }
         if !out.profSlug.is_empty() {
-            let det_opt: Option<std.json.Value> = try professions_report(root, ProfessionQuery {
+            let det_opt: Option<std.json.Value> = try professions_eval_from_raw(wc.account, wc.items, wc.part_val, wc.part_extra, wc.part_extra2, ProfessionQuery {
                 area: area.clone(), slug: out.profSlug.clone(), filter: out.profFilter.clone(), limit: 140,
-            }, s.now)
+            })
             if det_opt is .Some(ddoc) && jget(ddoc, "professions") is .List { items: ps } && ps.len() > 0 {
                 let p = ps.get(0)
                 if jget(p, "recipes") is .List { items: rs } {
@@ -1327,10 +1633,14 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
             }
         }
     } else {
-        let sum_opt: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery {
-            area: area.clone(), target: "summary", filter: "all",
-        }, s.now)
-        let .Some(sdoc) = sum_opt else {
+        let ok = wc.ensure_account(root, area, s.now, s.generation, false)
+            && wc.ensure_ach(wc.account.folder, false)
+        let sdoc_opt: Option<std.json.Value> = if ok {
+            try achievements_from_catalog(wc.account, wc.ach_cats, wc.ach_cat, AchievementQuery {
+                area: area.clone(), target: "summary", filter: "all",
+            })
+        } else { .None }
+        let .Some(sdoc) = sdoc_opt else {
             out.error = tr(s, "Sync the catalog to browse achievements.",
                 "Synchronisez le catalogue pour consulter les hauts faits.")
             s.cache.metaPage = move out
@@ -1344,9 +1654,9 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
             for i in 0..cs.len() { push_ach_category(mut out, s, cs.get(i)) }
         }
         if !out.achCategory.is_empty() {
-            let det_opt: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery {
+            let det_opt: Option<std.json.Value> = try achievements_from_catalog(wc.account, wc.ach_cats, wc.ach_cat, AchievementQuery {
                 area: area.clone(), target: out.achCategory.clone(), filter: out.achFilter.clone(), limit: 140,
-            }, s.now)
+            })
             if det_opt is .Some(ddoc) && jget(ddoc, "achievements") is .List { items: rows } {
                 out.achFiltered = number(ddoc, match out.achFilter { "missing" => "missing", "earned" => "earned", _ => "total" })
                 for i in 0..rows.len() {
@@ -1368,13 +1678,41 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
 
 priv struct StockPlace { who: str, place: str, count: i64 }
 
-fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn filter_inventory_rows(mut inv: UiInventoryData) {
+    let q = inv.query.trim().lower()
+    inv.rows.clear()
+    inv.totalItems = 0
+    inv.totalPositions = 0
+    let match_all = q.is_empty() || q == "*"
+    let numeric: Option<i64> = if match_all { .None } else { try std.num.parse_i64(q) }
+    for row in inv.allRows {
+        let hit = if match_all { true }
+            else if numeric is .Some(n) { n == row.itemId }
+            else { row.name.lower().contains(q) }
+        if !hit { continue }
+        inv.totalItems += 1
+        inv.totalPositions += row.positions
+        if inv.rows.len() < 150 { inv.rows.push(row.clone()) }
+    }
+}
+
+fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
+    let wc = WorkerCache {}
+    load_inventory_page_cached(mut s, mut wc)
+}
+
+fn load_inventory_page_cached(mut s: State, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.inventory = demo_inventory(s); return }
     let q = s.cache.inventory.query.trim()
-    let out = UiInventoryData { loaded: true, query: q.clone() }
+    let out = UiInventoryData { loaded: true, query: move q }
     let root = state_root(s)
-    let term = if q.is_empty() { "*" } else { q.clone() }
-    let inv_opt: Option<std.json.Value> = try inventory_search(root, term, "")
+    let cat_opt: Option<Catalog> = try active_catalog(root)
+    let inv_opt: Option<std.json.Value> = match cat_opt {
+        .Some(c) => if wc.ensure_items(c.folder(root)) {
+            try inventory_search_using_items(root, "*", "", mut wc.items)
+        } else { try inventory_search(root, "*", "") }
+        .None => try inventory_search(root, "*", "")
+    }
     let .Some(doc) = inv_opt else {
         out.error = tr(s, "Import Collector and sync the catalog to search bags, banks, and warbank.",
             "Importez Collector et synchronisez le catalogue pour rechercher dans vos sacs et banques.")
@@ -1383,16 +1721,17 @@ fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Cl
     }
     // Where each item lies: one entry per owner and place, stacks added up.
     let loc_by_item = Map.new<i64, Vec<StockPlace>>()
+    let pos_by_item = Map.new<i64, u64>()
     if jget(doc, "positions") is .List { items: pos } {
-        out.totalPositions = pos.len()
         for i in 0..pos.len() {
             let p = pos.get(i)
             let iid = number(p, "itemId")
+            pos_by_item.insert(iid, (pos_by_item.get(iid) ?? 0) + 1)
             let who = call_name(field_text(p, "character"))
             if who.is_empty() { who = guild_name(field_text(p, "guild")) }
             let loc = place_name(s, field_text(p, "location"))
             let cnt = number(p, "count")
-            let list = loc_by_item.get(iid) ?? Vec.new<StockPlace>()
+            let list = loc_by_item.remove(iid) ?? Vec.new<StockPlace>()
             let at = list.len()
             for k in 0..list.len() { if list[k].who == who && list[k].place == loc { at = k } }
             if at < list.len() { list[at].count += cnt }
@@ -1401,13 +1740,12 @@ fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Cl
         }
     }
     if jget(doc, "items") is .List { items: rows } {
-        out.totalItems = rows.len()
-        let parsed = Vec.new<UiInvItemRow>()
+        let parsed = Vec.with_capacity<UiInvItemRow>(rows.len())
         for i in 0..rows.len() {
             let r = rows.get(i)
             let iid = number(r, "itemId")
             let nm = field_text(r, "name")
-            let places = loc_by_item.get(iid) ?? Vec.new<StockPlace>()
+            let places = loc_by_item.remove(iid) ?? Vec.new<StockPlace>()
             places.sort_by { a, b => b.count.cmp(a.count) }
             let locs = Vec.new<str>()
             for k in 0..std.num.min<u64>(places.len(), 3) {
@@ -1420,17 +1758,22 @@ fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Cl
                 name: if nm.is_empty() { "Item #$iid" } else { move nm },
                 total: number(r, "count"),
                 locations: std.text.join(locs, "  ·  "),
+                positions: pos_by_item.get(iid) ?? 0,
             })
         }
         parsed.sort_by { a, b => b.total.cmp(a.total) }
-        for row in move parsed {
-            if out.rows.len() < 150 { out.rows.push(move row) }
-        }
+        out.allRows = move parsed
     }
+    filter_inventory_rows(mut out)
     s.cache.inventory = move out
 }
 
-fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
+    let wc = WorkerCache {}
+    load_auctions_page_cached(mut s, mut wc)
+}
+
+fn load_auctions_page_cached(mut s: State, mut wc: WorkerCache) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo { s.cache.auctions = demo_auctions(s); return }
     let tab = s.cache.auctions.tab
     let kind = if s.cache.auctions.kind.is_empty() { "all" } else { s.cache.auctions.kind.clone() }
@@ -1441,9 +1784,12 @@ fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
     let gold_lim = std.num.parse_i64(max_text.trim()) ?? 0
 
     if tab == .Missing {
-        let rep_opt: Option<std.json.Value> = try auctions_missing_report(root, MissingAuctionQuery {
-            area, kind: kind.clone(), maxGold: if gold_lim > 0 { gold_lim } else { 0 }, limit: 150,
-        }, s.now)
+        let need_items = kind == "all" || kind == "recipes" || kind == "appearances"
+        let rep_opt: Option<std.json.Value> = if wc.ensure_account(root, area, s.now, s.generation, need_items) {
+            try auctions_missing_with_state(root, wc.account, wc.items, MissingAuctionQuery {
+                area, kind: kind.clone(), maxGold: if gold_lim > 0 { gold_lim } else { 0 }, limit: 150,
+            })
+        } else { .None }
         let .Some(doc) = rep_opt else {
             out.error = tr(s, "Sync Auction House data in Sync & Sources to find cheap missing collectibles.",
                 "Synchronisez l’hôtel des ventes dans Données & Sync pour repérer les objets manquants.")
@@ -1474,7 +1820,9 @@ fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
         }
     } else {
         let min_g = if gold_lim > 0 { gold_lim } else { 0 }
-        let rep_opt: Option<std.json.Value> = try auctions_extra_pets_report(root, area, min_g, 150, s.now)
+        let rep_opt: Option<std.json.Value> = if wc.ensure_account(root, area, s.now, s.generation, false) {
+            try auctions_extra_pets_with_state(root, wc.account, area, min_g, 150)
+        } else { .None }
         let .Some(doc) = rep_opt else {
             out.error = tr(s, "Sync Auction House data and your Battle.net pets to price duplicate pets.",
                 "Synchronisez l’hôtel des ventes et vos mascottes Battle.net pour évaluer vos doublons.")
@@ -1502,26 +1850,14 @@ fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
 fn ensure_page_loaded(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if !s.cache.status.loaded { load_data_status(mut s) }
     if s.importing { return }
-    match s.page {
-        .Roster => {
-            if !s.visible.is_empty() && s.selected < s.library.rows.len() {
-                load_char_detail(mut s, s.library.rows[s.selected].guid)
-            }
-        }
-        .Everything => {
-            if !s.cache.home.loaded { load_home(mut s) }
-            if !s.cache.tasks.loaded { load_tasks_page(mut s) }
-            if !s.cache.everything.loaded { load_everything(mut s, false) }
-            if !s.cache.hunt.loaded { load_hunt(mut s, false) }
-        }
-        .Hunt => { if !s.cache.hunt.loaded { load_hunt(mut s, false) } }
-        .Tasks => { if !s.cache.tasks.loaded { load_tasks_page(mut s) } }
-        .Matrix => { if !s.cache.matrix.loaded { load_matrix_page(mut s) } }
-        .Collections => { if !s.cache.collections.loaded { load_collections_page(mut s) } }
-        .World => { if !s.cache.world.loaded { load_world_page(mut s) } }
-        .ProgressMeta => { if !s.cache.metaPage.loaded { load_meta_page(mut s) } }
-        .Inventory => { if !s.cache.inventory.loaded { load_inventory_page(mut s) } }
-        .Auctions => { if !s.cache.auctions.loaded { load_auctions_page(mut s) } }
-        .Settings => {}
+    if s.page == .Everything {
+        if !s.cache.home.loaded { load_home(mut s) }
+        if !s.cache.everything.loaded { load_everything(mut s, false) }
+    }
+    if (s.page == .Everything || s.page == .Hunt) && !s.cache.hunt.loaded {
+        load_hunt(mut s, false)
+    }
+    if !s.background || s.demo {
+        if missing_page(s) is .Some(pg) { load_page(mut s, pg) }
     }
 }

@@ -4,14 +4,18 @@ priv fn clock_seconds() -> i64 needs { std.sys.Clock } {
     std.sys.Clock.wall().ns / 1_000_000_000
 }
 
-priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { ImportError } {
+priv fn import_roster(dir: str, file: str) -> Library needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let path = std.sys.Fs.resolve(file) catch { _ => fail .Unreadable }
+    let (library, _) = import_file(dir, path)?
+    move library
+}
+
+priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { ImportError } {
     let dir = state_root(s)
-    let (library, modified) = import_file(dir, path)?
+    let library = import_roster(dir, file)?
     enrich_library(dir, mut library)
     let previous = if s.library.rows.is_empty() { "" } else { s.library.rows[s.selected].guid.clone() }
     s.library = move library
-    s.modified = modified
     s.demo = false
     s.warning = ""
     s.selected = 0
@@ -35,7 +39,15 @@ priv fn refresh(mut s: State, force: bool) needs { std.sys.Fs, std.sys.Env, std.
     }
     let path = s.library.source.clone()
     let stamp = last_change(path) catch { err => { s.warning = describe(err, s.french); return } }
-    if !force && stamp == s.modified { s.warning = ""; return }
+    if !force && stamp == s.library.stamp { s.warning = ""; return }
+    if s.background && !s.demo {
+        if !s.sync_busy {
+            s.sync_busy = true
+            s.pending_import = move path
+            s.import_from_form = false
+        }
+        return
+    }
     sync_file(mut s, path) catch { err => s.warning = describe(err, s.french) }
 }
 
@@ -53,7 +65,7 @@ priv fn sync_action_label(s: State, act: SyncAction) -> str {
     }
 }
 
-priv fn execute_sync_action(mut s: State, act: SyncAction)
+priv fn run_sync_action_body(s: State, act: SyncAction) -> (bool, str, str)
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio } {
     let root = state_root(s)
     let area = state_region(s)
@@ -122,8 +134,16 @@ priv fn execute_sync_action(mut s: State, act: SyncAction)
                     "Échec connexion Battle.net ($err). Vérifiez la Redirect URI ou utilisez l’URL manuelle.")
             }
         }
-        .None => return
+        .None => {}
     }
+    (ok, move msg_ok, move msg_err)
+}
+
+priv fn execute_sync_action(mut s: State, act: SyncAction)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio } {
+    if act == .None { return }
+    let root = state_root(s)
+    let (ok, msg_ok, msg_err) = run_sync_action_body(s, act)
     s.sync_busy = false
     s.pending_sync = .None
     if ok {
@@ -151,15 +171,15 @@ priv fn execute_sync_action(mut s: State, act: SyncAction)
     }
 }
 
-priv fn persist_settings(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+priv fn persist_settings(mut s: State, invalidate: bool = true) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let root = state_root(s)
     match try save_local_settings(root, s.settings) {
         .Ok(_) => s.sync_error = ""
         .Err(err) => s.sync_error = tr(s, "Cannot save settings ($err).", "Impossible d’enregistrer les réglages ($err).")
     }
-    invalidate_caches(mut s)
+    if invalidate { invalidate_caches(mut s) }
     filter_rows(mut s)
-    ensure_page_loaded(mut s)
+    if invalidate { ensure_page_loaded(mut s) }
 }
 
 priv fn toggle_vec_str(mut xs: Vec<str>, val: str) {
@@ -201,7 +221,7 @@ priv fn open_tab(mut s: State, name: str) -> bool {
             s.page = .World
             s.cache.world.tab = match name { "vendors" => .Vendors, "zones" => .Zones, _ => .WorldQuests }
         }
-        "expansions" => { s.page = .ProgressMeta; s.cache.metaPage.tab = .Achievements; s.cache.metaPage.achByEra = true }
+        "expansions" => { s.page = .ProgressMeta; select_meta(mut s, .Achievements); s.cache.metaPage.achByEra = true }
         "near-sets" => { s.page = .Hunt; s.cache.hunt.tab = .Sets; s.cache.hunt.open = 0 }
         "tokens" | "raid-tokens" => { s.page = .Hunt; s.cache.hunt.tab = .Tokens; s.cache.hunt.drops = name == "raid-tokens" }
         "currencies" => { s.page = .Hunt; s.cache.hunt.tab = .Coins }
@@ -265,7 +285,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Idle => {}
         .DismissNotice => { s.warning = ""; s.sync_status = ""; s.sync_error = "" }
         .ClosePromo => s.promo_closed = true
-        .LoadSummary => load_everything(mut s, true)
+        .PollLoads => {}
         .SetHomeRange(days) => { s.cache.home.range = days; load_home(mut s) }
         .OpenCharacter(guid) => {
             s.importing = false
@@ -316,23 +336,33 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             if file.len() >= 2 && file.starts_with("\"") && file.ends_with("\"") {
                 file = file[1..file.len()-1].clone()
             }
-            match try sync_file(mut s, file) {
-                .Ok(_) => {
-                    s.importing = false
-                    s.page = .Everything
-                    s.search = ""
-                    s.section = .All
-                    filter_rows(mut s)
-                    ensure_page_loaded(mut s)
+            if s.background {
+                if !s.sync_busy {
+                    s.sync_busy = true
+                    s.pending_import = move file
+                    s.import_from_form = true
+                    s.form_error = ""
+                    s.sync_status = tr(s, "Importing Collector file…", "Importation du fichier Collector…")
                 }
-                .Err(err) => s.form_error = describe(err, s.french)
+            } else {
+                match try sync_file(mut s, file) {
+                    .Ok(_) => {
+                        s.importing = false
+                        s.page = .Everything
+                        s.search = ""
+                        s.section = .All
+                        filter_rows(mut s)
+                        ensure_page_loaded(mut s)
+                    }
+                    .Err(err) => s.form_error = describe(err, s.french)
+                }
             }
         }
         .Refresh => refresh(mut s, true)
         .Choose(i) => {
             if i < s.library.rows.len() {
                 s.selected = i
-                load_char_detail(mut s, s.library.rows[i].guid)
+                ensure_page_loaded(mut s)
             }
         }
         .Menu => s.menu = !s.menu
@@ -368,7 +398,6 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             s.page = pg
             ensure_page_loaded(mut s)
         }
-        .RunHunt => load_hunt(mut s, true)
         .SetHuntTab(tab) => { s.cache.hunt.tab = tab; s.cache.hunt.open = -1; show_hunt(mut s) }
         .SetHuntRaid(id) => { s.cache.hunt.raid = id; s.cache.hunt.open = -1 }
         .OpenHuntSet(at) => {
@@ -385,65 +414,84 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .SetCharTab(tab) => {
             s.char_tab = tab
             if !s.visible.is_empty() && s.selected < s.library.rows.len() {
-                load_char_detail(mut s, s.library.rows[s.selected].guid)
+                ensure_page_loaded(mut s)
             }
         }
-        .SetTasksTab(tab) => { s.cache.tasks.tab = tab; s.cache.tasks.loaded = false; load_tasks_page(mut s) }
-        .SetTaskKey(k) => { s.cache.tasks.taskKey = move k; s.cache.tasks.loaded = false; load_tasks_page(mut s) }
-        .SetProgressSlug(sl) => { s.cache.tasks.selectedSlug = move sl; s.cache.tasks.loaded = false; load_tasks_page(mut s) }
-        .SetMatrixX(ax) => { s.cache.matrix.xAxis = move ax; s.cache.matrix.loaded = false; load_matrix_page(mut s) }
-        .SetMatrixY(ax) => { s.cache.matrix.yAxis = move ax; s.cache.matrix.loaded = false; load_matrix_page(mut s) }
+        .SetTasksTab(tab) => { s.cache.tasks.tab = tab; reload_page(mut s) }
+        .SetTaskKey(k) => { s.cache.tasks.taskKey = move k; reload_page(mut s) }
+        .SetProgressSlug(sl) => { s.cache.tasks.selectedSlug = move sl; reload_page(mut s) }
+        .SetMatrixX(ax) => { s.cache.matrix.xAxis = move ax; reload_page(mut s) }
+        .SetMatrixY(ax) => { s.cache.matrix.yAxis = move ax; reload_page(mut s) }
         .SetColKind(k) => {
             s.importing = false
             s.page = .Collections
             s.cache.collections.kind = move k
             s.cache.collections.category = ""
             s.cache.collections.limit = 120
-            s.cache.collections.loaded = false
-            load_collections_page(mut s)
+            reload_page(mut s)
         }
-        .SetColFilter(f) => { s.cache.collections.filter = move f; s.cache.collections.limit = 120; load_collections_page(mut s) }
-        .SetColCategory(c) => { s.cache.collections.category = move c; s.cache.collections.limit = 120; load_collections_page(mut s) }
-        .SetColSearch(q) => { s.cache.collections.search = move q; load_collections_page(mut s) }
-        .ToggleColComp => { s.cache.collections.completionist = !s.cache.collections.completionist; load_collections_page(mut s) }
-        .MoreColItems => { s.cache.collections.limit += 120; load_collections_page(mut s) }
+        .SetColFilter(f) => { s.cache.collections.filter = move f; s.cache.collections.limit = 120; reload_page(mut s) }
+        .SetColCategory(c) => { s.cache.collections.category = move c; s.cache.collections.limit = 120; reload_page(mut s) }
+        .SetColSearch(q) => {
+            s.cache.collections.search = move q
+            if s.demo { load_collections_page(mut s) }
+            else if s.cache.collections.loaded { filter_collection_rows(mut s.cache.collections) }
+        }
+        .ToggleColComp => { s.cache.collections.completionist = !s.cache.collections.completionist; reload_page(mut s) }
+        .MoreColItems => { s.cache.collections.limit += 120; filter_collection_rows(mut s.cache.collections) }
         .SetWorldTab(tab) => {
             s.importing = false
             s.page = .World
             s.cache.world.tab = tab
             s.cache.world.category = ""
             s.cache.world.limit = 120
-            load_world_page(mut s)
+            reload_page(mut s)
         }
-        .SetWorldCategory(c) => { s.cache.world.category = move c; load_world_page(mut s) }
-        .SetWorldFilter(f) => { s.cache.world.filter = move f; load_world_page(mut s) }
-        .SetWorldSearch(q) => { s.cache.world.search = move q; load_world_page(mut s) }
-        .MoreWorldItems => { s.cache.world.limit += 120; load_world_page(mut s) }
+        .SetWorldCategory(c) => { s.cache.world.category = move c; reload_page(mut s) }
+        .SetWorldFilter(f) => { s.cache.world.filter = move f; reload_page(mut s) }
+        .SetWorldSearch(q) => {
+            s.cache.world.search = move q
+            if s.demo { load_world_page(mut s) }
+            else if s.cache.world.loaded { filter_world_rows(mut s.cache.world) }
+        }
+        .MoreWorldItems => { s.cache.world.limit += 120; filter_world_rows(mut s.cache.world) }
         .SetMetaTab(tab) => {
             s.importing = false
             s.page = .ProgressMeta
-            s.cache.metaPage.tab = tab
+            s.cache.metaPage.inspecting = 0
+            select_meta(mut s, tab)
             s.cache.metaPage.achDetail = .None
-            load_meta_page(mut s)
+            ensure_page_loaded(mut s)
         }
-        .SetProfSlug(sl) => { s.cache.metaPage.profSlug = move sl; load_meta_page(mut s) }
-        .SetProfFilter(f) => { s.cache.metaPage.profFilter = move f; load_meta_page(mut s) }
+        .SetProfSlug(sl) => { s.cache.metaPage.profSlug = move sl; reload_page(mut s) }
+        .SetProfFilter(f) => { s.cache.metaPage.profFilter = move f; reload_page(mut s) }
         .SetAchByEra(on) => {
             s.cache.metaPage.achByEra = on
             s.cache.metaPage.achCategory = ""
             s.cache.metaPage.achDetail = .None
-            load_meta_page(mut s)
+            reload_page(mut s)
         }
-        .SetAchCategory(c) => { s.cache.metaPage.achCategory = move c; s.cache.metaPage.achDetail = .None; load_meta_page(mut s) }
-        .SetAchFilter(f) => { s.cache.metaPage.achFilter = move f; load_meta_page(mut s) }
-        .InspectAch(id) => load_ach_detail(mut s, id)
-        .CloseAchDetail => s.cache.metaPage.achDetail = .None
-        .SetInvQuery(q) => s.cache.inventory.query = move q
-        .RunInvSearch => load_inventory_page(mut s)
-        .SetAuctionTab(tab) => { s.cache.auctions.tab = tab; load_auctions_page(mut s) }
-        .SetAuctionKind(k) => { s.cache.auctions.kind = move k; load_auctions_page(mut s) }
+        .SetAchCategory(c) => { s.cache.metaPage.achCategory = move c; s.cache.metaPage.achDetail = .None; reload_page(mut s) }
+        .SetAchFilter(f) => { s.cache.metaPage.achFilter = move f; reload_page(mut s) }
+        .InspectAch(id) => {
+            if s.background && !s.demo {
+                s.cache.metaPage.achDetail = .None
+                s.cache.metaPage.inspecting = id
+            } else { load_ach_detail(mut s, id) }
+        }
+        .CloseAchDetail => { s.cache.metaPage.inspecting = 0; s.cache.metaPage.achDetail = .None }
+        .SetInvQuery(q) => {
+            s.cache.inventory.query = move q
+            if s.cache.inventory.loaded && !s.demo { filter_inventory_rows(mut s.cache.inventory) }
+        }
+        .RunInvSearch => {
+            if s.cache.inventory.loaded && !s.demo { filter_inventory_rows(mut s.cache.inventory) }
+            else { reload_page(mut s) }
+        }
+        .SetAuctionTab(tab) => { s.cache.auctions.tab = tab; reload_page(mut s) }
+        .SetAuctionKind(k) => { s.cache.auctions.kind = move k; reload_page(mut s) }
         .SetAuctionMaxGold(g) => s.cache.auctions.maxGoldText = move g
-        .ApplyAuctionFilter => load_auctions_page(mut s)
+        .ApplyAuctionFilter => reload_page(mut s)
         .BnetIdInput(v) => s.bnet_id_input = move v
         .BnetSecretInput(v) => s.bnet_secret_input = move v
         .BnetRedirectInput(v) => s.bnet_redirect_input = move v
@@ -527,40 +575,32 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
                 s.pending_sync = act
                 s.sync_status = sync_action_label(s, act)
                 s.sync_error = ""
-                cmds.after(std.time.millis(30), .RunPendingSync)
+                if !s.background { cmds.after(std.time.millis(30), .RunPendingSync) }
             }
         }
         .RunPendingSync => {
             let act = s.pending_sync
-            if act != .None { execute_sync_action(mut s, act) }
+            if act != .None && !s.background { execute_sync_action(mut s, act) }
         }
-        .SetSettingLocale(loc) => { if valid_locale(loc) { s.settings.locale = move loc; persist_settings(mut s) } }
-        .SetSettingRegion(reg) => { if region_id(reg) > 0 { s.settings.defaultRegion = move reg; persist_settings(mut s) } }
+        .SetSettingLocale(loc) => { if valid_locale(loc) { s.settings.locale = move loc; persist_settings(mut s, false) } }
+        .SetSettingRegion(reg) => { if region_id(reg) > 0 { s.settings.defaultRegion = move reg; persist_settings(mut s, true) } }
         .ToggleSettingBool(k) => {
+            let invalidate = false
             match k {
                 "useClassColors" => s.settings.useClassColors = !s.settings.useClassColors
-                "completionistMode" => s.settings.completionistMode = !s.settings.completionistMode
-                "hideUnavailableCollections" => s.settings.hideUnavailableCollections = !s.settings.hideUnavailableCollections
+                "completionistMode" => { s.settings.completionistMode = !s.settings.completionistMode; invalidate = true }
+                "hideUnavailableCollections" => { s.settings.hideUnavailableCollections = !s.settings.hideUnavailableCollections; invalidate = true }
                 "syncCommodities" => s.settings.syncCommodities = !s.settings.syncCommodities
                 "syncMedia" => s.settings.syncMedia = !s.settings.syncMedia
                 _ => {}
             }
             s.cache.collections.completionist = s.settings.completionistMode
-            persist_settings(mut s)
+            persist_settings(mut s, invalidate)
         }
-        .SetSettingMinLevel(lvl) => { s.settings.minCharSyncLevel = lvl; persist_settings(mut s) }
-        .ToggleHideChar(guid) => { toggle_vec_str(mut s.settings.hiddenCharacters, guid); persist_settings(mut s) }
-        .TogglePinChar(guid) => { toggle_vec_str(mut s.settings.pinnedCharacters, guid); persist_settings(mut s) }
-        .ResetSettings => { s.settings = LocalSettings {}; persist_settings(mut s) }
-    }
-    if s.cache.everything.pending && !s.cache.everything.queued {
-        // Draw first, recount after: the page never waits for the catalog.
-        s.cache.everything.queued = true
-        cmds.after(std.time.millis(40), .LoadSummary)
-    }
-    if s.cache.hunt.pending && !s.cache.hunt.queued {
-        s.cache.hunt.queued = true
-        cmds.after(std.time.millis(80), .RunHunt)
+        .SetSettingMinLevel(lvl) => { s.settings.minCharSyncLevel = lvl; persist_settings(mut s, false) }
+        .ToggleHideChar(guid) => { toggle_vec_str(mut s.settings.hiddenCharacters, guid); persist_settings(mut s, true) }
+        .TogglePinChar(guid) => { toggle_vec_str(mut s.settings.pinnedCharacters, guid); persist_settings(mut s, false) }
+        .ResetSettings => { s.settings = LocalSettings {}; persist_settings(mut s, true) }
     }
     move cmds
 }
@@ -572,18 +612,24 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
         now: clock_seconds(),
         french: args.contains("--fr") || (locale.starts_with("fr") && !args.contains("--en")),
         demo: is_demo,
+        background: !args.contains("--headless-render"),
+        data_root: database_path(),
     }
-    let dir = database_path()
+    let dir = state_root(s)
     if !is_demo {
         s.settings = load_local_settings(dir)
         s.cache.collections.completionist = s.settings.completionistMode
         s.library = restore(dir) catch { err => { s.warning = describe(err, s.french); Library {} } }
-        enrich_library(dir, mut s.library)
-        if !args.is_empty() && !args[0].starts_with("-") {
-            sync_file(mut s, args[0]) catch { err => s.warning = describe(err, s.french) }
-        } else {
-            refresh(mut s, true)
+        let explicit = !args.is_empty() && !args[0].starts_with("-")
+        let path = if explicit { args[0].clone() } else { s.library.source.clone() }
+        if !path.is_empty() {
+            try {
+                if explicit || last_change(path)? != s.library.stamp {
+                    s.library = import_roster(dir, path)?
+                }
+            } catch { err => s.warning = describe(err, s.french) }
         }
+        enrich_library(dir, mut s.library)
     }
     load_data_status(mut s)
     let known = s.cache.status
@@ -600,13 +646,12 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
             else if open_tab(mut s, p) { s.headless_lock = has_headless }
             else if parse_page_arg(p) is .Some(pg) {
                 s.page = pg
-                if p == "achievements" { s.cache.metaPage.tab = .Achievements }
+                if p == "achievements" { select_meta(mut s, .Achievements) }
                 s.headless_lock = has_headless
             }
         }
     }
     load_roster_meta(mut s)
-    if s.demo { load_data_status(mut s) }
     filter_rows(mut s)
     ensure_page_loaded(mut s)
     if has_headless && s.cache.everything.pending { load_everything(mut s, true) }
@@ -1047,8 +1092,12 @@ priv fn run_data_cli(args: Vec<str>) -> Option<u8>
             return .Some(1)
         }
         if args[2] == "auto" {
-            if args.len() != 3 { std.sys.Stdio.eprintln("Usage: wowthing --sync-auctions REGION auto"); return .Some(1) }
-            let data = sync_auctions_auto(root, args[1], true) catch { err => {
+            if args.len() > 4 || (args.len() == 4 && args[3] != "--no-commodities") {
+                std.sys.Stdio.eprintln("Usage: wowthing --sync-auctions REGION auto")
+                return .Some(1)
+            }
+            let with_comm = args.len() == 3
+            let data = sync_auctions_auto(root, args[1], with_comm) catch { err => {
                 std.sys.Stdio.eprintln("Auto auction sync failed ($err).")
                 return .Some(1)
             } }
@@ -1530,9 +1579,8 @@ pub fn main() -> u8 {
         }
         if !args.is_empty() && args[0] == "--import" {
             if args.len() != 2 { std.sys.Stdio.eprintln("Usage: wowthing --import PATH"); return 1 }
-            let s = State { now: clock_seconds() }
-            sync_file(mut s, args[1]) catch { err => { std.sys.Stdio.eprintln(describe(err, s.french)); return 1 } }
-            std.sys.Stdio.write_out("Saved roster (characters: ${s.library.rows.len()})\n") catch {
+            let lib = import_roster(database_path(), args[1]) catch { err => { std.sys.Stdio.eprintln(describe(err, false)); return 1 } }
+            std.sys.Stdio.write_out("Saved roster (characters: ${lib.rows.len()})\n") catch {
                 _ => { std.sys.Stdio.eprintln("Could not print import summary."); return 1 }
             }
             return 0
@@ -1549,8 +1597,16 @@ pub fn main() -> u8 {
                 std.sys.IoError { .. } => std.sys.Stdio.eprintln("Cannot save the interface fonts in the data folder; using the system font.")
             }
             let scene = ui.Scene.open<Msg>(8192, width, height)
-            ui.dispatch_with(mut scene, mut state, .Tick, draw, on)
-            win.run_with(mut scene, mut state, 16, draw, on)
+            provide { std.sys.Threads.Live } {
+                let jobs = std.sync.Mutex.new(PageJobs {})
+                ui.dispatch_with(mut scene, mut state, .Tick, draw, |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
+                    on_live(jobs, mut s, move msg, move cmds)
+                })
+                win.run_with(mut scene, mut state, 16, draw, |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
+                    on_live(jobs, mut s, move msg, move cmds)
+                })
+                finish_jobs(std.sync.Mutex.into_inner(move jobs))
+            }
         }
         0
     }

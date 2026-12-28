@@ -15,7 +15,7 @@ priv fn valid_view_filter(f: str) -> bool {
     f == "summary" || f == "missing" || f == "owned" || f == "all"
 }
 
-priv fn journal_drop_status(st: AccountState, drop: std.json.Value, items: Vec<ItemDef>, completionist: bool) -> (i64, i64, Vec<std.json.Value>) {
+priv fn journal_drop_status(st: AccountState, drop: std.json.Value, items: Vec<ItemDef>, completionist: bool, details: bool) -> (i64, i64, Vec<std.json.Value>) {
     let rtype = row_num(drop, 0)
     let iid = row_num(drop, 1)
     let owned: i64 = 0
@@ -33,6 +33,7 @@ priv fn journal_drop_status(st: AccountState, drop: std.json.Value, items: Vec<I
             if status == "owned" { owned += 1 }
             else if status == "missing" { missing += 1 }
             else { continue }
+            if !details { continue }
             let v = std.json.object()
             v.push("itemId", jint(iid))
             v.push("name", jtext(item_name(items, iid)))
@@ -49,7 +50,7 @@ priv fn journal_drop_status(st: AccountState, drop: std.json.Value, items: Vec<I
         }, items)
         if status == "owned" { owned = 1 }
         else if status == "missing" { missing = 1 }
-        if status == "owned" || status == "missing" {
+        if details && (status == "owned" || status == "missing") {
             let v = std.json.object()
             v.push("itemId", jint(iid))
             v.push("name", jtext(item_name(items, iid)))
@@ -64,8 +65,14 @@ priv fn journal_drop_status(st: AccountState, drop: std.json.Value, items: Vec<I
 fn journal_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ViewQuery) -> std.json.Value
     needs { std.sys.Fs } fails { ImportError } {
     if !valid_view_filter(q.filter) { fail .Invalid }
-    let comp = q.completionist || st.settings.completionistMode
     let tiers = catalog_data(st.folder, "journal", "tiers")?
+    journal_eval_from_tiers(st, items, tiers, q)?
+}
+
+fn journal_eval_from_tiers(st: AccountState, items: Vec<ItemDef>, tiers: std.json.Value, q: ViewQuery) -> std.json.Value
+    fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let comp = q.completionist || st.settings.completionistMode
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
 
@@ -107,7 +114,7 @@ fn journal_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ViewQuery) 
                                     let gname = row_str(grp, 0)
                                     if element(grp, 1) is .List { items: drops } {
                                         for d in 0..drops.len() {
-                                            let (o, m, vars) = journal_drop_status(st, drops.get(d), items, comp)
+                                            let (o, m, vars) = journal_drop_status(st, drops.get(d), items, comp, !summary_only && emitted < q.limit)
                                             i_owned += o
                                             i_missing += m
                                             if !summary_only && emitted < q.limit {
@@ -182,9 +189,8 @@ fn journal_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ViewQuery) 
 
 fn journal_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let st = load_account_state(root, q.area, now)?
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    journal_eval_with_state(st, items_opt ?? Vec.new<ItemDef>(), q)?
+    let (st, items) = load_account_with_items(root, q.area, now)?
+    journal_eval_with_state(st, items, q)?
 }
 
 priv fn costs_affordable(st: AccountState, costs: std.json.Value) -> bool {
@@ -200,19 +206,42 @@ priv fn costs_affordable(st: AccountState, costs: std.json.Value) -> bool {
     true
 }
 
+// Reuse the same ownership and reward index for the overview and selected row.
+fn world_sources(root: str, area: str, now: i64) -> (AccountState, SourceLookup)
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let (st, items) = load_account_with_items(root, area, now)?
+    let db = SourceLookup { items: move items }
+    let fields_opt: Option<Vec<Option<std.json.Value>>> = try catalog_fields(st.folder, "static", ["rawCurrencies", "rawMounts", "rawPets"])
+    if fields_opt is .Some(fields) {
+        let kinds = ["currencies", "mounts", "pets"]
+        for i in 0..kinds.len() {
+            if fields[i] is .Some(raw) {
+                let rows_opt: Option<std.json.Value> = try decode_catalog_rows(kinds[i], raw)
+                if rows_opt is .Some(rows) { load_rewards(mut db, rows, kinds[i]) }
+            }
+        }
+    }
+    (move st, move db)
+}
+
 fn vendors_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     if !valid_view_filter(q.filter) { fail .Invalid }
-    let st = load_account_state(root, q.area, now)?
-    let comp = q.completionist || st.settings.completionistMode
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    let items = items_opt ?? Vec.new<ItemDef>()
-    let db = SourceLookup { items: items.clone() }
-    for key in ["currencies", "mounts", "pets"] {
-        let r_opt: Option<std.json.Value> = try catalog_rows(st.folder, key)
-        if r_opt is .Some(rows) { load_rewards(mut db, rows, key) }
-    }
+    let (st, db) = world_sources(root, q.area, now)?
+    vendors_with_sources(st, db, q)?
+}
+
+fn vendors_with_sources(st: AccountState, db: SourceLookup, q: ViewQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
     let vendors = catalog_data(st.folder, "manual", "rawSharedVendors")?
+    vendors_eval_from_raw(st, db, vendors, q)?
+}
+
+fn vendors_eval_from_raw(st: AccountState, db: SourceLookup, vendors: std.json.Value, q: ViewQuery) -> std.json.Value
+    fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let comp = q.completionist || st.settings.completionistMode
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
 
@@ -239,7 +268,7 @@ fn vendors_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
                     let app_id = if element(sale, 7) is .List { items: al } && al.len() > 0 { al.get(0).as_i64() ?? 0 } else { 0 }
                     let status = reward_ownership_status(st, RewardCheck {
                         rewardType: code, id: sid, itemId: sid, appearanceId: app_id, completionist: comp,
-                    }, items)
+                    }, db.items)
                     if status == "owned" { v_owned += 1 }
                     else if status == "missing" { v_missing += 1 }
                     else { continue }
@@ -314,17 +343,22 @@ priv fn DropTitles.find(mut t: DropTitles, folder: str, drop: std.json.Value) ->
 fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     if !valid_view_filter(q.filter) { fail .Invalid }
-    let st = load_account_state(root, q.area, now)?
-    let comp = q.completionist || st.settings.completionistMode
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    let items = items_opt ?? Vec.new<ItemDef>()
-    let db = SourceLookup { items: items.clone() }
-    let titles = DropTitles {}
-    for key in ["currencies", "mounts", "pets"] {
-        let r_opt: Option<std.json.Value> = try catalog_rows(st.folder, key)
-        if r_opt is .Some(rows) { load_rewards(mut db, rows, key) }
-    }
+    let (st, db) = world_sources(root, q.area, now)?
+    zones_with_sources(st, db, q)?
+}
+
+fn zones_with_sources(st: AccountState, db: SourceLookup, q: ViewQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
     let expansions = catalog_data(st.folder, "manual", "rawZoneMapSets")?
+    zones_eval_from_raw(st, db, expansions, q)?
+}
+
+fn zones_eval_from_raw(st: AccountState, db: SourceLookup, expansions: std.json.Value, q: ViewQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let comp = q.completionist || st.settings.completionistMode
+    let titles = DropTitles {}
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
 
@@ -360,7 +394,7 @@ fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
                                 let code = row_num(drop, 1)
                                 let status = reward_ownership_status(st, RewardCheck {
                                     rewardType: code, id: did, itemId: did, completionist: comp,
-                                }, items)
+                                }, db.items)
                                 if status == "owned" { z_owned += 1 }
                                 else if status == "missing" { z_missing += 1 }
                                 else { continue }
@@ -417,6 +451,12 @@ fn customizations_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: View
     needs { std.sys.Fs } fails { ImportError } {
     if !valid_view_filter(q.filter) { fail .Invalid }
     let sections = catalog_data(st.folder, "manual", "rawCustomizationCategories")?
+    customizations_eval_from_raw(st, items, sections, q)?
+}
+
+fn customizations_eval_from_raw(st: AccountState, items: Vec<ItemDef>, sections: std.json.Value, q: ViewQuery) -> std.json.Value
+    fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
 
@@ -496,15 +536,20 @@ fn customizations_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: View
 
 fn customizations_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let st = load_account_state(root, q.area, now)?
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
-    customizations_eval_with_state(st, items_opt ?? Vec.new<ItemDef>(), q)?
+    let (st, items) = load_account_with_items(root, q.area, now)?
+    customizations_eval_with_state(st, items, q)?
 }
 
 fn decor_eval_with_state(st: AccountState, q: ViewQuery) -> std.json.Value
     needs { std.sys.Fs } fails { ImportError } {
     if !valid_view_filter(q.filter) { fail .Invalid }
     let raw_decor = catalog_data(st.folder, "static", "rawDecor")?
+    decor_eval_from_raw(st, raw_decor, q)?
+}
+
+fn decor_eval_from_raw(st: AccountState, raw_decor: std.json.Value, q: ViewQuery) -> std.json.Value
+    fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
 
@@ -600,6 +645,6 @@ fn decor_eval_with_state(st: AccountState, q: ViewQuery) -> std.json.Value
 
 fn decor_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let st = load_account_state(root, q.area, now)?
+    let st = load_account_state(root, q.area, now, .Skip)?
     decor_eval_with_state(st, q)?
 }

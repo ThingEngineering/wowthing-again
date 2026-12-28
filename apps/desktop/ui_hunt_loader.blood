@@ -1,8 +1,14 @@
 namespace wowthing
 
+@derive(std.Json)
+priv struct SavedHunt {
+    stamp: str
+    report: HuntReport
+}
+
 // Opportunities on screen: the last search is kept beside the data it was made
 // from and shown at once; a new one runs behind it when that data has changed.
-fn load_hunt(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+fn load_hunt(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.Clock } {
     if s.demo {
         s.cache.hunt.report = demo_hunt(s)
         s.cache.hunt.loaded = true
@@ -13,26 +19,24 @@ fn load_hunt(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.Env, s
     let root = state_root(s)
     let file = "$root/opportunities-$area.json"
     let stamp = "2:${summary_stamp(s, root, area)}"
-    let saved_text: Option<str> = try read_small_text(file, 33_554_432)
-    let saved = match saved_text { .Some(raw) => std.json.Value.parse(raw) ?? std.json.Value.Null, .None => std.json.Value.Null }
-    let kept: Option<HuntReport> = try std.json.decode<HuntReport>(std.json.encode(jget(saved, "report")))
-    let fresh = field_text(saved, "stamp") == stamp && kept.is_some()
+    let saved: Option<SavedHunt> = try {
+        let raw = read_small_text(file, 33_554_432)?
+        std.json.decode<SavedHunt>(raw)?
+    }
+    let fresh = saved is .Some(kept) && kept.stamp == stamp
     s.cache.hunt.error = ""
     s.cache.hunt.loaded = true
-    s.cache.hunt.queued = false
     s.cache.hunt.pending = !fresh && !wait
-    if kept is .Some(r) { s.cache.hunt.report = r.clone() }
+    if move saved is .Some(kept) { s.cache.hunt.report = move kept.report }
     if fresh || !wait { return }
     let found: Result<HuntReport, ImportError> = try hunt_report(root, area, s.now)
     match move found {
         .Ok(r) => {
-            let keep = std.json.object()
-            keep.push("stamp", jtext(stamp))
-            keep.push("report", std.json.Value.parse(std.json.encode(r)) ?? .Null)
-            std.sys.Fs.write(file, std.bytes.of_str(std.json.encode(keep.finish()))) catch {
+            let keep = SavedHunt { stamp, report: move r }
+            std.sys.Fs.write_atomic(file, std.json.encode(keep)) catch {
                 err => s.warning = tr(s, "Cannot save the opportunities ($err).", "Impossible d’enregistrer les opportunités ($err).")
             }
-            s.cache.hunt.report = move r
+            s.cache.hunt.report = move keep.report
             // Positions belong to the list they were picked from.
             s.cache.hunt.open = -1
             s.cache.hunt.purse = 0

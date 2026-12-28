@@ -168,11 +168,18 @@ fn set_progress(groups: std.json.Value, index: Vec<ItemDef>, seen: Ownership, de
             let id = encoded % 10000000
             if id == 0 { fail .Invalid }
             let slot: i64 = 0
+            let look: i64 = 0
+            let name = ""
             if item_pos(index, id) is .Some(pos) {
-                if !eligible_item(index[pos], classes, flags) { continue }
-                slot = set_slot(index[pos])
+                let item = index[pos]
+                if !eligible_item(item, classes, flags) { continue }
+                slot = set_slot(item)
+                let looks = item.appearances
+                for k in 0..looks.len() / 2 {
+                    if looks[2 * k + 1] == modifier { look = looks[2 * k]; break }
+                }
+                if details { name = item.name.clone() }
             }
-            let look = appearance_id(index, id, modifier)
             let direct = seen.sources.contains(id * 1000 + modifier)
             let status = if direct { "owned" } else { owned_state(seen, look) }
             // Any owned variant completes the slot. An unidentified variant
@@ -187,7 +194,7 @@ fn set_progress(groups: std.json.Value, index: Vec<ItemDef>, seen: Ownership, de
                 piece.push("primary", jbool(encoded > 10000000))
                 piece.push("slot", if slot == 0 { .Null } else { jint(slot) })
                 piece.push("modifier", jint(modifier))
-                piece.push("name", jtext(item_name(index, id)))
+                piece.push("name", jtext(name))
                 piece.push("appearanceId", if look > 0 { jint(look) } else { .Null })
                 piece.push("status", jtext(status))
                 progress.pieces.push(piece.finish())

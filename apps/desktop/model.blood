@@ -9,7 +9,6 @@ enum Section { All, Keys, Recent, Guild(str) }
 struct State {
     library: Library = Library {}
     now: i64 = 0
-    modified: i64 = -1
     selected: u64 = 0
     visible: Vec<u64> = []
     sort: Sort = .Seen
@@ -29,6 +28,9 @@ struct State {
     // Phase 3 full desktop UI state
     demo: bool = false
     headless_lock: bool = false
+    background: bool = false
+    generation: u64 = 0
+    page_revision: u64 = 0
     data_root: str = ""
     page: Page = .Roster
     char_tab: CharTab = .Overview
@@ -42,6 +44,8 @@ struct State {
     bnet_callback_input: str = ""
     sync_busy: bool = false
     pending_sync: SyncAction = .None
+    pending_import: str = ""
+    import_from_form: bool = false
     sync_status: str = ""
     sync_error: str = ""
 }
@@ -153,7 +157,7 @@ fn grouped(s: State, n: i64) -> str {
 }
 
 priv fn meta_ilvl(meta: Map<str, RosterMeta>, guid: str) -> i64 {
-    match meta.lookup(guid) {
+    match meta.get_view(guid) {
         .Some(m) => m.equippedIlvl
         .None => 0
     }
@@ -188,7 +192,7 @@ fn filter_rows(mut s: State) {
         let c = s.library.rows[i]
         if char_hidden(s, c) { continue }
         if !in_section(c, s.section, s.now) { continue }
-        let realm = match s.cache.meta.lookup(c.guid) { .Some(m) => m.realmName, .None => "" }
+        let realm = match s.cache.meta.get_view(c.guid) { .Some(m) => m.realmName.clone(), .None => "" }
         if needle.is_empty() || display_name(c).lower().contains(needle)
             || c.location.lower().contains(needle) || c.guild.lower().contains(needle)
             || realm.lower().contains(needle) {

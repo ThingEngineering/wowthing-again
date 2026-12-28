@@ -47,72 +47,88 @@ priv struct AchCatalog {
     trees: Map<i64, CriteriaTreeDef> = Map.new<i64, CriteriaTreeDef>()
 }
 
+priv fn doc_num(row: std.json.DocNode, col: u64) -> i64 {
+    match row.at(col) { .Some(v) => v.as_i64() ?? 0, .None => 0 }
+}
+
+priv fn doc_str(row: std.json.DocNode, col: u64) -> str {
+    match row.at(col) { .Some(v) => v.to_value().as_str() ?? "", .None => "" }
+}
+
 priv fn load_ach_catalog(folder: str, load_trees: bool) -> (std.json.Value, AchCatalog)
     needs { std.sys.Fs } fails { ImportError } {
-    let doc = catalog_files(folder, "achievement")?
+    let text = bounded_text("$folder/achievement.json")?
+    let doc = std.json.Doc.parse(text) catch { _ => fail .Invalid }
+    let root = doc.root()
     let cat = AchCatalog {}
-    if jget(doc, "hideIds") is .List { items } {
-        for i in 0..items.len() {
-            let id = items.get(i).as_i64() ?? 0
+    if root.get("hideIds") is .Some(hnode) && hnode.is_array() {
+        let cur = hnode.elems()
+        while cur.next(hnode) is .Some(item) {
+            let id = item.as_i64() ?? 0
             if id > 0 { let _ = cat.hidden.insert(id) }
         }
     }
-    if jget(doc, "achievementRaw") is .List { items } {
-        for i in 0..items.len() {
-            let r = items.get(i)
+    if root.get("achievementRaw") is .Some(anode) && anode.is_array() {
+        cat.byId.reserve(anode.len())
+        let cur = anode.elems()
+        while cur.next(anode) is .Some(r) {
             if !r.is_array() || r.len() < 13 { continue }
-            let id = row_num(r, 0)
+            let id = doc_num(r, 0)
             if id <= 0 { continue }
             cat.byId.insert(id, AchDef {
                 id,
-                categoryId: row_num(r, 1),
-                criteriaTreeId: row_num(r, 2),
-                faction: row_num(r, 3),
-                flags: row_num(r, 4),
-                points: row_num(r, 7),
-                supersededBy: row_num(r, 8),
-                supersedes: row_num(r, 9),
-                description: row_str(r, 10),
-                name: row_str(r, 11),
-                reward: row_str(r, 12),
+                categoryId: doc_num(r, 1),
+                criteriaTreeId: doc_num(r, 2),
+                faction: doc_num(r, 3),
+                flags: doc_num(r, 4),
+                points: doc_num(r, 7),
+                supersededBy: doc_num(r, 8),
+                supersedes: doc_num(r, 9),
+                description: doc_str(r, 10),
+                name: doc_str(r, 11),
+                reward: doc_str(r, 12),
             })
         }
     }
     if load_trees {
-        if jget(doc, "criteriaRaw") is .List { items } {
-            for i in 0..items.len() {
-                let r = items.get(i)
+        if root.get("criteriaRaw") is .Some(cnode) && cnode.is_array() {
+            cat.criteria.reserve(cnode.len())
+            let cur = cnode.elems()
+            while cur.next(cnode) is .Some(r) {
                 if !r.is_array() || r.len() < 4 { continue }
-                let id = row_num(r, 0)
-                if id > 0 { cat.criteria.insert(id, CriteriaDef { asset: row_num(r, 1), ctype: row_num(r, 3) }) }
+                let id = doc_num(r, 0)
+                if id > 0 { cat.criteria.insert(id, CriteriaDef { asset: doc_num(r, 1), ctype: doc_num(r, 3) }) }
             }
         }
-        if jget(doc, "criteriaTreeRaw") is .List { items } {
-            for i in 0..items.len() {
-                let r = items.get(i)
+        if root.get("criteriaTreeRaw") is .Some(tnode) && tnode.is_array() {
+            cat.trees.reserve(tnode.len())
+            let cur = tnode.elems()
+            while cur.next(tnode) is .Some(r) {
                 if !r.is_array() || r.len() < 7 { continue }
-                let id = row_num(r, 0)
+                let id = doc_num(r, 0)
                 if id <= 0 { continue }
                 let children = Vec.new<i64>()
-                if element(r, 6) is .List { items: cids } {
-                    for j in 0..cids.len() {
-                        let cid = cids.get(j).as_i64() ?? 0
+                if r.at(6) is .Some(cids) && cids.is_array() {
+                    let ccur = cids.elems()
+                    while ccur.next(cids) is .Some(el) {
+                        let cid = el.as_i64() ?? 0
                         if cid > 0 { children.push(cid) }
                     }
                 }
                 cat.trees.insert(id, CriteriaTreeDef {
                     id,
-                    amount: row_num(r, 1),
-                    criteriaId: row_num(r, 2),
-                    flags: row_num(r, 3),
-                    operator: row_num(r, 4),
-                    description: row_str(r, 5),
+                    amount: doc_num(r, 1),
+                    criteriaId: doc_num(r, 2),
+                    flags: doc_num(r, 3),
+                    operator: doc_num(r, 4),
+                    description: doc_str(r, 5),
                     children: move children,
                 })
             }
         }
     }
-    (jget(doc, "categories"), move cat)
+    let cats = match root.get("categories") { .Some(n) => n.to_value(), .None => std.json.Value.Null }
+    (move cats, move cat)
 }
 
 priv fn collect_category_ids(cat_node: std.json.Value, mut out: Vec<i64>, recurse: bool) {
@@ -136,7 +152,7 @@ priv fn collect_category_ids(cat_node: std.json.Value, mut out: Vec<i64>, recurs
 priv fn eval_criteria_node(tree_id: i64, st: AccountState, cat: AchCatalog, depth: u64) -> (bool, i64, i64, std.json.Value) {
     let empty = std.json.object()
     if depth >= 16 { return (false, 0, 1, empty.finish()) }
-    let .Some(node) = cat.trees.lookup(tree_id) else { return (false, 0, 1, empty.finish()) }
+    let .Some(node) = cat.trees.get_view(tree_id) else { return (false, 0, 1, empty.finish()) }
     let out = std.json.object()
     out.push("id", jint(node.id))
     if !node.description.is_empty() { out.push("description", jtext(node.description)) }
@@ -206,7 +222,7 @@ priv fn score_category(cat_node: std.json.Value, st: AccountState, cat: AchCatal
     let legacy_or_fos = cid == 81 || cid == 15234
     for aid in ids {
         if cat.hidden.contains(aid) { continue }
-        let .Some(def) = cat.byId.lookup(aid) else { continue }
+        let .Some(def) = cat.byId.get_view(aid) else { continue }
         let is_earned = st.achievements.contains(aid)
         if legacy_or_fos && !is_earned { continue }
         total += 1
@@ -321,13 +337,16 @@ priv fn find_ach_category(cats: std.json.Value, want: str) -> Option<std.json.Va
 fn achievements_eval_with_state(st: AccountState, q: AchievementQuery) -> std.json.Value
     needs { std.sys.Fs } fails { ImportError } {
     if q.filter != "all" && q.filter != "earned" && q.filter != "missing" { fail .Invalid }
+    let (cats, cat) = load_ach_catalog(st.folder, literal(q.target.trim()) > 0)?
+    achievements_from_catalog(st, cats, cat, q)?
+}
+
+fn achievements_from_catalog(st: AccountState, cats: std.json.Value, cat: AchCatalog, q: AchievementQuery)
+    -> std.json.Value fails { ImportError } {
     let want = q.target.trim().lower()
     let numeric = literal(want)
-    let load_trees = numeric > 0
-    let (cats, cat) = load_ach_catalog(st.folder, load_trees)?
-
     // Single achievement inspection with full recursive criteria tree.
-    if numeric > 0 && cat.byId.lookup(numeric) is .Some(def) {
+    if numeric > 0 && cat.byId.get_view(numeric) is .Some(def) {
         let earned_at = st.achievements.get(def.id) ?? 0
         let out = std.json.object()
         out.push("region", jtext(q.area))
@@ -399,7 +418,7 @@ fn achievements_eval_with_state(st: AccountState, q: AchievementQuery) -> std.js
     let pts_total: i64 = 0
     for aid in ids {
         if cat.hidden.contains(aid) { continue }
-        let .Some(def) = cat.byId.lookup(aid) else { continue }
+        let .Some(def) = cat.byId.get_view(aid) else { continue }
         let ts = st.achievements.get(aid) ?? 0
         let ok = ts > 0
         if ok { earned += 1; pts_earned += def.points } else { missing += 1 }
@@ -433,6 +452,6 @@ fn achievements_eval_with_state(st: AccountState, q: AchievementQuery) -> std.js
 
 fn achievements_eval_report(root: str, q: AchievementQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
-    let st = load_account_state(root, q.area, now)?
+    let st = load_account_state(root, q.area, now, .Skip)?
     achievements_eval_with_state(st, q)?
 }

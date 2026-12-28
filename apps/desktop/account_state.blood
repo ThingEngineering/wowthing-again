@@ -14,6 +14,9 @@ struct AccountState {
     // Battle.net lists toys by toy ID, the catalog by the item that teaches them.
     toyItems: Map<i64, i64> = Map.new<i64, i64>()
     heirlooms: Ownership = Ownership {}
+    collectorHeirlooms: Ownership = Ownership {}
+    hasBnet: bool = false
+    collectorAccountCount: i64 = 0
     illusions: Ownership = Ownership {}
     appearances: Ownership = Ownership {}
     decor: Map<i64, (i64, i64)> = Map.new<i64, (i64, i64)>()
@@ -30,7 +33,7 @@ struct AccountState {
 
 priv fn add_recipe_owner(mut map: Map<i64, Vec<str>>, ability_id: i64, char_name: str) {
     if ability_id <= 0 { return }
-    let owners = map.get(ability_id) ?? Vec.new<str>()
+    let owners = map.remove(ability_id) ?? Vec.new<str>()
     if !char_name.is_empty() && !owners.contains(char_name) { owners.push(char_name.clone()) }
     map.insert(ability_id, move owners)
 }
@@ -39,6 +42,17 @@ priv fn record_achievement(mut map: Map<i64, i64>, id: i64, ts: i64) {
     if id <= 0 { return }
     let prev = map.get(id) ?? 0
     if prev == 0 || (ts > 0 && ts < prev) { map.insert(id, if ts > 0 { ts } else { 1 }) }
+}
+
+priv struct ActiveChar {
+    ch: Character
+    name: str
+}
+
+priv fn wrap_field(key: str, val: std.json.Value) -> std.json.Value {
+    let o = std.json.object()
+    o.push(key, val)
+    o.finish()
 }
 
 fn char_is_excluded(s: LocalSettings, key_a: str, key_b: str, name: str) -> bool {
@@ -53,145 +67,241 @@ fn char_is_excluded(s: LocalSettings, key_a: str, key_b: str, name: str) -> bool
     false
 }
 
-fn load_account_state(root: str, area: str, now: i64) -> AccountState
+@derive(Copy, Eq)
+enum ItemIndex { Skip, Optional, Required }
+
+fn load_account_state(root: str, area: str, now: i64, index: ItemIndex = .Optional) -> AccountState
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let (st, _) = load_account_with_items(root, area, now, index)?
+    move st
+}
+
+// The journal and professions also need the item index used for ownership.
+// Return it with the account so their summary and detail share one parse.
+fn load_account_with_items(root: str, area: str, now: i64, index: ItemIndex = .Optional) -> (AccountState, Vec<ItemDef>)
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     if root.is_empty() || region_id(area) == 0 { fail .Invalid }
     let cat = active_catalog(root)?
     let folder = cat.folder(root)
+    // Reports such as achievements need neither item names nor transmog sources.
+    let items = match index {
+        .Skip => Vec.new<ItemDef>()
+        .Optional => {
+            let opt: Option<Vec<ItemDef>> = try catalog_items(folder)
+            opt ?? Vec.new<ItemDef>()
+        }
+        .Required => catalog_items(folder)?
+    }
+    let st = load_account_using_items(root, area, now, cat, items, index != .Skip)?
+    (move st, move items)
+}
+
+// Build AccountState reusing an already-loaded item index (zero copy).
+fn load_account_using_items(root: str, area: str, now: i64, cat: Catalog, items: Vec<ItemDef>, include_appearances: bool) -> AccountState
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    let folder = cat.folder(root)
     let settings = load_local_settings(root)
     let st = AccountState { area: area.clone(), locale: cat.locale.clone(), folder: folder.clone(), settings }
-    let items_opt: Option<Vec<ItemDef>> = try catalog_items(folder)
-    let items = items_opt ?? Vec.new<ItemDef>()
-    let toy_rows: Option<std.json.Value> = try catalog_rows(folder, "toys")
+    let toy_rows: Option<std.json.Value> = try catalog_data(folder, "static", "rawToys")
     if toy_rows is .Some(rows) && rows is .List { items: toys } {
         for i in 0..toys.len() {
-            let iid = number(toys.get(i), "itemId")
-            if iid > 0 { st.toyItems.insert(iid, number(toys.get(i), "id")) }
+            let row = toys.get(i)
+            let iid = row_num(row, 2)
+            if iid > 0 { st.toyItems.insert(iid, row_num(row, 0)) }
         }
     }
 
     // 1. Battle.net account collections (mounts, pets, toys, heirlooms, appearances).
     let bnet_opt: Option<std.json.Value> = try bnet_cache(root, area)
     if bnet_opt is .Some(bnet) {
+        st.hasBnet = true
         let acc = jget(bnet, "account")
         if (try owned_for("mounts", acc, false)) is .Ok(o) { st.mounts = move o }
         if (try owned_for("pets", acc, false)) is .Ok(o) { st.pets = move o }
         if (try owned_for("toys", acc, false)) is .Ok(o) { st.toys = move o }
         if (try owned_for("heirlooms", acc, false)) is .Ok(o) { st.heirlooms = move o }
-        if (try owned_for("sets", acc, false)) is .Ok(o) { st.appearances = move o }
+        if include_appearances && (try owned_for("sets", acc, false)) is .Ok(o) { st.appearances = move o }
     }
 
-    // 2. Collector SQLite account + character scans (illusions, pets, transmog sources,
-    // decor, quests, spells, achievements, currencies, lockouts, profession recipes & traits).
-    let col_opt: Option<std.json.Value> = try report(root, "all", "", now)
-    if col_opt is .Some(rep) && jget(rep, "owners") is .List { items: owners } {
-        for i in 0..owners.len() {
-            let o = owners.get(i)
-            let owner_key = field_text(o, "owner")
-            let data = jget(o, "data")
-            if owner_key.starts_with("account-") {
-                if (try owned_for("illusions", data, true)) is .Ok(o2) { st.illusions = merge_ownership(st.illusions, o2) }
-                if (try owned_for("pets", data, true)) is .Ok(o2) { st.pets = merge_ownership(st.pets, o2) }
-                if (try owned_for("mounts", data, true)) is .Ok(o2) { st.mounts = merge_ownership(st.mounts, o2) }
-                if (try owned_for("toys", data, true)) is .Ok(o2) { st.toys = merge_ownership(st.toys, o2) }
-                if (try collector_set_ownership(folder, data, items)) is .Ok(o2) {
-                    st.appearances = merge_ownership(st.appearances, o2)
+    // 2. Collector SQLite account + character scans (read only the fields used
+    // here, skipping bags, banks, gear, vault, mythic+, history and reputations).
+    let db_path = "$root/roster.sqlite3"
+    if std.sys.Fs.exists(db_path) ?? false {
+        let col_loaded: Option<(Vec<Character>, Map<str, str>, Vec<Scan>)> = try {
+            provide { sql.sqlite.Open(db_path, .{}) } {
+                schema()?
+                let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
+                let members = Map.new<str, str>()
+                let mrows = sql.query_as<MemberRow>("SELECT guid, account FROM members", [])?
+                for m in move mrows {
+                    members.insert(move m.guid, move m.account)
                 }
-                if jget(data, "decor") is .Object { keys, values } {
-                    for j in 0..keys.len() {
-                        let did = literal(keys.get(j))
-                        if did <= 0 { continue }
-                        let row = values.get(j)
-                        let av = number(row, "available")
-                        let pl = number(row, "placed")
-                        st.decor.insert(did, (av, pl))
+                let scans = sql.query_as<Scan>("""
+                    SELECT owner, field, scanned, data FROM scans
+                    WHERE field IN (
+                        'illusions','battlePets','mounts','toys','heirloomsV2','transmogSourcesSquishV2',
+                        'decor','questsV2','achievements','completedQuestsSquish','knownSpells',
+                        'currencies','lockouts','professions','professionTraits'
+                    )
+                    """, [])?
+                (move rows, move members, move scans)
+            }
+        }
+        if col_loaded is .Some((roster_rows, members, scans)) {
+            let lib = Library { rows: roster_rows.clone() }
+            let identities = resolve_collector_identities(root, lib)
+            let active_chars = Map.new<str, ActiveChar>()
+            let accounts = Set.new<str>()
+            for row in roster_rows {
+                let c = row.clone()
+                let account = members.get(c.guid) ?? ""
+                let bid_str = ""
+                if identities.get_view(c.guid) is .Some(info) {
+                    if !info.name.is_empty() { c.name = info.name.clone() }
+                    if info.blizzardId > 0 { bid_str = "${info.blizzardId}" }
+                }
+                if !account.is_empty() { let _ = accounts.insert(move account) }
+                let cname = display_name(c)
+                if char_is_excluded(st.settings, c.guid, bid_str, cname) { continue }
+                st.characterCount += 1
+                active_chars.insert(c.guid.clone(), ActiveChar { ch: move c, name: move cname })
+            }
+            st.collectorAccountCount = accounts.len().to_i64()
+            for scan in scans {
+                if scan.owner.starts_with("account-") {
+                    if !accounts.contains(scan.owner) { continue }
+                    if scan.field == "transmogSourcesSquishV2" && !include_appearances { continue }
+                    let raw = std.json.Value.parse(scan.data) ?? .Null
+                    let val = report_value(scan.field, raw, Character {}, now)
+                    match scan.field {
+                        "illusions" => if (try owned_for("illusions", wrap_field("illusions", val), true)) is .Ok(o2) { st.illusions = merge_ownership(st.illusions, o2) }
+                        "battlePets" => if (try owned_for("pets", wrap_field("battlePets", val), true)) is .Ok(o2) { st.pets = merge_ownership(st.pets, o2) }
+                        "mounts" => if (try owned_for("mounts", wrap_field("mounts", val), true)) is .Ok(o2) { st.mounts = merge_ownership(st.mounts, o2) }
+                        "toys" => if (try owned_for("toys", wrap_field("toys", val), true)) is .Ok(o2) { st.toys = merge_ownership(st.toys, o2) }
+                        "heirloomsV2" => if !st.hasBnet && st.collectorAccountCount == 1 {
+                            if (try owned_for("heirlooms", wrap_field("heirloomsV2", val), true)) is .Ok(o2) { st.collectorHeirlooms = move o2 }
+                        }
+                        "transmogSourcesSquishV2" => {
+                            if (try collector_set_ownership(folder, wrap_field("transmogSourcesSquishV2", val), items)) is .Ok(o2) {
+                                st.appearances = merge_ownership(st.appearances, o2)
+                            }
+                        }
+                        "decor" => {
+                            if val is .Object { keys, values } {
+                                for j in 0..keys.len() {
+                                    let did = literal(keys.get(j))
+                                    if did <= 0 { continue }
+                                    let row = values.get(j)
+                                    st.decor.insert(did, (number(row, "available"), number(row, "placed")))
+                                }
+                            }
+                        }
+                        "questsV2" => {
+                            if val is .Object { keys, .. } {
+                                for j in 0..keys.len() {
+                                    let qid = literal(keys.get(j))
+                                    if qid > 0 { st.completedQuests.insert(qid, true) }
+                                }
+                            }
+                        }
+                        "achievements" => {
+                            if val is .Object { keys, values } {
+                                for j in 0..keys.len() {
+                                    let aid = literal(keys.get(j))
+                                    if aid > 0 && (jget(values.get(j), "earned").as_bool() ?? false) {
+                                        record_achievement(mut st.achievements, aid, 1)
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
                     }
+                    continue
                 }
-                if jget(data, "questsV2") is .Object { keys, .. } {
-                    for j in 0..keys.len() {
-                        let qid = literal(keys.get(j))
-                        if qid > 0 { st.completedQuests.insert(qid, true) }
-                    }
-                }
-                if jget(data, "achievements") is .Object { keys, values } {
-                    for j in 0..keys.len() {
-                        let aid = literal(keys.get(j))
-                        if aid > 0 && (jget(values.get(j), "earned").as_bool() ?? false) {
-                            record_achievement(mut st.achievements, aid, 1)
+                let .Some(ac) = active_chars.get_view(scan.owner) else { continue }
+                let raw = std.json.Value.parse(scan.data) ?? .Null
+                let val = report_value(scan.field, raw, ac.ch, now)
+                match scan.field {
+                    "completedQuestsSquish" => add_completed_list(mut st.completedQuests, val)
+                    "knownSpells" => {
+                        if val is .List { items: spells } {
+                            for j in 0..spells.len() {
+                                let sid = spells.get(j).as_i64() ?? 0
+                                if sid > 0 { st.knownSpells.insert(sid, true) }
+                            }
                         }
                     }
-                }
-                continue
-            }
-            let cname = field_text(o, "name")
-            let bid_str = if number(o, "blizzardId") > 0 { "${number(o, "blizzardId")}" } else { "" }
-            if char_is_excluded(st.settings, owner_key, bid_str, cname) { continue }
-            st.characterCount += 1
-
-            add_completed_list(mut st.completedQuests, jget(data, "completedQuestsSquish"))
-            if jget(data, "knownSpells") is .List { items: spells } {
-                for j in 0..spells.len() {
-                    let sid = spells.get(j).as_i64() ?? 0
-                    if sid > 0 { st.knownSpells.insert(sid, true) }
-                }
-            }
-            if jget(data, "achievements") is .Object { keys, values } {
-                for j in 0..keys.len() {
-                    let aid = literal(keys.get(j))
-                    if aid > 0 && (jget(values.get(j), "earned").as_bool() ?? false) {
-                        record_achievement(mut st.achievements, aid, 1)
-                    }
-                }
-            }
-            if jget(data, "currencies") is .Object { keys, values } {
-                for j in 0..keys.len() {
-                    let cid = literal(keys.get(j))
-                    let qty = number(values.get(j), "quantity")
-                    if cid > 0 && qty > 0 {
-                        st.currencies.insert(cid, (st.currencies.get(cid) ?? 0) + qty)
-                    }
-                }
-            }
-            if jget(data, "lockouts") is .List { items: locks } {
-                for j in 0..locks.len() {
-                    let lk = locks.get(j)
-                    if jget(lk, "expired").as_bool() ?? false { continue }
-                    let iid = number(lk, "id")
-                    let diff = number(lk, "difficulty")
-                    let def = number(lk, "defeatedBosses")
-                    let maxb = number(lk, "maxBosses")
-                    if iid > 0 && diff > 0 {
-                        let key = "$iid:$diff"
-                        let (prev_def, prev_max) = st.lockouts.get(key) ?? (0, 0)
-                        st.lockouts.insert(move key, (std.num.max<i64>(prev_def, def), std.num.max<i64>(prev_max, maxb)))
-                    }
-                }
-            }
-            if jget(data, "professions") is .Object { values, .. } {
-                for j in 0..values.len() {
-                    if jget(values.get(j), "knownRecipes") is .List { items: rlist } {
-                        for k in 0..rlist.len() {
-                            add_recipe_owner(mut st.knownRecipes, rlist.get(k).as_i64() ?? 0, cname)
+                    "achievements" => {
+                        if val is .Object { keys, values } {
+                            for j in 0..keys.len() {
+                                let aid = literal(keys.get(j))
+                                if aid > 0 && (jget(values.get(j), "earned").as_bool() ?? false) {
+                                    record_achievement(mut st.achievements, aid, 1)
+                                }
+                            }
                         }
                     }
-                }
-            }
-            if jget(data, "professionTraits") is .Object { keys, values } {
-                let by_sub = Map.new<i64, Map<i64, i64>>()
-                for j in 0..keys.len() {
-                    let sub_id = literal(keys.get(j))
-                    if sub_id <= 0 { continue }
-                    let nodes = Map.new<i64, i64>()
-                    if values.get(j) is .Object { keys: nkeys, values: nvals } {
-                        for k in 0..nkeys.len() {
-                            let nid = literal(nkeys.get(k))
-                            let rank = nvals.get(k).as_i64() ?? 0
-                            if nid > 0 && rank > 0 { nodes.insert(nid, rank) }
+                    "currencies" => {
+                        if val is .Object { keys, values } {
+                            for j in 0..keys.len() {
+                                let cid = literal(keys.get(j))
+                                let qty = number(values.get(j), "quantity")
+                                if cid > 0 && qty > 0 {
+                                    st.currencies.insert(cid, (st.currencies.get(cid) ?? 0) + qty)
+                                }
+                            }
                         }
                     }
-                    if !nodes.is_empty() { by_sub.insert(sub_id, move nodes) }
+                    "lockouts" => {
+                        if val is .List { items: locks } {
+                            for j in 0..locks.len() {
+                                let lk = locks.get(j)
+                                if jget(lk, "expired").as_bool() ?? false { continue }
+                                let iid = number(lk, "id")
+                                let diff = number(lk, "difficulty")
+                                let def = number(lk, "defeatedBosses")
+                                let maxb = number(lk, "maxBosses")
+                                if iid > 0 && diff > 0 {
+                                    let key = "$iid:$diff"
+                                    let (prev_def, prev_max) = st.lockouts.get(key) ?? (0, 0)
+                                    st.lockouts.insert(move key, (std.num.max<i64>(prev_def, def), std.num.max<i64>(prev_max, maxb)))
+                                }
+                            }
+                        }
+                    }
+                    "professions" => {
+                        if val is .Object { values, .. } {
+                            for j in 0..values.len() {
+                                if jget(values.get(j), "knownRecipes") is .List { items: rlist } {
+                                    for k in 0..rlist.len() {
+                                        add_recipe_owner(mut st.knownRecipes, rlist.get(k).as_i64() ?? 0, ac.name)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "professionTraits" => {
+                        if val is .Object { keys, values } {
+                            let by_sub = Map.new<i64, Map<i64, i64>>()
+                            for j in 0..keys.len() {
+                                let sub_id = literal(keys.get(j))
+                                if sub_id <= 0 { continue }
+                                let nodes = Map.new<i64, i64>()
+                                if values.get(j) is .Object { keys: nkeys, values: nvals } {
+                                    for k in 0..nkeys.len() {
+                                        let nid = literal(nkeys.get(k))
+                                        let rank = nvals.get(k).as_i64() ?? 0
+                                        if nid > 0 && rank > 0 { nodes.insert(nid, rank) }
+                                    }
+                                }
+                                if !nodes.is_empty() { by_sub.insert(sub_id, move nodes) }
+                            }
+                            if !by_sub.is_empty() { st.charTraits.insert(ac.name.clone(), move by_sub) }
+                        }
+                    }
+                    _ => {}
                 }
-                if !by_sub.is_empty() { st.charTraits.insert(cname.clone(), move by_sub) }
             }
         }
     }
