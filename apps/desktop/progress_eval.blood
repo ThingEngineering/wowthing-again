@@ -1,0 +1,775 @@
+namespace wowthing
+
+// Unified character model and evaluator for manual.json progressSets,
+// mirroring apps/frontend/utils/get-progress.ts and ProgressTableBodyRaidSkip.svelte.
+struct EvalQuestProgress {
+    status: i64 = 0
+    have: i64 = 0
+    need: i64 = 0
+    expires: i64 = 0
+    name: str = ""
+}
+
+struct EvalCharacter {
+    id: str = ""
+    name: str = ""
+    area: str = "eu"
+    realmSlug: str = ""
+    level: i64 = 0
+    classId: i64 = 0
+    raceId: i64 = 0
+    faction: str = ""
+    covenantId: i64 = 0
+    honorLevel: i64 = 0
+    scannedAt: i64 = 0
+    dailyReset: i64 = 0
+    weeklyReset: i64 = 0
+    completedQuests: Map<i64, bool> = Map.new<i64, bool>()
+    progressQuests: Map<str, EvalQuestProgress> = Map.new<str, EvalQuestProgress>()
+    achievements: Map<i64, bool> = Map.new<i64, bool>()
+    criteria: Map<i64, i64> = Map.new<i64, i64>()
+    currencies: Map<i64, i64> = Map.new<i64, i64>()
+    items: Map<i64, i64> = Map.new<i64, i64>()
+    knownSpells: Map<i64, bool> = Map.new<i64, bool>()
+    professions: Map<i64, Map<i64, i64>> = Map.new<i64, Map<i64, i64>>()
+}
+
+struct EvalAccount {
+    source: str = ""
+    area: str = "eu"
+    anyCompletedQuests: Map<i64, bool> = Map.new<i64, bool>()
+    anyActiveWeeklyQuests: Map<i64, bool> = Map.new<i64, bool>()
+    achievements: Map<i64, bool> = Map.new<i64, bool>()
+    honorLevel: i64 = 0
+    chars: Vec<EvalCharacter> = []
+}
+
+struct ProgressSource {
+    mode: str = "--account"
+    value: str = ""
+    area: str = "eu"
+    charFilter: str = ""
+}
+
+priv struct ProgressCatalog {
+    campaigns: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
+    questLines: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
+    questLineNames: Map<i64, str> = Map.new<i64, str>()
+    questNames: Map<i64, str> = Map.new<i64, str>()
+    classSlugs: Map<i64, str> = Map.new<i64, str>()
+    raceSlugs: Map<i64, str> = Map.new<i64, str>()
+}
+
+priv fn armor_type_for_class(class_id: i64) -> str {
+    match class_id {
+        5 | 8 | 9 => "cloth"
+        4 | 10 | 11 | 12 => "leather"
+        3 | 7 | 13 => "mail"
+        1 | 2 | 6 => "plate"
+        _ => ""
+    }
+}
+
+priv fn faction_slug(raw: str) -> str {
+    let low = raw.lower()
+    if low == "alliance" || low == "0" { return "alliance" }
+    if low == "horde" || low == "1" { return "horde" }
+    ""
+}
+
+priv fn add_completed_list(mut target: Map<i64, bool>, list: std.json.Value) {
+    if list is .List { items } {
+        for i in 0..items.len() {
+            let id = items.get(i).as_i64() ?? 0
+            if id > 0 { target.insert(id, true) }
+        }
+    }
+}
+
+priv fn merge_collector_owner(mut ch: EvalCharacter, owner: std.json.Value) {
+    let data = jget(owner, "data")
+    let scanned = jget(owner, "scanned")
+    let best_scan = ch.scannedAt
+    if scanned is .Object { values, .. } {
+        for i in 0..values.len() {
+            let ts = values.get(i).as_i64() ?? 0
+            if ts > best_scan { best_scan = ts }
+        }
+    }
+    let char_row = jget(data, "character")
+    if ch.level == 0 { ch.level = number(char_row, "level") }
+    if number(char_row, "seen") > best_scan { best_scan = number(char_row, "seen") }
+    if best_scan > ch.scannedAt { ch.scannedAt = best_scan }
+    let dr = number(data, "dailyReset")
+    if dr > 0 { ch.dailyReset = dr }
+    let wr = number(char_row, "reset")
+    if wr > 0 { ch.weeklyReset = wr }
+    let hl = number(data, "honorLevel")
+    if hl > ch.honorLevel { ch.honorLevel = hl }
+
+    add_completed_list(mut ch.completedQuests, jget(data, "completedQuestsSquish"))
+    if jget(data, "questsV2") is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let qid = literal(keys.get(i))
+            if qid > 0 { ch.completedQuests.insert(qid, true) }
+        }
+    }
+    if jget(data, "progressQuests") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            let row = values.get(i)
+            let have: i64 = 0
+            let need: i64 = 0
+            if jget(row, "objectives") is .List { items: objs } {
+                for j in 0..objs.len() {
+                    let obj = objs.get(j)
+                    have += number(obj, "have")
+                    need += number(obj, "need")
+                }
+            }
+            ch.progressQuests.insert(key.clone(), EvalQuestProgress {
+                status: number(row, "status"),
+                have,
+                need,
+                expires: number(row, "expires"),
+                name: field_text(row, "name"),
+            })
+        }
+    }
+    if jget(data, "currencies") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let cid = literal(keys.get(i))
+            if cid > 0 { ch.currencies.insert(cid, number(values.get(i), "quantity")) }
+        }
+    }
+    if jget(jget(data, "items"), "countByItemId") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let iid = literal(keys.get(i))
+            let qty = values.get(i).as_i64() ?? 0
+            if iid > 0 && qty > 0 { ch.items.insert(iid, qty) }
+        }
+    }
+    if jget(data, "achievements") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let aid = literal(keys.get(i))
+            if aid > 0 && (jget(values.get(i), "earned").as_bool() ?? false) { ch.achievements.insert(aid, true) }
+        }
+    }
+    if jget(data, "professions") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let pid = literal(keys.get(i))
+            if pid <= 0 { continue }
+            let tiers = ch.professions.get(pid) ?? Map.new<i64, i64>()
+            if values.get(i) is .Object { keys: tkeys, values: tvals } {
+                for j in 0..tkeys.len() {
+                    let tid = literal(tkeys.get(j))
+                    if tid > 0 { tiers.insert(tid, number(tvals.get(j), "currentSkill")) }
+                }
+            }
+            ch.professions.insert(pid, move tiers)
+        }
+    }
+    if jget(data, "knownSpells") is .List { items: spells } {
+        for i in 0..spells.len() {
+            let sid = spells.get(i).as_i64() ?? 0
+            if sid > 0 { ch.knownSpells.insert(sid, true) }
+        }
+    }
+}
+
+priv fn eval_char_from_bnet(snap: std.json.Value) -> EvalCharacter {
+    let summary = jget(snap, "summary")
+    let data = jget(snap, "data")
+    let bid = number(summary, "blizzardId")
+    let area = field_text(summary, "region")
+    let ch = EvalCharacter {
+        id: "bnet-$area-$bid",
+        name: field_text(summary, "name"),
+        area: if area.is_empty() { "eu" } else { move area },
+        realmSlug: field_text(summary, "realmSlug"),
+        level: number(summary, "level"),
+        classId: number(summary, "classId"),
+        raceId: number(summary, "raceId"),
+        faction: faction_slug(field_text(summary, "faction")),
+        covenantId: number(summary, "covenantId"),
+        scannedAt: number(snap, "syncedAt"),
+    }
+    add_completed_list(mut ch.completedQuests, jget(jget(data, "quests"), "completed"))
+    if jget(jget(data, "achievements"), "earned") is .Object { keys, .. } {
+        for i in 0..keys.len() {
+            let id = literal(keys.get(i))
+            if id > 0 { ch.achievements.insert(id, true) }
+        }
+    }
+    if jget(jget(data, "achievements"), "criteria") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let id = literal(keys.get(i))
+            let pair = values.get(i)
+            let amt = element(pair, 0).as_i64() ?? 0
+            let done = element(pair, 1).as_bool() ?? false
+            if id > 0 { ch.criteria.insert(id, if done && amt == 0 { 1 } else { amt }) }
+        }
+    }
+    if jget(jget(data, "equipment"), "slots") is .Object { values, .. } {
+        for i in 0..values.len() {
+            let iid = number(values.get(i), "itemId")
+            if iid > 0 { ch.items.insert(iid, (ch.items.get(iid) ?? 0) + 1) }
+        }
+    }
+    if jget(jget(data, "professions"), "professions") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let pid = literal(keys.get(i))
+            if pid <= 0 { continue }
+            let tiers = Map.new<i64, i64>()
+            if jget(values.get(i), "tiers") is .Object { keys: tkeys, values: tvals } {
+                for j in 0..tkeys.len() {
+                    let tid = literal(tkeys.get(j))
+                    if tid > 0 { tiers.insert(tid, number(tvals.get(j), "currentSkill")) }
+                }
+            }
+            ch.professions.insert(pid, move tiers)
+        }
+    }
+    move ch
+}
+
+priv fn eval_matches_filter(ch: EvalCharacter, filter: str) -> bool {
+    let f = filter.trim()
+    if f.is_empty() { return true }
+    let low = f.lower()
+    ch.id.lower() == low || ch.name.lower() == low || ch.realmSlug == low || ch.id.ends_with("-$f")
+}
+
+priv fn finalize_account(mut acc: EvalAccount, now: i64) {
+    for ch in acc.chars {
+        if ch.honorLevel > acc.honorLevel { acc.honorLevel = ch.honorLevel }
+        for aid in ch.achievements.keys_view() { acc.achievements.insert(aid, true) }
+        let wk_exp = if ch.scannedAt > 0 { next_weekly_reset(ch.scannedAt, ch.area, ch.weeklyReset) } else { now + 1 }
+        let fresh_week = wk_exp > now
+        for qid in ch.completedQuests.keys_view() {
+            acc.anyCompletedQuests.insert(qid, true)
+            if fresh_week { acc.anyActiveWeeklyQuests.insert(qid, true) }
+        }
+    }
+}
+
+fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let acc = EvalAccount { area: src.area.clone() }
+    if src.mode == "--bnet" {
+        acc.source = "Battle.net"
+        acc.area = src.value.clone()
+        let snaps = load_synced_chars(root, src.value)?
+        if snaps.is_empty() { fail .Empty }
+        // Optional Collector fusion: enrich Battle.net characters with Collector scans when matched by GUID.
+        let collector_by_guid = Map.new<str, std.json.Value>()
+        let col_report: Option<std.json.Value> = try report(root, "all", "", now)
+        if col_report is .Some(rep) && jget(rep, "owners") is .List { items } {
+            for i in 0..items.len() {
+                let o = items.get(i)
+                let key = field_text(o, "owner")
+                if key.starts_with("Player-") { collector_by_guid.insert(key, o.clone()) }
+            }
+        }
+        let guid_by_bid = Map.new<i64, str>()
+        let prof: Option<std.json.Value> = try profile_report(root, src.value)
+        if prof is .Some(pr) && jget(pr, "characters") is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let guid = field_text(row, "collectorGuid")
+                let bid = number(row, "blizzardId")
+                if !guid.is_empty() && bid > 0 { guid_by_bid.insert(bid, move guid) }
+            }
+        }
+        for snap in snaps {
+            let ch = eval_char_from_bnet(snap)
+            let bid = number(jget(snap, "summary"), "blizzardId")
+            let guid = guid_by_bid.get(bid) ?? ""
+            if !guid.is_empty() && collector_by_guid.lookup(guid) is .Some(owner_data) {
+                merge_collector_owner(mut ch, owner_data)
+            }
+            acc.chars.push(move ch)
+        }
+        finalize_account(mut acc, now)
+        return move acc
+    }
+    if src.mode == "--site" {
+        acc.source = "WoWthing Web"
+        let doc = site_file(src.value, SiteQuery { topic: "all" })?
+        if jget(doc, "characters") is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let d = jget(row, "data")
+                let ch = EvalCharacter {
+                    id: "site-${number(row, "siteId")}",
+                    name: field_text(d, "name"),
+                    area: src.area.clone(),
+                    level: number(d, "level"),
+                    classId: number(d, "classId"),
+                    raceId: number(d, "raceId"),
+                    faction: faction_slug("${number(d, "faction")}"),
+                    scannedAt: now,
+                }
+                add_completed_list(mut ch.completedQuests, jget(d, "completedQuests"))
+                acc.chars.push(move ch)
+            }
+        }
+        finalize_account(mut acc, now)
+        return move acc
+    }
+    acc.source = "WoWthing Collector"
+    let rep = report(root, "all", src.value, now)?
+    if jget(rep, "owners") is .List { items } {
+        for i in 0..items.len() {
+            let o = items.get(i)
+            let key = field_text(o, "owner")
+            if !key.starts_with("Player-") { continue }
+            let ch = EvalCharacter {
+                id: key.clone(),
+                name: field_text(o, "name"),
+                area: src.area.clone(),
+            }
+            merge_collector_owner(mut ch, o)
+            acc.chars.push(move ch)
+        }
+    }
+    if acc.chars.is_empty() { fail .Empty }
+    finalize_account(mut acc, now)
+    move acc
+}
+
+priv fn load_progress_catalog(folder: str) -> ProgressCatalog needs { std.sys.Fs } fails { ImportError } {
+    let cat = ProgressCatalog {}
+    let static_doc = catalog_files(folder, "static")?
+    if jget(static_doc, "rawCampaigns") is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let cid = row_num(row, 0)
+            let qls = Vec.new<i64>()
+            if element(row, 1) is .List { items: qitems } {
+                for j in 0..qitems.len() {
+                    let qid = qitems.get(j).as_i64() ?? 0
+                    if qid > 0 { qls.push(qid) }
+                }
+            }
+            if cid > 0 { cat.campaigns.insert(cid, move qls) }
+        }
+    }
+    if jget(static_doc, "rawQuestLines") is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let lid = row_num(row, 0)
+            let qids = Vec.new<i64>()
+            if element(row, 1) is .List { items: qitems } {
+                for j in 0..qitems.len() {
+                    let qid = qitems.get(j).as_i64() ?? 0
+                    if qid > 0 { qids.push(qid) }
+                }
+            }
+            if lid > 0 {
+                cat.questLines.insert(lid, move qids)
+                cat.questLineNames.insert(lid, row_str(row, 2))
+            }
+        }
+    }
+    if jget(static_doc, "characterClasses") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let id = literal(keys.get(i))
+            let slug = field_text(values.get(i), "slug")
+            if id > 0 && !slug.is_empty() { cat.classSlugs.insert(id, move slug) }
+        }
+    }
+    if jget(static_doc, "characterRaces") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let id = literal(keys.get(i))
+            let slug = field_text(values.get(i), "slug")
+            if id > 0 && !slug.is_empty() { cat.raceSlugs.insert(id, move slug) }
+        }
+    }
+    let quest_rows: Option<std.json.Value> = try catalog_rows(folder, "quests")
+    if quest_rows is .Some(qr) && qr is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let qid = number(row, "id")
+            let name = field_text(row, "name")
+            if qid > 0 && !name.is_empty() { cat.questNames.insert(qid, move name) }
+        }
+    }
+    move cat
+}
+
+priv fn has_any_quest(map: Map<i64, bool>, ids: std.json.Value) -> bool {
+    if ids is .List { items } {
+        for i in 0..items.len() {
+            let id = items.get(i).as_i64() ?? 0
+            if id > 0 && map.contains(id) { return true }
+        }
+    }
+    false
+}
+
+priv fn lookup_key(lookup: str, ch: EvalCharacter, cat: ProgressCatalog) -> str {
+    match lookup {
+        "armor" => armor_type_for_class(ch.classId)
+        "class" => cat.classSlugs.get(ch.classId) ?? ""
+        "covenant" => if ch.covenantId > 0 { "${ch.covenantId}" } else { "" }
+        "faction" => ch.faction.clone()
+        "faction-class" => {
+            let cslug = cat.classSlugs.get(ch.classId) ?? ""
+            if ch.faction.is_empty() || cslug.is_empty() { "" } else { "${ch.faction}-$cslug" }
+        }
+        "race" => cat.raceSlugs.get(ch.raceId) ?? ""
+        _ => "0"
+    }
+}
+
+priv fn eval_quest_line(qids: Vec<i64>, ch: EvalCharacter) -> (i64, i64, bool) {
+    let total = qids.len().to_i64()
+    if total == 0 { return (0, 0, false) }
+    let have: i64 = 0
+    let last_done = false
+    for i in 0..qids.len() {
+        let done = ch.completedQuests.contains(qids[i])
+        if done { have += 1 }
+        if i + 1 == qids.len() { last_done = done }
+    }
+    (have, total, last_done)
+}
+
+priv fn eval_raid_skip(group: std.json.Value, ch: EvalCharacter, acc: EvalAccount) -> std.json.Value {
+    let per_char = match field_text(group, "iconText") {
+        "CN" | "SoD" | "SFO" | "ADH" | "ASC" | "VoI" => true
+        _ => false
+    }
+    let data = jget(group, "data")
+    let diffs = ["mythic", "heroic", "normal"]
+    let done_map = Map.new<str, bool>()
+    let prev_done = false
+    let details = std.json.object()
+    for diff in diffs {
+        let entry = element(jget(data, diff), 0)
+        let qid = element(jget(entry, "ids"), 0).as_i64() ?? 0
+        let name_key = field_text(entry, "name")
+        let done = if qid > 0 { ch.completedQuests.contains(qid) } else { false }
+        let pq_key = if qid > 0 { "q$qid" } else { name_key.clone() }
+        let pq: Option<EvalQuestProgress> = try ch.progressQuests.get(pq_key)
+        if !done && pq is .Some(p) && p.status == 2 { done = true }
+        if !done {
+            if !per_char && qid > 0 { done = acc.anyCompletedQuests.contains(qid) }
+            else if per_char { done = prev_done }
+        }
+        prev_done = done
+        done_map.insert(diff.clone(), done)
+        let d = std.json.object()
+        d.push("completed", jbool(done))
+        if pq is .Some(p) && !done {
+            d.push("inProgress", jbool(true))
+            d.push("have", jint(p.have))
+            d.push("need", jint(if p.need > 0 { p.need } else { 4 }))
+        }
+        details.push(diff, d.finish())
+    }
+    let have: i64 = 0
+    for diff in ["normal", "heroic", "mythic"] {
+        if done_map.get(diff) ?? false { have += 1 }
+    }
+    let out = std.json.object()
+    out.push("name", jget(group, "name"))
+    out.push("type", jtext("raidSkip"))
+    out.push("have", jint(have))
+    out.push("total", jint(3))
+    out.push("status", jtext(if have == 3 { "completed" } else if have > 0 { "partial" } else { "missing" }))
+    out.push("difficulties", details.finish())
+    out.finish()
+}
+
+priv fn eval_progress_group(cat_def: std.json.Value, group: std.json.Value, ch: EvalCharacter, acc: EvalAccount, cat: ProgressCatalog) -> std.json.Value {
+    let gtype = field_text(group, "type")
+    if gtype == "raidSkip" { return eval_raid_skip(group, ch, acc) }
+    let min_cat = number(cat_def, "minimumLevel")
+    let min_grp = number(group, "minimumLevel")
+    let cat_req = jget(cat_def, "requiredQuestIds")
+    let grp_req = jget(group, "requiredQuestIds")
+    let eligible = ch.level >= min_cat && ch.level >= min_grp
+        && (cat_req.len() == 0 || has_any_quest(ch.completedQuests, cat_req))
+        && (grp_req.len() == 0 || has_any_quest(ch.completedQuests, grp_req))
+    let out = std.json.object()
+    out.push("name", jget(group, "name"))
+    out.push("type", jtext(gtype))
+    if !eligible {
+        out.push("eligible", jbool(false))
+        out.push("have", jint(0))
+        out.push("total", jint(0))
+        out.push("status", jtext("ineligible"))
+        return out.finish()
+    }
+    let key = lookup_key(field_text(group, "lookup"), ch, cat)
+    let raw_rows = jget(jget(group, "data"), key)
+    let .List { items } = raw_rows else {
+        out.push("have", jint(0))
+        out.push("total", jint(0))
+        out.push("status", jtext("unavailable"))
+        return out.finish()
+    }
+    if items.len() == 0 {
+        out.push("have", jint(0))
+        out.push("total", jint(0))
+        out.push("status", jtext("unavailable"))
+        return out.finish()
+    }
+    let have: i64 = 0
+    let in_prog: i64 = 0
+    let total: i64 = 0
+    let missing_req = false
+    let results = std.buf.new<std.json.Value>()
+
+    if gtype == "campaign" {
+        let camp_id = element(jget(items.get(0), "ids"), 0).as_i64() ?? 0
+        let ql_ids = cat.campaigns.get(camp_id) ?? Vec.new<i64>()
+        for lid in ql_ids {
+            let qids = cat.questLines.get(lid) ?? Vec.new<i64>()
+            let (qh, qt, done) = eval_quest_line(qids, ch)
+            total += if ql_ids.len() == 1 { qt } else { 1 }
+            have += if ql_ids.len() == 1 { qh } else if done { 1 } else { 0 }
+            let row = std.json.object()
+            row.push("questLineId", jint(lid))
+            row.push("name", jtext(cat.questLineNames.get(lid) ?? "QuestLine #$lid"))
+            row.push("have", jint(qh))
+            row.push("total", jint(qt))
+            row.push("completed", jbool(done))
+            results.push(row.finish())
+        }
+    } else if gtype == "questline" {
+        for i in 0..items.len() {
+            let lid = element(jget(items.get(i), "ids"), 0).as_i64() ?? 0
+            let qids = cat.questLines.get(lid) ?? Vec.new<i64>()
+            let (qh, qt, done) = eval_quest_line(qids, ch)
+            total += qt
+            have += qh
+            let row = std.json.object()
+            row.push("questLineId", jint(lid))
+            row.push("name", jtext(cat.questLineNames.get(lid) ?? "QuestLine #$lid"))
+            row.push("have", jint(qh))
+            row.push("total", jint(qt))
+            row.push("completed", jbool(done))
+            results.push(row.finish())
+        }
+    } else if gtype == "dragon-racing" {
+        for i in 0..items.len() {
+            let entry = items.get(i)
+            let cid = element(jget(entry, "ids"), 0).as_i64() ?? 0
+            let best = ch.currencies.get(cid) ?? 0
+            let parts = field_text(entry, "description").split(" ")
+            let silver = if parts.len() >= 1 { literal(parts[0]) * 1000 } else { 0 }
+            let gold = if parts.len() >= 2 { literal(parts[1]) * 1000 } else { 0 }
+            total += 3
+            let medals: i64 = 0
+            if best > 0 {
+                medals = 1
+                if silver > 0 && best <= silver { medals = 2 }
+                if gold > 0 && best <= gold { medals = 3 }
+            }
+            have += medals
+            let row = std.json.object()
+            row.push("name", jget(entry, "name"))
+            row.push("currencyId", jint(cid))
+            row.push("bestMs", jint(best))
+            row.push("medals", jint(medals))
+            results.push(row.finish())
+        }
+    } else {
+        for i in 0..items.len() {
+            let entry = items.get(i)
+            let name = field_text(entry, "name")
+            if name == "separator" { continue }
+            total += 1
+            let ids = jget(entry, "ids")
+            let first_id = element(ids, 0).as_i64() ?? 0
+            let dtype = number(entry, "type")
+            let val = number(entry, "value")
+            let done = false
+            let started = false
+            if gtype == "quest" {
+                done = has_any_quest(ch.completedQuests, ids)
+                if !done && first_id > 0 && ch.progressQuests.contains("q$first_id") { started = true }
+            } else if gtype == "accountQuest" {
+                done = has_any_quest(acc.anyCompletedQuests, ids)
+                if !done && first_id > 0 && ch.progressQuests.contains("q$first_id") { started = true }
+            } else if gtype == "item" {
+                if ids is .List { items: iids } {
+                    for j in 0..iids.len() {
+                        if (ch.items.get(iids.get(j).as_i64() ?? 0) ?? 0) > 0 { done = true }
+                    }
+                }
+            } else if gtype == "mixed" {
+                match dtype {
+                    0 => {
+                        done = has_any_quest(ch.completedQuests, ids)
+                        if !done && first_id > 0 && ch.progressQuests.contains("q$first_id") { started = true }
+                    }
+                    1 | 3 => done = acc.achievements.contains(first_id) || ch.achievements.contains(first_id)
+                    2 => done = (ch.criteria.get(first_id) ?? 0) >= (if val > 0 { val } else { 1 })
+                    5 => {
+                        let pq: Option<EvalQuestProgress> = try ch.progressQuests.get("q$val")
+                        if pq is .Some(p) { done = p.status == 2; started = p.status == 1 }
+                    }
+                    8 => done = true
+                    9 => done = acc.honorLevel >= val
+                    11 => done = has_any_quest(acc.anyCompletedQuests, ids)
+                    12 => {
+                        if ids is .List { items: iids } {
+                            for j in 0..iids.len() {
+                                if (ch.items.get(iids.get(j).as_i64() ?? 0) ?? 0) > 0 { done = true }
+                            }
+                        }
+                    }
+                    13 => done = ch.knownSpells.contains(first_id)
+                    14 => {
+                        let qids = cat.questLines.get(first_id) ?? Vec.new<i64>()
+                        let (_, _, last) = eval_quest_line(qids, ch)
+                        done = last
+                    }
+                    15 => {
+                        if ids is .List { items: qlist } && qlist.len() > 0 {
+                            let last_id = qlist.get(qlist.len() - 1).as_i64() ?? 0
+                            done = last_id > 0 && ch.completedQuests.contains(last_id)
+                        }
+                    }
+                    _ => ()
+                }
+            }
+            if done { have += 1 }
+            else {
+                if started { in_prog += 1 }
+                if jget(entry, "required").as_bool() ?? false { missing_req = true }
+            }
+            let label = if !name.is_empty() { move name }
+                else if first_id > 0 && cat.questNames.lookup(first_id) is .Some(qname) { move qname }
+                else if first_id > 0 { "Quest #$first_id" }
+                else { "" }
+            let row = std.json.object()
+            row.push("name", jtext(label))
+            row.push("status", jtext(if done { "completed" } else if started { "inProgress" } else { "notStarted" }))
+            if first_id > 0 { row.push("id", jint(first_id)) }
+            results.push(row.finish())
+        }
+    }
+
+    let status = if total == 0 { "empty" }
+        else if have >= total { "completed" }
+        else if have > 0 || in_prog > 0 { "partial" }
+        else { "notStarted" }
+    out.push("have", jint(have))
+    out.push("inProgress", jint(in_prog))
+    out.push("total", jint(total))
+    out.push("missingRequired", jbool(missing_req))
+    out.push("status", jtext(status))
+    out.push("items", .List { items: move results })
+    out.finish()
+}
+
+fn list_progress_categories(root: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let c = active_catalog(root)?
+    let sets = catalog_data(c.folder(root), "manual", "progressSets")?
+    let list = std.buf.new<std.json.Value>()
+    let section = ""
+    if sets is .List { items: chunks } {
+        for i in 0..chunks.len() {
+            if chunks.get(i) is .List { items: cats } {
+                for j in 0..cats.len() {
+                    let cat = cats.get(j)
+                    if !cat.is_object() { continue }
+                    let groups = jget(cat, "groups")
+                    if groups.len() == 0 {
+                        section = field_text(cat, "slug")
+                        continue
+                    }
+                    let row = std.json.object()
+                    row.push("section", jtext(section))
+                    row.push("slug", jget(cat, "slug"))
+                    row.push("name", jget(cat, "name"))
+                    row.push("minimumLevel", jint(number(cat, "minimumLevel")))
+                    row.push("groups", jint(groups.len().to_i64()))
+                    list.push(row.finish())
+                }
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("locale", jtext(c.locale))
+    out.push("count", jint(list.len().to_i64()))
+    out.push("categories", .List { items: move list })
+    out.finish()
+}
+
+fn eval_progress_report(root: str, slug: str, src: ProgressSource, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if slug.is_empty() { fail .Invalid }
+    let c = active_catalog(root)?
+    let folder = c.folder(root)
+    let sets = catalog_data(folder, "manual", "progressSets")?
+    let pcat = load_progress_catalog(folder)?
+    let acc = load_eval_account(root, src, now)?
+    let want = slug.lower()
+    let matched_cats = Vec.new<std.json.Value>()
+    let section = ""
+    if sets is .List { items: chunks } {
+        for i in 0..chunks.len() {
+            if chunks.get(i) is .List { items: cats } {
+                for j in 0..cats.len() {
+                    let cat = cats.get(j)
+                    if !cat.is_object() { continue }
+                    let groups = jget(cat, "groups")
+                    if groups.len() == 0 { section = field_text(cat, "slug"); continue }
+                    let cslug = field_text(cat, "slug").lower()
+                    let full = if section.is_empty() { cslug.clone() } else { "$section/$cslug" }
+                    if want == "all" || cslug == want || full == want || section == want {
+                        matched_cats.push(cat.clone())
+                    }
+                }
+            }
+        }
+    }
+    if matched_cats.is_empty() { fail .Empty }
+
+    let chars_out = std.buf.new<std.json.Value>()
+    for ch in acc.chars {
+        if !eval_matches_filter(ch, src.charFilter) { continue }
+        let cats_json = std.buf.new<std.json.Value>()
+        for cat in matched_cats {
+            let groups_json = std.buf.new<std.json.Value>()
+            let c_have: i64 = 0
+            let c_total: i64 = 0
+            if jget(cat, "groups") is .List { items: groups } {
+                for k in 0..groups.len() {
+                    let g = groups.get(k)
+                    if !g.is_object() { continue }
+                    let gres = eval_progress_group(cat, g, ch, acc, pcat)
+                    c_have += number(gres, "have")
+                    c_total += number(gres, "total")
+                    groups_json.push(move gres)
+                }
+            }
+            let cobj = std.json.object()
+            cobj.push("slug", jget(cat, "slug"))
+            cobj.push("name", jget(cat, "name"))
+            cobj.push("have", jint(c_have))
+            cobj.push("total", jint(c_total))
+            cobj.push("groups", .List { items: move groups_json })
+            cats_json.push(cobj.finish())
+        }
+        let ch_obj = std.json.object()
+        ch_obj.push("owner", jtext(ch.id))
+        ch_obj.push("name", jtext(ch.name))
+        ch_obj.push("level", jint(ch.level))
+        ch_obj.push("categories", .List { items: move cats_json })
+        chars_out.push(ch_obj.finish())
+    }
+    let out = std.json.object()
+    out.push("locale", jtext(c.locale))
+    out.push("source", jtext(acc.source))
+    out.push("query", jtext(slug))
+    out.push("categoryCount", jint(matched_cats.len().to_i64()))
+    out.push("characters", .List { items: move chars_out })
+    out.finish()
+}

@@ -13,11 +13,11 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 
 | Rubrique | Disponible | À compléter pour la parité |
 | --- | --- | --- |
-| Tableau | Fenêtre, Collector et Web · personnages, guilde, or, niveau, clés, tri et filtres | Colonnes configurables, corvées et mises à jour en arrière-plan |
+| Tableau | Fenêtre, Collector et Web · personnages, guilde, or, niveau, clés, tri et filtres ; corvées hebdomadaires/quotidiennes évaluées en ligne de commande (`--tasks`) | Colonnes configurables, affichage graphique des corvées et mises à jour en arrière-plan |
 | Personnages | Fiches, équipement, statistiques, spécialisations/talents, médias (Collector, Web et Battle.net via `--bnet-char`/`--bnet-report`). Rapprochement prudent des GUID et des profils Battle.net par région, royaume et identifiant | Comparaison des améliorations et inspection graphique complète |
 | Historique | Variations à chaque relevé local et historique du site par royaume et compte | Concordance des données et agrégations par période |
 | Objets | Recherche par nom ou ID, équipement, sacs, banques, quantités, emplacements, gemmes et enchantements | Règles de stockage, restrictions et filtres avancés |
-| Métiers | Compétences, recettes connues, traits, commandes et temps de recharge | Recettes manquantes, calcul des connaissances et objectifs hebdomadaires |
+| Métiers | Compétences, recettes connues, traits, commandes, temps de recharge et corvées hebdomadaires de connaissances Midnight (`--tasks midProfessions`) | Recettes manquantes et suivi complet des arbres de spécialisation |
 | Hauts faits | Critères, acquisition, statistiques et recherche avec points et liens de succession | Arbre des critères, prérequis, points acquis et progression comparée |
 | Monnaies | Noms, soldes, plafonds, reste hebdomadaire, transferts et coûts chez les marchands | Catégories, règles par saison et équivalences objets |
 | Héritages | Catalogue, possession, niveau et prochain objet d’amélioration quand renseigné | Coûts, niveaux maximum selon l’époque et exceptions |
@@ -25,7 +25,7 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 | Verrouillages | Instances, difficultés, boss vaincus, échéances | Regroupement des difficultés et règles des anciens raids |
 | Matrice | Regroupement des personnages Web sur deux axes, professions principales et tri par niveau | Groupes de royaumes et de races, axes multiples et combinaisons vides |
 | Mythique+ | Clés, donjons, semaines, saisons, niveaux dans le temps ou hors délai, scores Battle.net et Raider.IO en direct (`--bnet-char`/`--bnet-chars`), coffre | Prévision de score et affixes régionaux dynamiques |
-| Progression | Quêtes terminées et en cours, objectifs, sorts et gouffres | Moteur des tâches par extension, dépendances et réinitialisations |
+| Progression | Quêtes terminées et en cours, objectifs, sorts, gouffres, évaluation des 140 catégories `progressSets` du catalogue (`--progress`) et moteur de corvées hebdomadaires/quotidiennes avec réinitialisations régionales UTC (`--tasks`) | Tâches personnalisées, événements/fêtes dynamiques et affichage graphique |
 | Réputations | Paliers localisés, renom, reste à obtenir, parangon et récompenses à récupérer | Exceptions par faction, bonus et filtres par extension |
 | Expéditions | Zones, coordonnées, récompenses et expiration quand fournies | Règles d’éligibilité et agrégation régionale |
 | Collections | Données de décor, métiers et collections | Artefacts, tour des Mages et complétion des familles |
@@ -45,7 +45,7 @@ La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en l
 
 ## Ce qui reste à vérifier
 
-1. **Identité et synchronisation**. La connexion OAuth Battle.net (boucle locale `127.0.0.1:49173` + mode manuel en deux étapes, PKCE S256, jetons `client_credentials`) et la synchronisation par personnage + Raider.IO (`--bnet-char`, `--bnet-chars`, `--bnet-report`) sont en place en ligne de commande. Le moteur de corvées/tâches hebdomadaires, l’intégration dans l’interface graphique et la synchronisation privée avec le site restent à développer. Les identifiants internes du site sont conservés séparément. Le rapprochement local ne modifie aucun personnage.
+1. **Identité et synchronisation**. La connexion OAuth Battle.net (boucle locale `127.0.0.1:49173` + mode manuel en deux étapes, PKCE S256, jetons `client_credentials`), la synchronisation par personnage + Raider.IO (`--bnet-char`, `--bnet-chars`, `--bnet-report`), l’évaluation des `progressSets` (`--progress`) et le moteur de corvées hebdomadaires/quotidiennes (`--tasks`) avec fusion Collector + Battle.net sont en place en ligne de commande. Les préférences locales persistantes, la complétion avancée (recettes manquantes, arbre de hauts faits, enchères sur manquants), l’intégration graphique et la synchronisation privée avec le site restent à développer. Les identifiants internes du site sont conservés séparément. Le rapprochement local ne modifie aucun personnage.
 2. **Couverture des données**. Une liste absente ou vide du Collector laisse la progression inconnue. Un export Web explicitement vide ou une réponse Battle.net vide peut établir une collection vide. Le catalogue peut être plus récent que la sauvegarde et contenir du contenu indisponible.
 3. **Comparaison avec le site**. L’import d’une vraie sauvegarde a permis de vérifier le décodage des sources et des inventaires. Il reste à comparer des relevés simultanés du même compte, avec les mêmes préférences et la même version du jeu, puis à vérifier les changements de semaine et les comptes multiples.
 4. **Réseau et plateformes**. Les tests automatisés utilisent des exemples locaux et vérifient les deux exécutables. Les requêtes authentifiées et les marchés dépassant 64 Mio restent à valider ou à adapter. Les nouveaux écrans viendront après le travail fonctionnel.

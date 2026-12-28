@@ -1,0 +1,81 @@
+namespace wowthing
+
+// Regional daily, weekly, and bi-weekly reset timers in UTC,
+// matching apps/frontend/data/region.ts and utils/get-next-reset.ts.
+// ISO weekday: Monday = 1 .. Sunday = 7. Unix epoch (1970-01-01) was Thursday (4).
+fn utc_weekday(ts: i64) -> i64 {
+    let days = if ts >= 0 { ts / 86400 } else { (ts - 86399) / 86400 }
+    let rem = (days + 3) % 7
+    (if rem < 0 { rem + 7 } else { rem }) + 1
+}
+
+priv fn daily_reset_hour(area: str) -> i64 {
+    if area == "eu" { 7 } else { 15 }
+}
+
+priv fn weekly_reset_day_hour(area: str) -> (i64, i64) {
+    if area == "eu" { (3, 7) } else { (2, 15) }
+}
+
+priv fn biweekly_reset_day_hour(area: str) -> (i64, i64) {
+    if area == "eu" { (6, 19) } else { (5, 3) }
+}
+
+fn next_daily_reset(from_ts: i64, area: str, char_reset: i64) -> i64 {
+    if char_reset > 0 {
+        let r = char_reset
+        if r <= from_ts {
+            let step = ((from_ts - r) / 86400) + 1
+            r += step * 86400
+        }
+        return r
+    }
+    let hour = daily_reset_hour(area)
+    let day_start = if from_ts >= 0 { (from_ts / 86400) * 86400 } else { ((from_ts - 86399) / 86400) * 86400 }
+    let reset = day_start + hour * 3600
+    if from_ts >= reset { reset + 86400 } else { reset }
+}
+
+priv fn next_weekday_reset(from_ts: i64, reset_day: i64, reset_hour: i64) -> i64 {
+    let day_start = if from_ts >= 0 { (from_ts / 86400) * 86400 } else { ((from_ts - 86399) / 86400) * 86400 }
+    let reset = day_start + reset_hour * 3600
+    if from_ts >= reset { reset += 86400 }
+    let wd = utc_weekday(reset)
+    let delta = if wd < reset_day { reset_day - wd } else if wd > reset_day { 7 - wd + reset_day } else { 0 }
+    reset + delta * 86400
+}
+
+fn next_weekly_reset(from_ts: i64, area: str, char_reset: i64) -> i64 {
+    if char_reset > 0 {
+        let r = char_reset
+        if r <= from_ts {
+            let step = ((from_ts - r) / 604800) + 1
+            r += step * 604800
+        }
+        return r
+    }
+    let (day, hour) = weekly_reset_day_hour(area)
+    next_weekday_reset(from_ts, day, hour)
+}
+
+fn next_biweekly_reset(from_ts: i64, area: str) -> i64 {
+    let (day, hour) = biweekly_reset_day_hour(area)
+    let bi = next_weekday_reset(from_ts, day, hour)
+    let wk = next_weekly_reset(from_ts, area, 0)
+    if bi < wk { bi } else { wk }
+}
+
+fn reset_schedule(area: str, now: i64) -> std.json.Value {
+    let daily = next_daily_reset(now, area, 0)
+    let weekly = next_weekly_reset(now, area, 0)
+    let biweekly = next_biweekly_reset(now, area)
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("now", jint(now))
+    out.push("nextDailyReset", jint(daily))
+    out.push("nextWeeklyReset", jint(weekly))
+    out.push("nextBiWeeklyReset", jint(biweekly))
+    out.push("secondsUntilDaily", jint(std.num.max<i64>(0, daily - now)))
+    out.push("secondsUntilWeekly", jint(std.num.max<i64>(0, weekly - now)))
+    out.finish()
+}

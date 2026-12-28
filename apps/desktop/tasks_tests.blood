@@ -1,0 +1,120 @@
+namespace wowthing
+
+test "regional daily, weekly and bi-weekly reset timers match EU and US UTC schedules" {
+    // 2026-12-28 00:00:00 UTC is Monday (1798416000).
+    let mon_midnight: i64 = 1798416000
+    assert utc_weekday(0) == 4
+    assert utc_weekday(mon_midnight) == 1
+
+    // EU: daily 07:00 UTC, weekly Wednesday 07:00 UTC, biweekly Saturday 19:00 UTC.
+    let mon_06 = mon_midnight + 6 * 3600
+    let mon_08 = mon_midnight + 8 * 3600
+    assert next_daily_reset(mon_06, "eu", 0) == mon_midnight + 7 * 3600
+    assert next_daily_reset(mon_08, "eu", 0) == mon_midnight + 31 * 3600
+    assert next_weekly_reset(mon_08, "eu", 0) == mon_midnight + 2 * 86400 + 7 * 3600
+
+    // Wednesday 06:59 UTC -> Wednesday 07:00 UTC; Wednesday 07:00 UTC -> next Wednesday 07:00 UTC.
+    let wed_0659 = mon_midnight + 2 * 86400 + 7 * 3600 - 60
+    let wed_0700 = mon_midnight + 2 * 86400 + 7 * 3600
+    assert next_weekly_reset(wed_0659, "eu", 0) == wed_0700
+    assert next_weekly_reset(wed_0700, "eu", 0) == wed_0700 + 604800
+    assert next_biweekly_reset(wed_0700, "eu") == mon_midnight + 5 * 86400 + 19 * 3600
+
+    // US: daily 15:00 UTC, weekly Tuesday 15:00 UTC.
+    assert next_weekly_reset(mon_08, "us", 0) == mon_midnight + 86400 + 15 * 3600
+    // Explicit character reset advances in exact 7-day steps.
+    assert next_weekly_reset(wed_0700, "eu", wed_0700 - 604800) == wed_0700 + 604800
+}
+
+test "progressSets evaluator handles campaigns, questlines, raid skips, dragon racing, lookups and mixed criteria" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-prog-")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+
+        let cat = "$root/cat"
+        std.sys.Fs.make_dir_all(cat)?
+        std.sys.write_text("$cat/static.json", r#"{"rawMounts":[[6,2,458,"Pony",[901]]],"rawPets":[[47,2,2,2,1,2,"Bird",[1]]],"rawToys":[[1,0,500,"Orb"]],"rawCurrencies":[[2003,250,0,0,1000,0,0,0,"Token",""]],"rawReputations":[[72,0,0,0,0,0,0,0,false,"City",[],[42000]]],"reputationTiers":{"0":{"names":["Friendly"],"minValues":[3000]}},"rawTransmogSets":[[2,"Set",128,1,1,[[0,1234]]]],"rawRealms":[[42,3,200,"Realm","example","enUS"]],"rawChallengeDungeons":[[503,10,101,"Cave",[1800,1440,1080]]],"instancesRaw":[[12,10,"Keep","K"]],"characterClasses":{"8":{"id":8,"name":"Mage","slug":"mage"}},"characterRaces":{"1":{"id":1,"name":"Human","slug":"human"}},"characterSpecializations":{"62":{"id":62,"name":"Arcane","classId":8}},"heirlooms":[{"id":1,"itemId":1234,"upgradeItemIds":[101]}],"illusions":{"2":{"id":2,"enchantmentId":203,"name":"Fire"}},"rawProfessions":[[164,0,"Blacksmithing","bs"]],"rawCampaigns":[[235,[5811],"Midnight Intro"]],"rawQuestLines":[[5811,[100,101],"Opening Chapter"]]}"#)?
+        std.sys.write_text("$cat/item.json", r#"{"rawItems":[[1234,0,0,0,0,4,0,0,11,266,0,0,[],[10,0]]],"names":["Gem"],"classIdSubclassIdInventoryTypes":[[4,1,8]]}"#)?
+        std.sys.write_text("$cat/quest.json", r#"{"rawQuests":[[100,0,1,2,10,80,"Start"],[101,0,1,2,10,80,"Finish"]]}"#)?
+        std.sys.write_text("$cat/achievement.json", r#"{"achievementRaw":[[6,92,2050,-1,0,0,22,10,0,0,"Desc","Ach",""]],"categories":[{"id":92,"name":"Levels"}]}"#)?
+        std.sys.write_text("$cat/db.json", r#"{"rawThings":[[1,1,10,100,0,0,0,0,"Thing",0,0,0,0,[],[]]]}"#)?
+        std.sys.write_text("$cat/manual.json", r#"{"progressSets":[[{"slug":"midnight","name":"Midnight","groups":[]},{"slug":"120-storyline","name":"[12.0] Storyline","minimumLevel":80,"requiredQuestIds":[],"groups":[{"name":"Intro Campaign","type":"campaign","lookup":"none","data":{"0":[{"ids":[235],"name":"","type":0}]}},{"name":"Class Check","type":"mixed","lookup":"class","data":{"mage":[{"ids":[6],"name":"Ach","type":1},{"ids":[100],"name":"","type":0},{"ids":[5811],"name":"QL","type":14}]}},{"name":"Race Check","type":"dragon-racing","lookup":"none","data":{"0":[{"ids":[2977],"description":"80 75","name":"Track","type":0}]}},{"name":"Castle Skip","type":"raidSkip","iconText":"CN","data":{"normal":[{"ids":[62054],"name":"","type":0}],"heroic":[{"ids":[62055],"name":"","type":0}],"mythic":[{"ids":[62056],"name":"","type":0}]}}]}]],"rawSharedVendors":[[55,"Vendor",[],{},[],[]]],"rawZoneMapSets":[[]],"rawCustomizationCategories":[[]]}"#)?
+        std.sys.write_text("$cat/journal.json", r#"{"tiers":[{"id":1,"name":"T","instances":[]}]}"#)?
+        std.sys.write_text("$cat/itemmodifiedappearance.csv", "ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum,Flags\n1,1234,0,10,0,1,0\n")?
+
+        let ch_src = "$root/ch1"
+        std.sys.Fs.make_dir_all(ch_src)?
+        std.sys.write_text("$ch_src/character.json", r#"{"id":2801,"name":"Étoile","gender":{"type":"FEMALE"},"faction":{"type":"ALLIANCE"},"race":{"id":1},"character_class":{"id":8},"realm":{"id":42,"slug":"example"},"level":90,"average_item_level":310,"equipped_item_level":310}"#)?
+        std.sys.write_text("$ch_src/achievements.json", r#"{"total_quantity":1,"total_points":10,"achievements":[{"id":6,"completed_timestamp":1700000000000}]}"#)?
+        std.sys.write_text("$ch_src/quests.json", r#"{"quests":[{"id":100},{"id":101},{"id":62056}]}"#)?
+
+        let _ = sync_catalog(root, cat, "enUS")?
+        let _ = bnet_sync_char(root, CharTarget { area: "eu", realmSlug: "example", name: "Étoile", folder: ch_src })?
+
+        let cats = list_progress_categories(root)?
+        assert number(cats, "count") == 1 && at_path(cats, "categories/0/slug") == jtext("120-storyline")
+
+        let now: i64 = 1798449600
+        let rep = eval_progress_report(root, "120-storyline", ProgressSource { mode: "--bnet", value: "eu", area: "eu" }, now)?
+        assert at_path(rep, "characters/0/categories/0/groups/0/have") == jint(2)
+        assert at_path(rep, "characters/0/categories/0/groups/0/total") == jint(2)
+        assert at_path(rep, "characters/0/categories/0/groups/0/status") == jtext("completed")
+        assert at_path(rep, "characters/0/categories/0/groups/1/have") == jint(3)
+        // CN raidSkip cascades mythic (62056) down to heroic and normal (3/3).
+        assert at_path(rep, "characters/0/categories/0/groups/3/have") == jint(3)
+        assert at_path(rep, "characters/0/categories/0/groups/3/status") == jtext("completed")
+    }
+}
+
+test "chore task engine enforces weekly reset expiry, account-wide sync, unlocks and Midnight professions" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-tasks-")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+
+        let ch1 = "$root/ch1"
+        std.sys.Fs.make_dir_all(ch1)?
+        std.sys.write_text("$ch1/character.json", r#"{"id":2801,"name":"Main","gender":{"type":"FEMALE"},"faction":{"type":"ALLIANCE"},"race":{"id":1},"character_class":{"id":8},"realm":{"id":42,"slug":"example"},"level":90,"average_item_level":315,"equipped_item_level":315}"#)?
+        std.sys.write_text("$ch1/quests.json", r#"{"quests":[{"id":89507},{"id":93751},{"id":93086},{"id":93168},{"id":93690},{"id":95127}]}"#)?
+        std.sys.write_text("$ch1/professions.json", r#"{"primaries":[{"profession":{"id":171},"tiers":[{"tier":{"id":2906},"skill_points":40,"max_skill_points":100,"known_recipes":[]}]}]}"#)?
+
+        let ch2 = "$root/ch2"
+        std.sys.Fs.make_dir_all(ch2)?
+        std.sys.write_text("$ch2/character.json", r#"{"id":2802,"name":"Alt","gender":{"type":"MALE"},"faction":{"type":"ALLIANCE"},"race":{"id":1},"character_class":{"id":1},"realm":{"id":42,"slug":"example"},"level":90,"average_item_level":300,"equipped_item_level":300}"#)?
+        std.sys.write_text("$ch2/quests.json", r#"{"quests":[]}"#)?
+        std.sys.write_text("$ch2/professions.json", r#"{"primaries":[{"profession":{"id":171},"tiers":[{"tier":{"id":2906},"skill_points":10,"max_skill_points":100,"known_recipes":[]}]}]}"#)?
+
+        let _ = bnet_sync_char(root, CharTarget { area: "eu", realmSlug: "example", name: "Main", folder: ch1 })?
+        let _ = bnet_sync_char(root, CharTarget { area: "eu", realmSlug: "example", name: "Alt", folder: ch2 })?
+
+        let now = clock_seconds()
+        let src = ProgressSource { mode: "--bnet", value: "eu", area: "eu" }
+
+        // Mid 12.0: Main has Abundance (89507) + account-wide Weekly Dungeon (93751); Alt inherits Weekly Dungeon!
+        let m12 = eval_tasks_report(root, "midChores12_0", src, now)?
+        assert at_path(m12, "characters/0/tasks/0/chores/1/status") == jtext("completed")
+        assert at_path(m12, "characters/0/tasks/0/chores/6/status") == jtext("completed")
+        assert at_path(m12, "characters/1/tasks/0/chores/1/status") == jtext("notStarted")
+        assert at_path(m12, "characters/1/tasks/0/chores/6/status") == jtext("completed")
+
+        // Mid Prey: Main unlocked Normal (93086) and finished 1/2 (93168) -> inProgress; Hard lacks unlock -> unlockNeeded.
+        let prey = eval_tasks_report(root, "midPrey", src, now)?
+        assert at_path(prey, "characters/0/tasks/0/chores/1/status") == jtext("inProgress")
+        assert at_path(prey, "characters/0/tasks/0/chores/1/have") == jint(1)
+        assert at_path(prey, "characters/0/tasks/0/chores/1/unlockNeeded").is_null()
+        assert at_path(prey, "characters/0/tasks/0/chores/2/unlockNeeded") == jbool(true)
+
+        // Mid Professions: Main has Alchemy (skill 40) with Orders + Treatise done (2/3 chores); Alt has skill 10 -> note.
+        let profs = eval_tasks_report(root, "midProfessions", src, now)?
+        assert at_path(profs, "characters/0/tasks/0/total") == jint(3)
+        assert at_path(profs, "characters/0/tasks/0/completed") == jint(2)
+        assert at_path(profs, "characters/1/tasks/0/chores/0/note") == jtext("Need 25 skill (have 10)")
+
+        // Fast-forward 8 days past weekly reset -> all weekly completions expire (staleScan: true, notStarted).
+        let next_week = eval_tasks_report(root, "midChores12_0", src, now + 8 * 86400)?
+        assert at_path(next_week, "characters/0/tasks/0/chores/1/status") == jtext("notStarted")
+        assert at_path(next_week, "characters/0/tasks/0/chores/1/staleScan") == jbool(true)
+        assert at_path(next_week, "characters/1/tasks/0/chores/6/status") == jtext("notStarted")
+    }
+}

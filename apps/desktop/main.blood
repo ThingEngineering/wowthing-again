@@ -393,10 +393,91 @@ priv fn run_bnet_cli(args: Vec<str>) -> Option<u8>
     .None
 }
 
+priv fn parse_progress_source(args: Vec<str>, start: u64) -> ProgressSource fails { ImportError } {
+    let src = ProgressSource {}
+    let i = start
+    while i < args.len() {
+        if (args[i] == "--bnet" || args[i] == "--account" || args[i] == "--site") && i + 1 < args.len() {
+            src.mode = args[i].clone()
+            src.value = args[i + 1].clone()
+            if src.mode == "--bnet" {
+                if region_id(src.value) == 0 { fail .Invalid }
+                src.area = src.value.clone()
+            }
+            i += 2
+        } else if args[i] == "--char" && i + 1 < args.len() {
+            src.charFilter = args[i + 1].clone()
+            i += 2
+        } else if args[i] == "--region" && i + 1 < args.len() {
+            if region_id(args[i + 1]) == 0 { fail .Invalid }
+            src.area = args[i + 1].clone()
+            i += 2
+        } else { fail .Invalid }
+    }
+    move src
+}
+
+priv fn run_progress_cli(args: Vec<str>) -> Option<u8>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+    if args.is_empty() { return .None }
+    let root = database_path()
+    let now = clock_seconds()
+    if args[0] == "--progress" {
+        if args.len() < 2 {
+            std.sys.Stdio.eprintln("Usage: wowthing --progress list | SLUG|SECTION|all [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID] [--region REGION]")
+            return .Some(1)
+        }
+        if args[1] == "list" {
+            if args.len() != 2 {
+                std.sys.Stdio.eprintln("Usage: wowthing --progress list")
+                return .Some(1)
+            }
+            let data = list_progress_categories(root) catch { err => {
+                std.sys.Stdio.eprintln("Progress catalog unavailable ($err). Run --sync LOCALE first.")
+                return .Some(1)
+            } }
+            return .Some(print_report(data))
+        }
+        let src = parse_progress_source(args, 2) catch { _ => {
+            std.sys.Stdio.eprintln("Usage: wowthing --progress list | SLUG|SECTION|all [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID] [--region REGION]")
+            return .Some(1)
+        } }
+        let data = eval_progress_report(root, args[1], src, now) catch { err => {
+            std.sys.Stdio.eprintln("Progress evaluation failed ($err). Check --sync LOCALE, the category slug, and your character data.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if args[0] == "--tasks" {
+        let key = if args.len() >= 2 && !args[1].starts_with("-") { args[1].clone() } else { "all" }
+        let opt_start: u64 = if args.len() >= 2 && !args[1].starts_with("-") { 2 } else { 1 }
+        if key == "list" {
+            let area = "eu"
+            if args.len() == 4 && args[2] == "--region" && region_id(args[3]) > 0 { area = args[3].clone() }
+            else if args.len() != 2 {
+                std.sys.Stdio.eprintln("Usage: wowthing --tasks list [--region eu|us|kr|tw]")
+                return .Some(1)
+            }
+            return .Some(print_report(list_builtin_tasks(area, now)))
+        }
+        let src = parse_progress_source(args, opt_start) catch { _ => {
+            std.sys.Stdio.eprintln("Usage: wowthing --tasks [list | all | TASK_KEY] [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID] [--region REGION]")
+            return .Some(1)
+        } }
+        let data = eval_tasks_report(root, key, src, now) catch { err => {
+            std.sys.Stdio.eprintln("Task evaluation failed ($err). Check the task key (--tasks list) and your synced characters.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    .None
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if run_bnet_cli(args) is .Some(code) { return code }
+        if run_progress_cli(args) is .Some(code) { return code }
         if !args.is_empty() && args[0] == "--auctions" {
             if args.len() < 4 || args.len() > 5 {
                 std.sys.Stdio.eprintln("Usage: wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]")
@@ -517,6 +598,8 @@ pub fn main() -> u8 {
                     wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]
                     wowthing --bnet-report REGION [TOPIC] [NAME|ID|REALM]
                     wowthing --profile REGION
+                    wowthing --progress list | SLUG|SECTION|all [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
+                    wowthing --tasks [list | all | TASK_KEY] [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
                     wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--account KEY | --site FILE | --bnet REGION]
                     wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]
                     Topics: $names

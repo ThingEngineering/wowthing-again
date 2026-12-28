@@ -1,0 +1,325 @@
+namespace wowthing
+
+// Weekly and daily chore / task evaluator, mirroring
+// apps/frontend/data/tasks/11-midnight/*, 10-the-war-within/11-2-0.ts,
+// build-profession-chores.ts, and user-home/state/user/derived.svelte.ts.
+@derive(Copy, Eq)
+enum ChoreReset { Daily, Weekly, BiWeekly, Never }
+
+struct ChoreDef {
+    key: str
+    name: str
+    reset: ChoreReset = .Weekly
+    minLevel: i64 = 1
+    maxLevel: i64 = 90
+    accountWide: bool = false
+    questCount: i64 = 1
+    questIds: Vec<i64> = []
+    unlockQuestId: i64 = 0
+    professionId: i64 = 0
+    subProfessionId: i64 = 0
+    minSkill: i64 = 0
+}
+
+struct TaskDef {
+    key: str
+    name: str
+    minLevel: i64 = 1
+    maxLevel: i64 = 90
+    chores: Vec<ChoreDef> = []
+}
+
+priv fn add_prof_chores(mut chores: Vec<ChoreDef>, name: str, prof_id: i64, sub_id: i64,
+    order_q: Vec<i64>, treatise_q: Vec<i64>, drop_q: Vec<i64>, task_q: Vec<i64>, gather_q: Vec<i64>) {
+    if !order_q.is_empty() {
+        chores.push(ChoreDef {
+            key: "${name}Orders", name: "$name: Orders", minLevel: 80,
+            questIds: order_q.clone(), professionId: prof_id, subProfessionId: sub_id, minSkill: 25,
+        })
+    }
+    if !task_q.is_empty() {
+        chores.push(ChoreDef {
+            key: "${name}Task", name: "$name: Task", minLevel: 80,
+            questIds: task_q.clone(), professionId: prof_id, subProfessionId: sub_id, minSkill: 25,
+        })
+    }
+    if !drop_q.is_empty() {
+        chores.push(ChoreDef {
+            key: "${name}Drops", name: "$name: Drops", minLevel: 80,
+            questCount: drop_q.len().to_i64(), questIds: drop_q.clone(),
+            professionId: prof_id, subProfessionId: sub_id, minSkill: 1,
+        })
+    }
+    if !gather_q.is_empty() {
+        chores.push(ChoreDef {
+            key: "${name}Gather", name: "$name: Gather", minLevel: 80,
+            questCount: gather_q.len().to_i64(), questIds: gather_q.clone(),
+            professionId: prof_id, subProfessionId: sub_id, minSkill: 1,
+        })
+    }
+    if !treatise_q.is_empty() {
+        chores.push(ChoreDef {
+            key: "${name}Treatise", name: "$name: Treatise", minLevel: 80,
+            questIds: treatise_q.clone(), professionId: prof_id, subProfessionId: sub_id, minSkill: 1,
+        })
+    }
+}
+
+priv fn midnight_profession_task() -> TaskDef {
+    let c = Vec.new<ChoreDef>()
+    add_prof_chores(mut c, "Alchemy", 171, 2906, [93690], [95127], [93529, 93528], [], [])
+    add_prof_chores(mut c, "Blacksmithing", 164, 2907, [93691], [95128], [93531, 93530], [], [])
+    add_prof_chores(mut c, "Enchanting", 333, 2909, [], [95129], [93533, 93532], [93697, 93698, 93699], [95048, 95049, 95050, 95051, 95052, 95053])
+    add_prof_chores(mut c, "Engineering", 202, 2910, [93692], [95138], [93534, 93535], [], [])
+    add_prof_chores(mut c, "Herbalism", 182, 2912, [], [95130], [], [93700, 93701, 93702, 93703, 93704], [81425, 81426, 81427, 81428, 81429, 81430])
+    add_prof_chores(mut c, "Inscription", 773, 2913, [93693], [95131], [93536, 93537], [], [])
+    add_prof_chores(mut c, "Jewelcrafting", 755, 2914, [93694], [95133], [93539, 93538], [], [])
+    add_prof_chores(mut c, "Leatherworking", 165, 2915, [93695], [95134], [93540, 93541], [], [])
+    add_prof_chores(mut c, "Mining", 186, 2916, [], [95135], [], [93705, 93706, 93707, 93708, 93709], [88673, 88674, 88675, 88676, 88677, 88678])
+    add_prof_chores(mut c, "Skinning", 393, 2917, [], [95136], [], [93710, 93711, 93712, 93713, 93714], [88534, 88549, 88537, 88536, 88530, 88529])
+    add_prof_chores(mut c, "Tailoring", 197, 2918, [93696], [95137], [93542, 93543], [], [])
+    TaskDef { key: "midProfessions", name: "[Mid] Professions", minLevel: 80, chores: move c }
+}
+
+fn builtin_tasks() -> Vec<TaskDef> {
+    [
+        TaskDef {
+            key: "midChores12_0", name: "[Mid] 12.0.x", minLevel: 80,
+            chores: [
+                ChoreDef {
+                    key: "midHopeUnity", name: "Hope/Unity", minLevel: 80,
+                    questIds: [95468, 93890, 93767, 94457, 93909, 93911, 93769, 93891, 96727, 93910, 93912, 95843, 93889, 93892, 98232, 95842, 93913, 93766],
+                },
+                ChoreDef { key: "midAbundance", name: "Abundance", minLevel: 80, questIds: [89507] },
+                ChoreDef { key: "midSoiree", name: "Soiree", minLevel: 80, questIds: [90573, 90574, 90575, 90576] },
+                ChoreDef { key: "midStormarion", name: "Stormarion", minLevel: 80, questIds: [90962] },
+                ChoreDef { key: "midResearch", name: "Void Research", minLevel: 80, questIds: [94790] },
+                ChoreDef { key: "midEchoesRekindled", name: "Legends of Haranar", minLevel: 80, questIds: [92716, 92719, 92720, 92721, 92722, 92724, 92725] },
+                ChoreDef { key: "midDungeon", name: "Weekly Dungeon", minLevel: 90, accountWide: true, questIds: [93751, 93752, 93753, 93754, 93755, 93756, 93757, 93758] },
+                ChoreDef { key: "midWorldBossFirst", name: "World Boss (First)", minLevel: 90, accountWide: true, questIds: [92127, 92128, 92129, 92130] },
+                ChoreDef { key: "midWorldBoss", name: "World Boss", minLevel: 90, questIds: [92123, 92560, 92636, 92034] },
+                ChoreDef { key: "voidAssaults", name: "Void Assaults", minLevel: 80, questIds: [94385, 94386] },
+                ChoreDef { key: "showdownNormal", name: "Showdown [N]", minLevel: 80, questIds: [96716, 96720, 96713, 96717] },
+                ChoreDef { key: "showdownHeroic", name: "Showdown [H]", minLevel: 90, questIds: [96714, 96718] },
+                ChoreDef { key: "naigtalValNormal", name: "Naigtal/Val World Boss [N]", minLevel: 80, questIds: [96522, 96295] },
+                ChoreDef { key: "naigtalValHeroic", name: "Naigtal/Val World Boss [H]", minLevel: 90, questIds: [96942, 96941] },
+            ],
+        },
+        TaskDef {
+            key: "midChores12_1", name: "[Mid] 12.1.x", minLevel: 90,
+            chores: [
+                ChoreDef { key: "aqirInvasion", name: "Aqir Invasion", minLevel: 90, questIds: [97456] },
+                ChoreDef { key: "trailing", name: "Trailing Xal'atath", minLevel: 90, questIds: [98172] },
+                ChoreDef { key: "curseSurge", name: "Curse Surges", minLevel: 90, questIds: [96995] },
+                ChoreDef { key: "purgingVaults", name: "Purging the Vaults", minLevel: 90, questIds: [95520] },
+                ChoreDef { key: "ancientFoe", name: "Ancient Foe", minLevel: 90, questIds: [97768, 97769, 97770] },
+                ChoreDef { key: "vaultDailies", name: "Vault Dailies", reset: .Daily, minLevel: 90, questCount: 2, questIds: [96639, 96640, 96641, 96642, 96643, 96644, 98419, 98420] },
+            ],
+        },
+        TaskDef {
+            key: "midDelves", name: "[Mid] Delves", minLevel: 80,
+            chores: [
+                ChoreDef { key: "arcaneRemnant", name: "Primeval Arcane Remnant", minLevel: 80, accountWide: true, questIds: [93784] },
+                ChoreDef { key: "repAmani", name: "Rep: Amani", minLevel: 90, accountWide: true, questIds: [93819] },
+                ChoreDef { key: "repHarati", name: "Rep: Harati", minLevel: 90, accountWide: true, questIds: [93822] },
+                ChoreDef { key: "repSilvermoon", name: "Rep: Silvermoon", minLevel: 90, accountWide: true, questIds: [93821] },
+                ChoreDef { key: "repSingularity", name: "Rep: Singularity", minLevel: 90, accountWide: true, questIds: [93820] },
+                ChoreDef { key: "repZuljarra", name: "Rep: Zul'jarra", minLevel: 90, accountWide: true, questIds: [99222] },
+                ChoreDef { key: "bounty", name: "Trovehunter's Bounty", minLevel: 90, questIds: [86371] },
+                ChoreDef { key: "nullaeus", name: "Boss Invasion", minLevel: 90, questIds: [92887] },
+                ChoreDef { key: "abundant", name: "Abundantly Bountiful", minLevel: 90, questIds: [97064] },
+                ChoreDef { key: "afflictedSoul", name: "Afflicted Soul", minLevel: 90, questIds: [97628] },
+                ChoreDef { key: "tormentedSoul", name: "Tormented Soul", minLevel: 90, questIds: [97637] },
+                ChoreDef { key: "bountiful", name: "Bountiful Delves", reset: .Daily, minLevel: 90, questCount: 4, questIds: [91182, 91183, 91184, 91185, 91186, 91187, 91188, 91189, 91190, 92444, 95715, 95716] },
+            ],
+        },
+        TaskDef {
+            key: "midPrey", name: "[Mid] Prey", minLevel: 80,
+            chores: [
+                ChoreDef { key: "preyRep", name: "Reputation", minLevel: 80, accountWide: true, questCount: 4, questIds: [98547, 98548, 98549, 98550] },
+                ChoreDef { key: "preyNormal", name: "Normal", minLevel: 80, questCount: 2, questIds: [93168, 93853], unlockQuestId: 93086 },
+                ChoreDef { key: "preyHard", name: "Hard", minLevel: 90, questCount: 2, questIds: [93169, 93857], unlockQuestId: 92178 },
+                ChoreDef { key: "preyNightmare", name: "Nightmare", minLevel: 90, questCount: 2, questIds: [93170, 93861], unlockQuestId: 92182 },
+                ChoreDef { key: "preyNightmarishTask", name: "A Nightmarish Task", minLevel: 90, questIds: [94446], unlockQuestId: 92182 },
+            ],
+        },
+        midnight_profession_task(),
+        TaskDef {
+            key: "twwChores11_2_0", name: "[TWW] 11.2.x", minLevel: 80,
+            chores: [
+                ChoreDef { key: "twwWarrant", name: "Warrant", minLevel: 80, accountWide: true, questIds: [90122, 90123, 90124, 90125, 90126, 90127] },
+                ChoreDef { key: "twwReshanor", name: "World Boss", minLevel: 80, accountWide: true, questIds: [87352] },
+                ChoreDef { key: "twwMoreThanPhase", name: "More Than Just a Phase", minLevel: 80, questIds: [91093] },
+                ChoreDef { key: "twwKareshSpecial", name: "Special Assignment", minLevel: 80, questIds: [89293, 89294] },
+                ChoreDef { key: "twwEcologicalSuccession", name: "Ecological Succession", minLevel: 80, questIds: [85460], unlockQuestId: 85262 },
+                ChoreDef { key: "twwMakingDeposit1", name: "Anima: Atrium", minLevel: 80, questIds: [89062] },
+                ChoreDef { key: "twwMakingDeposit2", name: "Anima: Eco-dome", minLevel: 80, questIds: [89061] },
+                ChoreDef { key: "twwMakingDeposit3", name: "Anima: Oasis", minLevel: 80, questIds: [85722] },
+                ChoreDef { key: "twwMakingDeposit4", name: "Anima: Tazavesh", minLevel: 80, questIds: [89063] },
+            ],
+        },
+    ]
+}
+
+priv fn reset_name(r: ChoreReset) -> str {
+    match r {
+        .Daily => "daily"
+        .Weekly => "weekly"
+        .BiWeekly => "biweekly"
+        .Never => "never"
+    }
+}
+
+priv fn chore_expires(reset: ChoreReset, ch: EvalCharacter, now: i64) -> i64 {
+    let base = if ch.scannedAt > 0 { ch.scannedAt } else { now }
+    match reset {
+        .Daily => next_daily_reset(base, ch.area, ch.dailyReset)
+        .Weekly => next_weekly_reset(base, ch.area, ch.weeklyReset)
+        .BiWeekly => next_biweekly_reset(base, ch.area)
+        .Never => now + 30 * 86400
+    }
+}
+
+priv fn eval_chore(chore: ChoreDef, ch: EvalCharacter, acc: EvalAccount, now: i64) -> Option<std.json.Value> {
+    if ch.level < chore.minLevel || ch.level > chore.maxLevel { return .None }
+    let skill_note = ""
+    if chore.professionId > 0 {
+        let tiers: Option<Map<i64, i64>> = try ch.professions.get(chore.professionId)
+        let .Some(tmap) = tiers else { return .None }
+        if chore.subProfessionId > 0 {
+            let skill: Option<i64> = try tmap.get(chore.subProfessionId)
+            let .Some(cur) = skill else { return .None }
+            if cur < chore.minSkill { skill_note = "Need ${chore.minSkill} skill (have $cur)" }
+        }
+    }
+    let expires = chore_expires(chore.reset, ch, now)
+    let stale = chore.reset != .Never && expires <= now
+    let need = if chore.questCount > 0 { chore.questCount } else { 1 }
+    let have: i64 = 0
+    let in_progress = false
+    let ready = false
+    let obj_have: i64 = 0
+    let obj_need: i64 = 0
+    for qid in chore.questIds {
+        let completed = if chore.accountWide { acc.anyActiveWeeklyQuests.contains(qid) }
+            else { !stale && ch.completedQuests.contains(qid) }
+        if completed {
+            have += 1
+            if have >= need { break }
+            continue
+        }
+        let pq: Option<EvalQuestProgress> = try ch.progressQuests.get("q$qid")
+        if pq is .Some(p) {
+            let p_fresh = p.expires == 0 || p.expires > now || !stale
+            if p_fresh && p.status == 2 {
+                have += 1
+                if have >= need { break }
+            } else if p_fresh && p.status == 1 {
+                in_progress = true
+                obj_have = p.have
+                obj_need = p.need
+                if p.need > 0 && p.have >= p.need { ready = true }
+            }
+        }
+    }
+    let unlock_missing = chore.unlockQuestId > 0 && !acc.anyCompletedQuests.contains(chore.unlockQuestId)
+    let status = if have >= need { "completed" }
+        else if have > 0 || in_progress { "inProgress" }
+        else { "notStarted" }
+    let out = std.json.object()
+    out.push("key", jtext(chore.key))
+    out.push("name", jtext(chore.name))
+    out.push("reset", jtext(reset_name(chore.reset)))
+    out.push("accountWide", jbool(chore.accountWide))
+    out.push("status", jtext(status))
+    out.push("have", jint(have))
+    out.push("need", jint(need))
+    out.push("expiresAt", jint(expires))
+    if stale { out.push("staleScan", jbool(true)) }
+    if ready { out.push("readyToTurnIn", jbool(true)) }
+    if in_progress && obj_need > 0 {
+        out.push("objectiveHave", jint(obj_have))
+        out.push("objectiveNeed", jint(obj_need))
+    }
+    if unlock_missing { out.push("unlockNeeded", jbool(true)) }
+    if !skill_note.is_empty() { out.push("note", jtext(skill_note)) }
+    .Some(out.finish())
+}
+
+fn list_builtin_tasks(area: str, now: i64) -> std.json.Value {
+    let rows = std.buf.new<std.json.Value>()
+    for task in builtin_tasks() {
+        let obj = std.json.object()
+        obj.push("key", jtext(task.key))
+        obj.push("name", jtext(task.name))
+        obj.push("minLevel", jint(task.minLevel))
+        obj.push("chores", jint(task.chores.len().to_i64()))
+        rows.push(obj.finish())
+    }
+    let out = std.json.object()
+    out.push("resets", reset_schedule(area, now))
+    out.push("tasks", .List { items: move rows })
+    out.finish()
+}
+
+fn eval_tasks_report(root: str, task_key: str, src: ProgressSource, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let all_tasks = builtin_tasks()
+    let selected = Vec.new<u64>()
+    let want = task_key.lower()
+    for i in 0..all_tasks.len() {
+        if want == "all" || all_tasks[i].key.lower() == want { selected.push(i) }
+    }
+    if selected.is_empty() { fail .Invalid }
+    let acc = load_eval_account(root, src, now)?
+    let chars_out = std.buf.new<std.json.Value>()
+    for ch in acc.chars {
+        if !eval_matches_filter(ch, src.charFilter) { continue }
+        let tasks_json = std.buf.new<std.json.Value>()
+        for ti in selected {
+            let task = all_tasks[ti]
+            if ch.level < task.minLevel || ch.level > task.maxLevel { continue }
+            let chores_json = std.buf.new<std.json.Value>()
+            let completed: i64 = 0
+            let started: i64 = 0
+            let total: i64 = 0
+            let any_ready = false
+            for chore in task.chores {
+                if eval_chore(chore, ch, acc, now) is .Some(cres) {
+                    total += 1
+                    let st = field_text(cres, "status")
+                    if st == "completed" { completed += 1 }
+                    else if st == "inProgress" { started += 1 }
+                    if jget(cres, "readyToTurnIn").as_bool() ?? false { any_ready = true }
+                    chores_json.push(move cres)
+                }
+            }
+            if total == 0 { continue }
+            let tstatus = if completed == total { "completed" }
+                else if completed > 0 || started > 0 { "inProgress" }
+                else { "notStarted" }
+            let tobj = std.json.object()
+            tobj.push("key", jtext(task.key))
+            tobj.push("name", jtext(task.name))
+            tobj.push("status", jtext(tstatus))
+            tobj.push("completed", jint(completed))
+            tobj.push("inProgress", jint(started))
+            tobj.push("total", jint(total))
+            if any_ready { tobj.push("anyReady", jbool(true)) }
+            tobj.push("chores", .List { items: move chores_json })
+            tasks_json.push(tobj.finish())
+        }
+        let ch_obj = std.json.object()
+        ch_obj.push("owner", jtext(ch.id))
+        ch_obj.push("name", jtext(ch.name))
+        ch_obj.push("level", jint(ch.level))
+        ch_obj.push("scannedAt", jint(ch.scannedAt))
+        ch_obj.push("tasks", .List { items: move tasks_json })
+        chars_out.push(ch_obj.finish())
+    }
+    let out = std.json.object()
+    out.push("source", jtext(acc.source))
+    out.push("resets", reset_schedule(acc.area, now))
+    out.push("characters", .List { items: move chars_out })
+    out.finish()
+}

@@ -59,6 +59,10 @@ Map totals come from Collector. The all-timed threshold is calculated for the tw
 ./wowthing --find vendors "Test Vendor"
 ./wowthing --collection all
 ./wowthing --collection sets 2 --account account-1
+./wowthing --progress list
+./wowthing --progress 120-storyline --bnet eu
+./wowthing --tasks list --region eu
+./wowthing --tasks all --bnet eu
 ```
 
 For real data run `./wowthing --sync frFR` without a folder. Replace `frFR` with `enUS`, `deDE`, `esES`, `esMX`, `itIT`, `ptBR` or `ruRU` to change the catalog language. This downloads seven public JSON datasets from [WoWthing](https://wowthing.org/) and the numeric [modified appearance table](https://github.com/ThingEngineering/wow-dumps/blob/main/enUS/itemmodifiedappearance.csv). A folder import expects the same file names as `examples/catalog`. A successful sync replaces the previous catalog. A failed sync leaves the last complete version active. Subsequent queries work offline.
@@ -76,6 +80,21 @@ For real data run `./wowthing --sync frFR` without a folder. Replace `frFR` with
 `--collection all` summarizes the six tracked collections. Use `mounts`, `pets`, `toys`, `heirlooms`, `illusions` or `sets` for one collection, followed by `summary`, `owned`, `missing`, `partial`, `unknown`, `all` or a numeric collection ID. Choose one source with `--account account-1` for a Collector import, `--site FILE` for a saved Web response, or `--bnet eu` for a local Battle.net snapshot. With multiple imported accounts the Collector query requires a selector.
 
 Missing scans and empty Collector lists remain unknown. An explicitly empty Web or Battle.net collection counts as empty. A pet species counts once and reports copies and highest level. Set completion groups alternatives by equipment slot and applies class, faction and quality restrictions. Collector set ownership uses `transmogSourcesSquishV2` and the public source table. Its legacy appearance list remains available in the raw report. Counts cover the selected catalog and can differ from the site's curated groups and personal filters.
+
+### Progress categories and weekly/daily tasks
+
+```sh
+./wowthing --progress list
+./wowthing --progress 120-storyline --bnet eu
+./wowthing --progress raid-skips --bnet eu --char Étoile
+./wowthing --tasks list --region eu
+./wowthing --tasks midChores12_0 --bnet eu
+./wowthing --tasks midProfessions --bnet eu
+```
+
+`--progress` evaluates WoWthing's `manual.json` `progressSets` categories (storylines, campaigns, questlines, raid skips, dragon racing, achievements, criteria, items, spells and class/faction/race/armor lookups) against synced Battle.net characters (`--bnet REGION`, automatically fused with matching Collector scans when present), Collector SQLite (`--account KEY`), or saved Web JSON (`--site FILE`).
+
+`--tasks` evaluates weekly and daily chores across Midnight (`midChores12_0`, `midChores12_1`, `midDelves`, `midPrey`, `midProfessions` for all 11 Midnight professions) and The War Within (`twwChores11_2_0`), applying regional UTC daily/weekly/bi-weekly reset schedules (`eu`, `us`, `kr`, `tw`), stale-scan expiry, account-wide weekly completion sharing, unlock prerequisites and Collector in-progress turn-in readiness.
 
 ### Battle.net OAuth and auctions
 
