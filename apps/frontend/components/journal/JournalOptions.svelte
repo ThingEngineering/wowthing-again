@@ -27,6 +27,7 @@
             state.showTokens ? 'O' : '-',
             state.showConvertible ? 'C' : '-',
             state.showTrash ? 'T' : '-',
+            state.showQuests ? 'Q' : '-',
         ];
         if (!byMisc.some((c) => c === '-')) {
             byMisc = ['ALL'];
@@ -217,6 +218,12 @@
     <button>
         <CheckboxInput name="show_trash" bind:value={browserState.current.journal.showTrash}>
             Trash Drops
+        </CheckboxInput>
+    </button>
+
+    <button class="margin-left">
+        <CheckboxInput name="show_quests" bind:value={browserState.current.journal.showQuests}>
+            Quests
         </CheckboxInput>
     </button>
 </div>
