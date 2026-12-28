@@ -1,6 +1,6 @@
 namespace wowthing
 
-priv fn write_analytics_fixture(root: str) needs { std.sys.Fs } fails { std.sys.IoError, ImportError } {
+fn write_analytics_fixture(root: str) needs { std.sys.Fs } fails { std.sys.IoError, ImportError } {
     let cat = "$root/catalog/v1-1"
     std.sys.Fs.make_dir_all(cat)?
     std.sys.Fs.make_dir_all("$root/bnet/chars/eu")?

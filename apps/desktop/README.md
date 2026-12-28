@@ -1,6 +1,6 @@
 # WoWthing Desktop
 
-A native Linux and Windows prototype written in Blood. The roster works offline. The reports share the same executable and are currently available from the terminal. See [functional coverage and remaining work (French)](docs/parity.md).
+A native Linux and Windows desktop application written 100% in Blood (zero Rust application code). Every major WoWthing workflow—Warband roster, Everything dashboard, weekly chores & progress sets, character matrix, collections, Dungeon Journal, vendors, zone maps, world quests, professions & knowledge trees, achievements & criteria trees, inventory search, Auction House missing collectibles & extra pets scanner, in-app Battle.net OAuth & synchronization, and persistent settings—runs directly inside the native desktop window and via the same CLI executable. See [functional coverage (French)](docs/parity.md).
 
 ![WoWthing Desktop, French demo on Linux](docs/dashboard.png)
 
@@ -8,11 +8,12 @@ A native Linux and Windows prototype written in Blood. The roster works offline.
 
 Download the artifact for your platform from a successful [Desktop build](https://github.com/HussonAxel/wowthing-again/actions/workflows/desktop.yml). Unzip the Windows archive and run `wowthing.exe`. On Linux, unpack the inner tarball and run `./wowthing` alongside `libwgpu_native.so`. Linux needs Wayland or X11, Vulkan and system fonts. Windows uses the experimental Win32 and Direct3D 12 backend.
 
-1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** to change the language for the session. Use `--demo` to skip loading the saved profile on startup.
-2. Enable [WoWthing Collector](https://github.com/ThingEngineering/wowthing-collector) in World of Warcraft, log in, then log out to write a complete file.
-3. Choose **Import file** or press **Ctrl+O**. Select or paste the path to `_retail_/WTF/Account/<account>/SavedVariables/WoWthing_Collector.lua`. Linux uses Zenity or KDialog when available. Choose **Import characters**.
-4. Search by character, location or guild. Click a heading to sort. Select a character to inspect it. The sidebar filters by guild, active key and activity in the last 24 hours. Summary totals cover the whole roster. The bars compare the eight most recently seen characters in that order.
-5. The app checks the last selected file every five seconds while open. Use **Ctrl+R** to refresh, or **Escape** to leave import or clear filters.
+1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, or `--page <roster|everything|tasks|matrix|collections|world|professions|achievements|inventory|auctions|sync|settings>` to jump directly to a view.
+2. Open **Sync & Sources** (**Ctrl+O** or the top-right button) to configure everything without PowerShell/terminal commands:
+   - Pick or paste `_retail_/WTF/Account/<account>/SavedVariables/WoWthing_Collector.lua` and click **Import** (auto-watched every 5 seconds while open).
+   - Enter your Battle.net **Client ID** and **Client Secret** (`http://127.0.0.1:49173/oauth/callback` registered on `develop.battle.net`), click **Save & Verify**, then sign in with **Sign in with Battle.net** (or **Browser login (manual paste)**).
+   - Run **Sync Everything** or individual sync buttons (**Catalog**, **B.net Account**, **Characters**, **World**, **Auctions**, **Portraits**).
+3. Browse **Everything**, **Characters** (with WoW class colors, iLvl, and tabbed **Info / Gear / M+ / Reps** drawer), **Tasks & Progress**, **Matrix**, **Collections** (Mounts, Pets, Toys, Heirlooms, Illusions, Sets, Appearances, Decor, Customizations), **Journal & World** (Journal, Vendors, Zones, World Quests & Delves), **Profs & Achievs** (missing recipes, trait trees, and clickable recursive achievement criteria trees), **Inventory**, **Auctions** (Missing Collectibles & Extra Pets), and **Settings**.
 
 ## Reports
 

@@ -1,7 +1,7 @@
 namespace wowthing
 
 @derive(Copy, Eq)
-enum Sort { Name, Level, Gold, Key, Seen }
+enum Sort { Name, Level, Gold, Key, Seen, Ilvl }
 
 @derive(Eq)
 enum Section { All, Keys, Recent, Guild(str) }
@@ -22,6 +22,24 @@ struct State {
     path: str = ""
     warning: str = ""
     form_error: str = ""
+    // Phase 3 full desktop UI state
+    demo: bool = false
+    headless_lock: bool = false
+    data_root: str = ""
+    page: Page = .Roster
+    char_tab: CharTab = .Overview
+    settings: LocalSettings = LocalSettings {}
+    cache: UiCache = UiCache {}
+    // In-app Battle.net OAuth & sync UI fields
+    bnet_id_input: str = ""
+    bnet_secret_input: str = ""
+    bnet_redirect_input: str = "http://127.0.0.1:49173/oauth/callback"
+    bnet_auth_url: str = ""
+    bnet_callback_input: str = ""
+    sync_busy: bool = false
+    pending_sync: SyncAction = .None
+    sync_status: str = ""
+    sync_error: str = ""
 }
 
 fn tr(s: State, english: str, french: str) -> str {
@@ -100,9 +118,21 @@ fn elapsed(s: State, seen: i64) -> str {
     tr(s, "${delta / 86400}d ago", "Il y a ${delta / 86400} j")
 }
 
+fn duration_short(s: State, secs: i64) -> str {
+    if secs <= 0 { return tr(s, "Now", "Maintenant") }
+    let d = secs / 86400
+    let h = (secs % 86400) / 3600
+    let m = (secs % 3600) / 60
+    if d > 0 { return tr(s, "${d}d ${h}h", "${d}j ${h}h") }
+    if h > 0 { return "${h}h ${m}m" }
+    "${m}m"
+}
+
 fn grouped(s: State, n: i64) -> str {
-    let digits = "$n"
-    let out = ""
+    let neg = n < 0
+    let mag = if neg { -n } else { n }
+    let digits = "$mag"
+    let out = if neg { "-" } else { "" }
     for i in 0..digits.len() {
         if i > 0 && (digits.len() - i) % 3 == 0 { out.push(if s.french { " " } else { "," }) }
         out.push(digits[i..i+1])
@@ -110,14 +140,33 @@ fn grouped(s: State, n: i64) -> str {
     move out
 }
 
-priv fn compare(a: Character, b: Character, sort: Sort, now: i64) -> Ordering {
+priv fn meta_ilvl(meta: Map<str, RosterMeta>, guid: str) -> i64 {
+    match meta.lookup(guid) {
+        .Some(m) => m.equippedIlvl
+        .None => 0
+    }
+}
+
+priv fn compare(a: Character, b: Character, sort: Sort, now: i64, meta: Map<str, RosterMeta>) -> Ordering {
     match sort {
         .Name => display_name(a).lower().cmp(display_name(b).lower())
         .Level => a.level.cmp(b.level)
         .Gold => a.copper.cmp(b.copper)
         .Key => active_key(a, now).cmp(active_key(b, now))
         .Seen => a.seen.cmp(b.seen)
+        .Ilvl => meta_ilvl(meta, a.guid).cmp(meta_ilvl(meta, b.guid))
     }
+}
+
+fn char_pinned(s: State, c: Character) -> bool {
+    for p in s.settings.pinnedCharacters {
+        if p == c.guid || (!c.name.is_empty() && p.lower() == c.name.lower()) { return true }
+    }
+    false
+}
+
+fn char_hidden(s: State, c: Character) -> bool {
+    char_is_excluded(s.settings, c.guid, "", c.name)
 }
 
 fn filter_rows(mut s: State) {
@@ -125,16 +174,22 @@ fn filter_rows(mut s: State) {
     let ids = Vec.new<u64>()
     for i in 0..s.library.rows.len() {
         let c = s.library.rows[i]
+        if char_hidden(s, c) { continue }
         if !in_section(c, s.section, s.now) { continue }
+        let realm = match s.cache.meta.lookup(c.guid) { .Some(m) => m.realmName, .None => "" }
         if needle.is_empty() || display_name(c).lower().contains(needle)
-            || c.location.lower().contains(needle) || c.guild.lower().contains(needle) {
+            || c.location.lower().contains(needle) || c.guild.lower().contains(needle)
+            || realm.lower().contains(needle) {
             ids.push(i)
         }
     }
     ids.sort_by { a, b =>
+        let pa = char_pinned(s, s.library.rows[a])
+        let pb = char_pinned(s, s.library.rows[b])
+        if pa != pb { return if pa { .Less } else { .Greater } }
         let left = if s.descending { b } else { a }
         let right = if s.descending { a } else { b }
-        compare(s.library.rows[left], s.library.rows[right], s.sort, s.now)
+        compare(s.library.rows[left], s.library.rows[right], s.sort, s.now, s.cache.meta)
     }
     if !ids.is_empty() && !ids.contains(s.selected) { s.selected = ids[0] }
     s.visible = move ids

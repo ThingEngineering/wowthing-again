@@ -194,6 +194,10 @@ jobs:
           dist/wowthing --collection pets owned --bnet eu | jq -e '.locale == "enUS" and .collections[0].results[0].copies == 2'
           dist/wowthing --demo --headless-render "$RUNNER_TEMP/dashboard.png" --frames 2
           test -s "$RUNNER_TEMP/dashboard.png"
+          dist/wowthing --page everything --headless-render "$RUNNER_TEMP/everything.png" --frames 2
+          test -s "$RUNNER_TEMP/everything.png"
+          dist/wowthing --page settings --headless-render "$RUNNER_TEMP/settings.png" --frames 2
+          test -s "$RUNNER_TEMP/settings.png"
           tar -C dist -czf wowthing-linux-x64.tar.gz .
       - uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,153 @@
+namespace wowthing
+
+// Self-contained Phase 3 native UI tests (no external examples/ dependency).
+
+test "all vector glyphs fit within the Blood canvas budget" {
+    let glyphs = [
+        Glyph.People, Glyph.Key, Glyph.Time, Glyph.Gold, Glyph.Split,
+        Glyph.Upload, Glyph.Refresh, Glyph.Folder, Glyph.Guild,
+        Glyph.Sparkle, Glyph.Check, Glyph.Grid, Glyph.Star, Glyph.Book,
+        Glyph.Trophy, Glyph.Bag, Glyph.Tag, Glyph.Cloud, Glyph.Sliders,
+    ]
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let s = State { library: sample(1798243010), now: 1798243010, demo: true }
+        load_roster_meta(mut s)
+        filter_rows(mut s)
+        let scene = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert glyphs.len() == 19
+        assert scene.node_count() > 20
+    }
+}
+
+test "all desktop pages render cleanly and preserve navigation state" {
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let dir = std.r#test.TempDir.with_prefix("wt-ui-pages-")?
+        defer { let _ = try dir.close() }
+        let root = dir.path()
+        let now: i64 = 1798243010
+        let s = State { library: sample(now), now, demo: true, data_root: root.clone(), french: true }
+        load_roster_meta(mut s)
+        filter_rows(mut s)
+        let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+
+        let pages = [
+            Page.Everything, Page.Tasks, Page.Matrix, Page.Collections,
+            Page.World, Page.ProgressMeta, Page.Inventory, Page.Auctions,
+            Page.Settings, Page.Roster,
+        ]
+        for pg in pages {
+            ui.dispatch_with(mut scene, mut s, .GoPage(pg), draw, on)
+            let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert !s.importing && s.page == pg
+            assert scene.node_count() > 10
+        }
+
+        // Character drawer tabs
+        for ct in [CharTab.Gear, CharTab.Mythic, CharTab.Progress, CharTab.Overview] {
+            ui.dispatch_with(mut scene, mut s, .SetCharTab(ct), draw, on)
+            let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert s.char_tab == ct
+        }
+
+        // Open Sync & Sources and toggle back with Escape
+        ui.dispatch_with(mut scene, mut s, .Open, draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.importing
+        ui.dispatch_with(mut scene, mut s, .Cancel, draw, on)
+        assert !s.importing
+    }
+}
+
+test "settings toggles and pin/hide persist cleanly to settings.json" {
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let dir = std.r#test.TempDir.with_prefix("wt-ui-settings-")?
+        defer { let _ = try dir.close() }
+        let root = dir.path()
+        let now: i64 = 1798243010
+        let s = State { library: sample(now), now, demo: true, data_root: root.clone() }
+        load_roster_meta(mut s)
+        filter_rows(mut s)
+        let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+
+        ui.dispatch_with(mut scene, mut s, .GoPage(.Settings), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        ui.dispatch_with(mut scene, mut s, .SetSettingLocale("enUS"), draw, on)
+        ui.dispatch_with(mut scene, mut s, .SetSettingRegion("us"), draw, on)
+        ui.dispatch_with(mut scene, mut s, .ToggleSettingBool("completionistMode"), draw, on)
+        ui.dispatch_with(mut scene, mut s, .SetSettingMinLevel(80), draw, on)
+        ui.dispatch_with(mut scene, mut s, .TogglePinChar("Player-1-F2"), draw, on)
+        ui.dispatch_with(mut scene, mut s, .ToggleHideChar("Player-1-E6"), draw, on)
+
+        let saved = load_local_settings(root)
+        assert saved.locale == "enUS"
+        assert saved.defaultRegion == "us"
+        assert saved.completionistMode
+        assert saved.minCharSyncLevel == 80
+        assert saved.pinnedCharacters.contains("Player-1-F2")
+        assert saved.hiddenCharacters.contains("Player-1-E6")
+
+        // Pinned character floats to top; hidden character is filtered out
+        assert s.visible.len() == 5
+        assert s.library.rows[s.visible[0]].guid == "Player-1-F2"
+
+        ui.dispatch_with(mut scene, mut s, .ResetSettings, draw, on)
+        let reset = load_local_settings(root)
+        assert reset.locale == "frFR" && reset.defaultRegion == "eu" && !reset.completionistMode
+        assert s.visible.len() == 6
+    }
+}
+
+test "populated collections, everything, auctions and world pages render real data" {
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let dir = std.r#test.TempDir.with_prefix("wt-ui-full-")?
+        defer { let _ = try dir.close() }
+        let root = dir.path()
+        write_analytics_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let _ = sync_auction_market(root, AuctionSyncTarget { area: "eu", connectedRealmId: 1302, file: "$root/ah1302.json" })?
+
+        let now: i64 = 1798450600
+        let s = State { library: sample(now), now, data_root: root.clone() }
+        let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+
+        ui.dispatch_with(mut scene, mut s, .GoPage(.Everything), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.everything.loaded && s.cache.everything.error.is_empty()
+        assert s.cache.everything.cards.len() >= 8
+
+        ui.dispatch_with(mut scene, mut s, .SetColKind("mounts"), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.collections.total == 3 && s.cache.collections.owned == 1
+
+        ui.dispatch_with(mut scene, mut s, .SetWorldTab(.Journal), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.world.total == 2
+
+        ui.dispatch_with(mut scene, mut s, .SetWorldTab(.WorldQuests), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.world.total == 1
+
+        ui.dispatch_with(mut scene, mut s, .SetMetaTab(.Professions), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.metaPage.profTotal == 2 && !s.cache.metaPage.traitTrees.is_empty()
+
+        ui.dispatch_with(mut scene, mut s, .SetMetaTab(.Achievements), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.metaPage.achTotal == 2
+        ui.dispatch_with(mut scene, mut s, .InspectAch(1001), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.metaPage.achDetail is .Some(d) && d.id == 1001 && !d.lines.is_empty()
+
+        ui.dispatch_with(mut scene, mut s, .GoPage(.Auctions), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.auctions.totalMatches >= 5
+        ui.dispatch_with(mut scene, mut s, .SetAuctionTab(.ExtraPets), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.auctions.totalMatches >= 1
+    }
+}

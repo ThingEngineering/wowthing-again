@@ -1,0 +1,359 @@
+namespace wowthing
+
+// Blended design system:
+// - Marked: high-density tables + detail sheet
+// - Kobra & UIStacks: 4-tier deep obsidian surfaces, hairline rules, monospace metrics
+// - Glaze: subtle vertical gradient cards with top rim light & soft elevation shadows
+// - beUI & Arc UI: concentric squircle panels, capsule pills, segmented tab trays, tactile motion
+
+const RAIL: u32 = 0x0a0a0d
+const BG: u32 = 0x0f0f12
+const HEADER_BAR: u32 = 0x121216
+const TRACK_BG: u32 = 0x101014
+const PANEL: u32 = 0x151519
+const PANEL_TOP: u32 = 0x1a1a21
+const PANEL_ALT: u32 = 0x1c1c23
+const LINE: u32 = 0x23232b
+const LINE_STRONG: u32 = 0x383846
+const WHITE: u32 = 0xf4f6fa
+const SOFT: u32 = 0x9c9caa
+const MUTED: u32 = 0x676775
+const MINT: u32 = 0x72e0bd
+const GOLD: u32 = 0xf3cb81
+const LAVENDER: u32 = 0xaba3ff
+const CORAL: u32 = 0xff9b85
+const SKY: u32 = 0x7cb8fc
+const AMBER: u32 = 0xf8ae86
+const GREEN: u32 = 0x78df97
+
+fn wow_class_color(class_id: i64) -> u32 {
+    match class_id {
+        1 => 0xc69b6d   // Warrior
+        2 => 0xf48cba   // Paladin
+        3 => 0xaad372   // Hunter
+        4 => 0xfff468   // Rogue
+        5 => 0xf4f6fa   // Priest
+        6 => 0xd93b52   // Death Knight
+        7 => 0x3393f7   // Shaman
+        8 => 0x3fc7eb   // Mage
+        9 => 0x9c8ef6   // Warlock
+        10 => 0x00ff98  // Monk
+        11 => 0xff8a24  // Druid
+        12 => 0xc75ce8  // Demon Hunter
+        13 => 0x38b89f  // Evoker
+        _ => WHITE
+    }
+}
+
+fn wow_class_name(class_id: i64, french: bool) -> str {
+    if french {
+        return match class_id {
+            1 => "Guerrier"
+            2 => "Paladin"
+            3 => "Chasseur"
+            4 => "Voleur"
+            5 => "Prêtre"
+            6 => "Chevalier de la mort"
+            7 => "Chaman"
+            8 => "Mage"
+            9 => "Démoniste"
+            10 => "Moine"
+            11 => "Druide"
+            12 => "Chasseur de démons"
+            13 => "Évocateur"
+            _ => ""
+        }
+    }
+    match class_id {
+        1 => "Warrior"
+        2 => "Paladin"
+        3 => "Hunter"
+        4 => "Rogue"
+        5 => "Priest"
+        6 => "Death Knight"
+        7 => "Shaman"
+        8 => "Mage"
+        9 => "Warlock"
+        10 => "Monk"
+        11 => "Druid"
+        12 => "Demon Hunter"
+        13 => "Evoker"
+        _ => ""
+    }
+}
+
+fn status_color(status: str) -> u32 {
+    match status {
+        "owned" | "completed" | "known" | "earned" | "synced" | "fresh" => MINT
+        "partial" | "inProgress" => GOLD
+        "missing" | "notStarted" => SOFT
+        "failed" | "error" => CORAL
+        _ => MUTED
+    }
+}
+
+fn pct_color(owned: i64, total: i64) -> u32 {
+    if total <= 0 { return MUTED }
+    let p = owned * 100 / total
+    if p >= 100 { MINT }
+    else if p >= 75 { GREEN }
+    else if p >= 40 { GOLD }
+    else if p > 0 { AMBER }
+    else { SOFT }
+}
+
+fn format_pct(owned: i64, total: i64) -> str {
+    if total <= 0 { return "—" }
+    let tenths = owned * 1000 / total
+    "${tenths / 10}.${tenths % 10}%"
+}
+
+fn font(size: f32, ink: u32, face: u8) -> ui.Style {
+    ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(size, face) }
+}
+
+fn label(mut v: ui.View<Msg>, key: str, text: str, size: f32, ink: u32, face: u8) {
+    let style = v.style(font(size, ink, face))
+    v.text(key, text, style)
+}
+
+fn cell(mut v: ui.View<Msg>, key: str, text: str, width: ui.Sizing, size: f32, ink: u32, face: u8) {
+    let style = v.style(font(size, ink, face))
+    v.text_box(key, text, width, .Fixed(size + 6.0), style)
+}
+
+fn button(mut v: ui.View<Msg>, key: str, text: str, w: f32, primary: bool, move msg: Msg) {
+    let style = v.style(ui.Style {
+        corners: .Capsule,
+        bg: .Some(rgb(if primary { WHITE } else { PANEL_ALT })),
+        hover_bg: .Some(rgb(if primary { 0xe2e6ee } else { 0x262630 })),
+        pressed_bg: .Some(rgb(if primary { 0xcdd3de } else { 0x30303c })),
+        border: .Some(rgb(if primary { WHITE } else { LINE })),
+        hover_border: .Some(rgb(if primary { WHITE } else { LINE_STRONG })),
+        border_w: if primary { 0.0 } else { 1.0 },
+        color: .Some(rgb(if primary { RAIL } else { WHITE })),
+        font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD),
+        text_align: .Some(.Center), text_trim: .Cap,
+        shadow_blur: if primary { 10.0 } else { 0.0 },
+        shadow_dy: if primary { 2.0 } else { 0.0 },
+        shadow_alpha: if primary { 0.20 } else { 0.0 },
+        animate: true,
+    })
+    v.button_box(key, text, .Fixed(w), .Fixed(34.0), style, move msg)
+}
+
+fn small_button(mut v: ui.View<Msg>, key: str, text: str, active: bool, move msg: Msg) {
+    let bg = if active { rgb(0x252530) } else { ui.Color.clear() }
+    let hover = if active { rgb(0x2d2d3a) } else { rgb(0x1d1d24) }
+    let border = if active { rgb(LINE_STRONG) } else { ui.Color.clear() }
+    let hborder = if active { rgb(0x4b4b5c) } else { rgb(LINE) }
+    let ink = if active { WHITE } else { SOFT }
+    let style = v.style(ui.Style {
+        corners: .Capsule,
+        bg: .Some(bg), hover_bg: .Some(hover),
+        border: .Some(border), hover_border: .Some(hborder), border_w: 1.0,
+        color: .Some(rgb(ink)), hover_color: .Some(rgb(WHITE)),
+        font: ui.Font.sized(12.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
+        pad: ui.Insets.xy(12.0, 0.0), text_align: .Some(.Center), text_trim: .Cap,
+        shadow_blur: if active { 6.0 } else { 0.0 },
+        shadow_dy: if active { 1.0 } else { 0.0 },
+        shadow_alpha: if active { 0.22 } else { 0.0 },
+        animate: true,
+    })
+    v.button_box(key, text, .Hug, .Fixed(28.0), style, move msg)
+}
+
+fn tray_style(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(TRACK_BG)), border: .Some(rgb(LINE)), border_w: 1.0,
+        corners: .Capsule,
+    })
+}
+
+fn segmented_tray(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = tray_style(mut v)
+    v.row(key, ui.Box { w: .Hug, style: st, align: .Center, gap: 2.0, pad: ui.Insets.all(3.0) }, body)
+}
+
+fn action_pill(mut v: ui.View<Msg>, key: str, text: str, primary: bool, move msg: Msg) {
+    let style = v.style(ui.Style {
+        corners: .Capsule,
+        bg: .Some(rgb(if primary { WHITE } else { PANEL_ALT })),
+        hover_bg: .Some(rgb(if primary { 0xe2e6ee } else { 0x262630 })),
+        pressed_bg: .Some(rgb(if primary { 0xcdd3de } else { 0x30303c })),
+        border: .Some(rgb(if primary { WHITE } else { LINE })),
+        hover_border: .Some(rgb(if primary { WHITE } else { LINE_STRONG })),
+        border_w: if primary { 0.0 } else { 1.0 },
+        color: .Some(rgb(if primary { RAIL } else { WHITE })),
+        font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD),
+        pad: ui.Insets.xy(14.0, 0.0), text_align: .Some(.Center), text_trim: .Cap,
+        shadow_blur: if primary { 10.0 } else { 0.0 },
+        shadow_dy: if primary { 2.0 } else { 0.0 },
+        shadow_alpha: if primary { 0.22 } else { 0.0 },
+        animate: true,
+    })
+    v.button_box(key, text, .Hug, .Fixed(32.0), style, move msg)
+}
+
+fn badge(mut v: ui.View<Msg>, key: str, text: str, ink: u32) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(ink), 0.12)),
+        border: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(ink), 0.34)),
+        border_w: 1.0, corners: .Capsule,
+    })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(22.0), style: st, align: .Center, gap: 5.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+        dot(mut v, "d", ink, 5.0)
+        let txt_st = v.style(ui.Style {
+            color: .Some(rgb(ink)), font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), text_trim: .Cap
+        })
+        v.text("t", text, txt_st)
+    }
+}
+
+fn toggle_switch(mut v: ui.View<Msg>, key: str, enabled: bool, move msg: Msg) {
+    let track = v.style(ui.Style {
+        corners: .Capsule,
+        bg: .Some(if enabled { ui.Color.over_srgb(rgb(PANEL), rgb(MINT), 0.32) } else { rgb(TRACK_BG) }),
+        hover_bg: .Some(if enabled { ui.Color.over_srgb(rgb(PANEL), rgb(MINT), 0.42) } else { rgb(0x1b1b22) }),
+        border: .Some(if enabled { rgb(MINT) } else { rgb(LINE_STRONG) }),
+        border_w: 1.0,
+        animate: true,
+    })
+    let thumb = v.style(ui.Style {
+        corners: .Circle,
+        bg: .Some(rgb(if enabled { MINT } else { SOFT })),
+        shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.3,
+        animate: true,
+    })
+    v.row(key, ui.Box {
+        w: .Fixed(42.0), h: .Fixed(24.0), style: track, align: .Center,
+        justify: if enabled { .End } else { .Start }, pad: ui.Insets.xy(3.0, 0.0)
+    }) { mut v =>
+        v.on_click(move msg)
+        v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: thumb })
+    }
+}
+
+fn progress_bar(mut v: ui.View<Msg>, key: str, owned: i64, total: i64, ink: u32, w: f32, h: f32) {
+    let ratio: f32 = if total <= 0 { 0.0 } else {
+        std.num.clamp<f32>(owned.to_f32() / total.to_f32(), 0.0, 1.0)
+    }
+    let track = v.style(ui.Style {
+        bg: .Some(rgb(TRACK_BG)), border: .Some(rgb(LINE)), border_w: 1.0,
+        corners: .Capsule, clip_children: true,
+    })
+    let inner_w = std.num.max<f32>(0.0, w - 2.0)
+    let fill_w: f32 = if ratio <= 0.0 { 0.0 } else { std.num.max<f32>(h, inner_w * ratio) }
+    let fill = v.style(ui.Style {
+        bg: .Some(rgb(ink)), corners: .Capsule, animate: true,
+    })
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h + 2.0), style: track, align: .Center }) { mut v =>
+        if fill_w > 0.0 {
+            v.rect("fill", ui.Box { w: .Fixed(fill_w), h: .Fixed(h), style: fill })
+        }
+    }
+}
+
+fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0,
+        radius: 15.0, corners: .Squircle,
+        shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.22,
+        clip_children: true
+    })
+}
+
+fn hero_card(mut v: ui.View<Msg>, interactive: bool) -> ui.StyleId {
+    v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: rgb(PANEL_TOP), to: rgb(PANEL), vertical: true, rim_alpha: 0.09 }),
+        hover_bg: if interactive { .Some(rgb(PANEL_ALT)) } else { .None },
+        border: .Some(rgb(LINE)),
+        hover_border: if interactive { .Some(rgb(LINE_STRONG)) } else { .None },
+        border_w: 1.0, radius: 15.0, corners: .Squircle,
+        shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.25,
+        clip_children: true, animate: interactive,
+    })
+}
+
+fn panel_subtle(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(PANEL_ALT)), border: .Some(rgb(LINE)), border_w: 1.0,
+        radius: 11.0, corners: .Squircle, clip_children: true
+    })
+}
+
+fn rule_line(mut v: ui.View<Msg>, key: str) {
+    let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: line })
+}
+
+fn dot(mut v: ui.View<Msg>, key: str, ink: u32, size: f32) {
+    let style = v.style(ui.Style { bg: .Some(rgb(ink)), corners: .Circle })
+    v.rect(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style })
+}
+
+fn tint(guid: str) -> u32 {
+    let colors: [u32; 7] = [MINT, AMBER, 0xbea6fc, 0xff9fbe, SKY, GOLD, 0xadd990]
+    let id: u64 = 0
+    for i in 0..guid.len() { id = (id * 31 + guid.byte(i).to_u64()) % 997 }
+    colors[id % 7]
+}
+
+fn stat_card(mut v: ui.View<Msg>, key: str, glyph: Glyph, title: str, value: str, sub: str, ink: u32) {
+    let card = hero_card(mut v, false)
+    v.col(key, ui.Box { style: card, gap: 7.0, pad: ui.Insets.xy(18.0, 15.0) }) { mut v =>
+        v.row("cap", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            icon(mut v, "ic", glyph, ink)
+            cell(mut v, "t", title, .Fill, 12.0, SOFT, ui.FACE_MEDIUM)
+        }
+        cell(mut v, "val", value, .Fill, 22.0, WHITE, ui.FACE_MONO)
+        if !sub.is_empty() { cell(mut v, "sub", sub, .Fill, 11.5, SOFT, ui.FACE_MONO) }
+    }
+}
+
+struct EmptyCardSpec {
+    key: str
+    title: str
+    subtitle: str
+    btnText: str = ""
+}
+
+fn empty_state_card(mut v: ui.View<Msg>, spec: EmptyCardSpec, move msg: Msg) {
+    let card = hero_card(mut v, false)
+    v.col(spec.key, ui.Box { style: card, align: .Center, justify: .Center, gap: 12.0, pad: ui.Insets.all(36.0) }) { mut v =>
+        label(mut v, "title", spec.title, 17.5, WHITE, ui.FACE_SEMIBOLD)
+        label(mut v, "sub", spec.subtitle, 13.0, SOFT, ui.FACE_REGULAR)
+        if !spec.btnText.is_empty() {
+            action_pill(mut v, "act", spec.btnText, true, move msg)
+        }
+    }
+}
+
+fn search_box(mut v: ui.View<Msg>, key: str, placeholder: str, value: str, w: f32, send: |move str| -> Msg, move clear_msg: Msg) {
+    let field = v.style(ui.Style {
+        bg: .Some(rgb(TRACK_BG)), corners: .Capsule,
+        border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG))
+    })
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+        v.row("find", ui.Box { style: field, align: .Center, w: .Fixed(w), h: .Fixed(34.0), pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            v.canvas_static("lens", ui.Size { w: 15.0, h: 15.0 }, magnifier)
+            let input = v.style(ui.Style {
+                color: .Some(rgb(WHITE)), bg: .Some(rgb(TRACK_BG)), font: ui.Font.sized(12.5, ui.FACE_REGULAR),
+                pad: ui.Insets.xy(7.0, 3.0), border_w: 0.0
+            })
+            v.field("input", placeholder, value, ui.FieldSpec { style: input, h: .Fixed(28.0) }, send)
+        }
+        if !value.is_empty() {
+            small_button(mut v, "clr", "×", false, move clear_msg)
+        }
+    }
+}
+
+fn input_field_style(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(rgb(WHITE)), bg: .Some(rgb(TRACK_BG)),
+        border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG)),
+        radius: 10.0, corners: .Squircle,
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(12.0, 4.0)
+    })
+}

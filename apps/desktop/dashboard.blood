@@ -1,71 +1,23 @@
 namespace wowthing
 
-const BG: u32 = 0x141416
-const RAIL: u32 = 0x101012
-const PANEL: u32 = 0x1b1b1e
-const LINE: u32 = 0x303034
-const WHITE: u32 = 0xf2f6fc
-const SOFT: u32 = 0xaaaab4
-const MINT: u32 = 0x79debc
-const GOLD: u32 = 0xf3cb81
+// Main desktop layout dispatcher plus the Roster table & tabbed Character Detail Drawer.
 
-fn font(size: f32, ink: u32, face: u8) -> ui.Style {
-    ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(size, face) }
+fn char_color(s: State, c: Character) -> u32 {
+    if s.settings.useClassColors {
+        if s.cache.meta.lookup(c.guid) is .Some(m) && m.classId > 0 {
+            return wow_class_color(m.classId)
+        }
+    }
+    tint(c.guid)
 }
 
-fn label(mut v: ui.View<Msg>, key: str, text: str, size: f32, ink: u32, face: u8) {
-    let style = v.style(font(size, ink, face))
-    v.text(key, text, style)
-}
-
-fn cell(mut v: ui.View<Msg>, key: str, text: str, width: ui.Sizing, size: f32, ink: u32, face: u8) {
-    let style = v.style(font(size, ink, face))
-    v.text_box(key, text, width, .Fixed(size + 6.0), style)
-}
-
-fn button(mut v: ui.View<Msg>, key: str, text: str, w: f32, primary: bool, move msg: Msg) {
-    let style = v.style(ui.Style {
-        radius: 8.0, bg: .Some(rgb(if primary { MINT } else { 0x242428 })),
-        hover_bg: .Some(rgb(if primary { 0xa2f9e3 } else { 0x34343a })),
-        pressed_bg: .Some(rgb(if primary { 0x5bc5b0 } else { 0x3f3f47 })),
-        color: .Some(rgb(if primary { 0x0d2930 } else { WHITE })),
-        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), text_align: .Some(.Center)
-    })
-    v.button_box(key, text, .Fixed(w), .Fixed(36.0), style, move msg)
-}
-
-fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style {
-        bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0,
-        radius: 11.0, clip_children: true
-    })
-}
-
-fn rule_line(mut v: ui.View<Msg>, key: str) {
-    let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
-    v.rect(key, ui.Box { h: .Fixed(1.0), style: line })
-}
-
-fn dot(mut v: ui.View<Msg>, key: str, ink: u32, size: f32) {
-    let style = v.style(ui.Style { bg: .Some(rgb(ink)), radius: size / 2.0 })
-    v.rect(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style })
-}
-
-fn tint(guid: str) -> u32 {
-    let colors: [u32; 7] = [MINT, 0xfbb08b, 0xbea6fc, 0xff9fbe, 0x84bffc, GOLD, 0xadd990]
-    let id: u64 = 0
-    for i in 0..guid.len() { id = (id * 31 + guid.byte(i).to_u64()) % 997 }
-    colors[id % 7]
-}
-
-fn avatar(mut v: ui.View<Msg>, c: Character, large: bool) {
-    let col = tint(c.guid)
+fn avatar(s: State, mut v: ui.View<Msg>, c: Character, large: bool) {
+    let col = char_color(s, c)
     let size: f32 = if large { 48.0 } else { 33.0 }
-    let radius = if large { 28.0 } else { 18.0 }
     let st = v.style(ui.Style {
-        bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(col), 0.15)),
-        border: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(col), 0.4)), border_w: 1.0,
-        radius
+        bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(col), 0.14)),
+        border: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(col), 0.42)), border_w: 1.0,
+        corners: .Circle,
     })
     let name = c.name
     let letter = if name.is_empty() { "?" } else {
@@ -74,27 +26,26 @@ fn avatar(mut v: ui.View<Msg>, c: Character, large: bool) {
         name[0..end].upper()
     }
     v.col("avatar", ui.Box { style: st, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
-        label(mut v, "letter", letter, size * 0.48, col, ui.FACE_SEMIBOLD)
+        label(mut v, "letter", letter, size * 0.46, col, ui.FACE_SEMIBOLD)
     }
 }
 
 fn search_msg(move str_value: str) -> Msg { .Search(move str_value) }
-fn path_msg(move str_value: str) -> Msg { .Path(move str_value) }
 
 fn tools_row(s: State, mut v: ui.View<Msg>, narrow: bool) {
-    v.row("tools", ui.Box { align: .Center, h: .Fixed(64.0), gap: 10.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
-        label(mut v, "title", tr(s, "Characters", "Personnages"), 16.0, WHITE, ui.FACE_SEMIBOLD)
+    v.row("tools", ui.Box { align: .Center, h: .Fixed(58.0), gap: 10.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        label(mut v, "title", tr(s, "Characters", "Personnages"), 15.5, WHITE, ui.FACE_SEMIBOLD)
         label(mut v, "count", "${s.visible.len()}", 13.0, SOFT, ui.FACE_MEDIUM)
         v.space()
-        let field = v.style(ui.Style { bg: .Some(rgb(BG)), radius: 8.0, border_w: 1.0, border: .Some(rgb(LINE)) })
-        let w: f32 = if narrow { 152.0 } else { 204.0 }
-        v.row("find", ui.Box { style: field, align: .Center, w: .Fixed(w), h: .Fixed(36.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-            v.canvas_static("lens", ui.Size { w: 16.0, h: 16.0 }, magnifier)
+        let field = v.style(ui.Style { bg: .Some(rgb(TRACK_BG)), corners: .Capsule, border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG)) })
+        let w: f32 = if narrow { 156.0 } else { 224.0 }
+        v.row("find", ui.Box { style: field, align: .Center, w: .Fixed(w), h: .Fixed(34.0), pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            v.canvas_static("lens", ui.Size { w: 15.0, h: 15.0 }, magnifier)
             let input = v.style(ui.Style {
-                color: .Some(rgb(WHITE)), bg: .Some(rgb(BG)), font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+                color: .Some(rgb(WHITE)), bg: .Some(rgb(TRACK_BG)), font: ui.Font.sized(12.5, ui.FACE_REGULAR),
                 pad: ui.Insets.xy(7.0, 3.0), border_w: 0.0
             })
-            v.field("search", tr(s, "Search", "Rechercher"), s.search, ui.FieldSpec { style: input, h: .Fixed(30.0) }, search_msg)
+            v.field("search", tr(s, "Search name, realm, zone…", "Nom, royaume, zone…"), s.search, ui.FieldSpec { style: input, h: .Fixed(28.0) }, search_msg)
         }
         if !s.search.is_empty() { button(mut v, "clear", "×", 33.0, false, .Search("")) }
     }
@@ -106,56 +57,79 @@ fn heading(s: State, mut v: ui.View<Msg>, by: Sort, name: str, width: ui.Sizing)
     let ink = if active { MINT } else { SOFT }
     let style = v.style(ui.Style {
         color: .Some(rgb(ink)), hover_color: .Some(rgb(WHITE)),
-        font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD), text_align: .Some(.Left), pad: ui.Insets.zero(),
+        font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), text_align: .Some(.Left), pad: ui.Insets.zero(),
         bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear())
     })
-    v.button_box(name, "$name$arrow", width, .Fixed(34.0), style, .Order(by))
+    v.button_box(name, "$name$arrow", width, .Fixed(32.0), style, .Order(by))
 }
 
-fn roster_row(s: State, mut v: ui.View<Msg>, i: u64, narrow: bool) {
+priv fn roster_row(s: State, mut v: ui.View<Msg>, i: u64, narrow: bool, show_ilvl: bool) {
     let c = s.library.rows[i]
     let selected = s.selected == i
     let bg = v.style(ui.Style {
-        bg: .Some(rgb(if selected { 0x282f2f } else { PANEL })),
-        hover_bg: .Some(rgb(if selected { 0x30393a } else { 0x232326 }))
+        bg: .Some(rgb(if selected { 0x262e2f } else { PANEL })),
+        hover_bg: .Some(rgb(if selected { 0x2e3839 } else { 0x232326 }))
     })
-    v.row_ix(i, ui.Box { align: .Center, h: .Fixed(60.0), style: bg }) { mut v =>
+    let meta = s.cache.meta.lookup(c.guid)
+    let name_ink = if s.settings.useClassColors {
+        match meta {
+            .Some(m) if m.classId > 0 => wow_class_color(m.classId)
+            _ => WHITE
+        }
+    } else { WHITE }
+    let sub = if c.location.is_empty() {
+        match meta {
+            .Some(m) if !m.realmName.is_empty() => m.realmName.clone()
+            _ => tr(s, "Location unknown", "Lieu inconnu")
+        }
+    } else {
+        match meta {
+            .Some(m) if !m.realmName.is_empty() => "${m.realmName} · ${c.location}"
+            _ => c.location.clone()
+        }
+    }
+    let ilvl = match meta { .Some(m) => m.equippedIlvl, .None => 0 }
+
+    v.row_ix(i, ui.Box { align: .Center, h: .Fixed(56.0), style: bg }) { mut v =>
         v.on_click(.Choose(i))
         let stripe = v.style(ui.Style { bg: .Some(if selected { rgb(MINT) } else { ui.Color.clear() }) })
         v.rect("mark", ui.Box { w: .Fixed(3.0), h: .Fill, style: stripe })
-        v.spacer("gap", .Fixed(15.0), .Fill)
+        v.spacer("gap", .Fixed(14.0), .Fill)
         v.row("identity", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
-            avatar(mut v, c, false)
+            avatar(s, mut v, c, false)
             v.col("text", ui.Box { gap: 1.0, pad: ui.Insets { right: 6.0 } }) { mut v =>
-                cell(mut v, "name", display_name(c), .Fill, 14.5, WHITE, ui.FACE_SEMIBOLD)
-                cell(mut v, "place", if c.location.is_empty() { tr(s, "Location unknown", "Lieu inconnu") } else { c.location },
-                    .Fill, 12.0, SOFT, ui.FACE_REGULAR)
+                cell(mut v, "name", display_name(c), .Fill, 14.0, name_ink, ui.FACE_SEMIBOLD)
+                cell(mut v, "place", sub, .Fill, 11.5, SOFT, ui.FACE_REGULAR)
             }
         }
-        cell(mut v, "level", if c.level == 0 { "—" } else { "${c.level}" }, .Fixed(71.0), 14.0, WHITE, ui.FACE_MEDIUM)
-        cell(mut v, "gold", grouped(s, c.copper / 10000), .Fixed(110.0), 14.0, GOLD, ui.FACE_MEDIUM)
+        cell(mut v, "level", if c.level == 0 { "—" } else { "${c.level}" }, .Fixed(58.0), 13.0, WHITE, ui.FACE_MONO)
+        if show_ilvl {
+            cell(mut v, "ilvl", if ilvl > 0 { "$ilvl" } else { "—" }, .Fixed(64.0), 13.0, if ilvl > 0 { SKY } else { MUTED }, ui.FACE_MONO)
+        }
+        cell(mut v, "gold", grouped(s, c.copper / 10000), .Fixed(104.0), 13.0, GOLD, ui.FACE_MONO)
         let key = active_key(c, s.now)
-        cell(mut v, "key", if key > 0 { "+$key" } else { "—" }, .Fixed(62.0),
-            14.0, if key > 0 { MINT } else { SOFT }, ui.FACE_SEMIBOLD)
-        if !narrow { cell(mut v, "seen", elapsed(s, c.seen), .Fixed(110.0), 13.0, SOFT, ui.FACE_REGULAR) }
+        cell(mut v, "key", if key > 0 { "+$key" } else { "—" }, .Fixed(58.0),
+            13.0, if key > 0 { MINT } else { MUTED }, ui.FACE_MONO)
+        if !narrow { cell(mut v, "seen", elapsed(s, c.seen), .Fixed(102.0), 12.0, SOFT, ui.FACE_REGULAR) }
     }
 }
 
-fn roster(s: State, mut v: ui.View<Msg>, narrow: bool) {
+priv fn roster(s: State, mut v: ui.View<Msg>, narrow: bool, show_ilvl: bool) {
     let card = panel(mut v)
     v.col("roster", ui.Box { style: card, h: .Fill }) { mut v =>
         tools_row(s, mut v, narrow)
-        let bar = v.style(ui.Style { bg: .Some(rgb(0x18181b)) })
-        v.row("columns", ui.Box { style: bar, align: .Center, h: .Fixed(35.0), pad: ui.Insets { left: 18.0 } }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(rgb(HEADER_BAR)) })
+        v.row("columns", ui.Box { style: bar, align: .Center, h: .Fixed(33.0), pad: ui.Insets { left: 17.0 } }) { mut v =>
             heading(s, mut v, .Name, tr(s, "NAME", "NOM"), .Fill)
-            heading(s, mut v, .Level, tr(s, "LEVEL", "NIV."), .Fixed(71.0))
-            heading(s, mut v, .Gold, tr(s, "GOLD", "OR"), .Fixed(110.0))
-            heading(s, mut v, .Key, tr(s, "KEY", "CLÉ"), .Fixed(62.0))
-            if !narrow { heading(s, mut v, .Seen, tr(s, "LAST SEEN", "CONNEXION"), .Fixed(110.0)) }
+            heading(s, mut v, .Level, tr(s, "LVL", "NIV."), .Fixed(58.0))
+            if show_ilvl { heading(s, mut v, .Ilvl, "ILVL", .Fixed(64.0)) }
+            heading(s, mut v, .Gold, tr(s, "GOLD", "OR"), .Fixed(104.0))
+            heading(s, mut v, .Key, tr(s, "KEY", "CLÉ"), .Fixed(58.0))
+            if !narrow { heading(s, mut v, .Seen, tr(s, "LAST SEEN", "CONNEXION"), .Fixed(102.0)) }
         }
         v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
             for i in s.visible {
-                roster_row(s, mut v, i, narrow)
+                roster_row(s, mut v, i, narrow, show_ilvl)
                 rule_line(mut v, "line$i")
             }
             if s.visible.is_empty() {
@@ -168,22 +142,21 @@ fn roster(s: State, mut v: ui.View<Msg>, narrow: bool) {
     }
 }
 
-
 priv fn detail(mut v: ui.View<Msg>, key: str, caption: str, value: str) {
     v.col(key, ui.Box { gap: 2.0 }) { mut v =>
-        label(mut v, "caption", caption, 12.0, SOFT, ui.FACE_REGULAR)
-        cell(mut v, "value", if value.is_empty() { "—" } else { value }, .Fill, 13.5, WHITE, ui.FACE_MEDIUM)
+        label(mut v, "caption", caption, 11.5, SOFT, ui.FACE_REGULAR)
+        cell(mut v, "value", if value.is_empty() { "—" } else { value }, .Fill, 13.0, WHITE, ui.FACE_MEDIUM)
     }
 }
 
 priv fn coin(s: State, mut v: ui.View<Msg>, key: str, amount: i64, ink: u32) {
     v.row(key, ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
-        label(mut v, "amount", grouped(s, amount), 14.0, WHITE, ui.FACE_MEDIUM)
-        dot(mut v, "coin", ink, 8.0)
+        label(mut v, "amount", grouped(s, amount), 13.5, WHITE, ui.FACE_MEDIUM)
+        dot(mut v, "coin", ink, 7.5)
     }
 }
 
-priv fn played(s: State, seconds: i64) -> str {
+fn played(s: State, seconds: i64) -> str {
     if seconds <= 0 { return "—" }
     let days = seconds / 86400
     let hours = seconds / 3600 % 24
@@ -192,19 +165,36 @@ priv fn played(s: State, seconds: i64) -> str {
     tr(s, "${days}d ${hours}h", "${days}j ${hours}h")
 }
 
-priv fn profile(s: State, mut v: ui.View<Msg>, c: Character) {
-    v.row("identity", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-        avatar(mut v, c, true)
-        v.col("summary", ui.Box { gap: 2.0 }) { mut v =>
-            cell(mut v, "name", display_name(c), .Fill, 18.0, WHITE, ui.FACE_SEMIBOLD)
-            let guild = if c.guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild_display(c.guild) }
-            cell(mut v, "guild", guild, .Fill, 12.0, SOFT, ui.FACE_MEDIUM)
+priv fn drawer_tab_bar(s: State, mut v: ui.View<Msg>) {
+    segmented_tray(mut v, "ctabs") { mut v =>
+        small_button(mut v, "t-ov", tr(s, "Info", "Infos"), s.char_tab == .Overview, .SetCharTab(.Overview))
+        small_button(mut v, "t-gr", tr(s, "Gear", "Équip."), s.char_tab == .Gear, .SetCharTab(.Gear))
+        small_button(mut v, "t-mp", "M+", s.char_tab == .Mythic, .SetCharTab(.Mythic))
+        small_button(mut v, "t-rp", tr(s, "Reps", "Réput."), s.char_tab == .Progress, .SetCharTab(.Progress))
+    }
+}
+
+priv fn profile_overview(s: State, mut v: ui.View<Msg>, c: Character) {
+    let meta = s.cache.meta.lookup(c.guid)
+    if meta is .Some(m) {
+        let cls = wow_class_name(m.classId, s.french)
+        let sub_parts = Vec.new<str>()
+        if !cls.is_empty() { sub_parts.push(move cls) }
+        if !m.realmName.is_empty() { sub_parts.push(m.realmName.clone()) }
+        if !sub_parts.is_empty() {
+            cell(mut v, "meta-line", std.text.join(sub_parts, " · "), .Fill, 12.0, char_color(s, c), ui.FACE_MEDIUM)
+        }
+        if m.equippedIlvl > 0 || m.mythicRating > 0 || m.raiderIoScore > 0 {
+            v.row("badges", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                if m.equippedIlvl > 0 { badge(mut v, "ilvl", "iLvl ${m.equippedIlvl}", SKY) }
+                let score = if m.raiderIoScore > 0 { m.raiderIoScore } else { m.mythicRating }
+                if score > 0 { badge(mut v, "rio", "M+ $score", MINT) }
+            }
         }
     }
-    rule_line(mut v, "profile-line")
-    v.col("wallet", ui.Box { gap: 7.0 }) { mut v =>
-        label(mut v, "caption", tr(s, "Money", "Monnaie"), 12.0, SOFT, ui.FACE_REGULAR)
-        v.row("coins", ui.Box { align: .Center, gap: 13.0 }) { mut v =>
+    v.col("wallet", ui.Box { gap: 6.0 }) { mut v =>
+        label(mut v, "caption", tr(s, "Money", "Monnaie"), 11.5, SOFT, ui.FACE_REGULAR)
+        v.row("coins", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
             coin(s, mut v, "gold", c.copper / 10000, GOLD)
             coin(s, mut v, "silver", c.copper / 100 % 100, 0xc3cfdd)
             coin(s, mut v, "copper", c.copper % 100, 0xe9a183)
@@ -212,7 +202,11 @@ priv fn profile(s: State, mut v: ui.View<Msg>, c: Character) {
     }
     let key = active_key(c, s.now)
     let key_text = if key > 0 {
-        if c.dungeon > 0 { tr(s, "+$key   ·   Map ${c.dungeon}", "+$key   ·   Carte ${c.dungeon}") } else { "+$key" }
+        if c.dungeon > 0 {
+            let mn = map_name(c.dungeon)
+            if mn.is_empty() { tr(s, "+$key · Map ${c.dungeon}", "+$key · Carte ${c.dungeon}") }
+            else { "+$key · $mn" }
+        } else { "+$key" }
     } else if c.keystone > 0 { tr(s, "Expired", "Expirée") } else { tr(s, "None", "Aucune") }
     detail(mut v, "key", tr(s, "Mythic+ keystone", "Clé mythique"), key_text)
     detail(mut v, "hearth", tr(s, "Hearthstone", "Pierre de foyer"), c.hearth)
@@ -221,19 +215,127 @@ priv fn profile(s: State, mut v: ui.View<Msg>, c: Character) {
         detail(mut v, "updated", tr(s, "Last seen", "Connexion"), elapsed(s, c.seen))
     }
     rule_line(mut v, "record-line")
-    cell(mut v, "guid", c.guid, .Fill, 11.5, SOFT, ui.FACE_MONO)
+    v.row("pin-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+        let pinned = char_pinned(s, c)
+        action_pill(mut v, "pin", if pinned { tr(s, "Pinned", "Épinglé") } else { tr(s, "Pin", "Épingler") }, pinned, .TogglePinChar(c.guid.clone()))
+        action_pill(mut v, "hide", tr(s, "Hide", "Masquer"), false, .ToggleHideChar(c.guid.clone()))
+    }
+    cell(mut v, "guid", c.guid, .Fill, 11.0, MUTED, ui.FACE_MONO)
+}
+
+priv fn profile_gear(s: State, mut v: ui.View<Msg>) {
+    if s.cache.charDetail.gear.is_empty() {
+        label(mut v, "empty", tr(s, "No equipped gear scanned for this character yet.",
+            "Aucun équipement scanné pour ce personnage."), 12.5, SOFT, ui.FACE_REGULAR)
+        return
+    }
+    for i in 0..s.cache.charDetail.gear.len() {
+        let g = s.cache.charDetail.gear[i]
+        v.row_ix(i, ui.Box { align: .Center, gap: 8.0, h: .Fixed(28.0) }) { mut v =>
+            cell(mut v, "sl", g.slot, .Fixed(64.0), 11.5, SOFT, ui.FACE_MEDIUM)
+            cell(mut v, "nm", g.name, .Fill, 12.0, WHITE, ui.FACE_REGULAR)
+            label(mut v, "il", if g.ilvl > 0 { "${g.ilvl}" } else { "—" }, 12.0, SKY, ui.FACE_SEMIBOLD)
+        }
+    }
+}
+
+priv fn profile_mythic(s: State, mut v: ui.View<Msg>) {
+    label(mut v, "vh", tr(s, "Great Vault", "Grande chambre forte"), 12.5, GOLD, ui.FACE_SEMIBOLD)
+    if s.cache.charDetail.vault.is_empty() {
+        label(mut v, "vempty", tr(s, "No Great Vault slots recorded.", "Aucun emplacement de coffre."), 12.0, SOFT, ui.FACE_REGULAR)
+    } else {
+        for i in 0..s.cache.charDetail.vault.len() {
+            let sl = s.cache.charDetail.vault[i]
+            let done = sl.threshold > 0 && sl.progress >= sl.threshold
+            v.row_ix(i, ui.Box { align: .Center, gap: 8.0, h: .Fixed(26.0) }) { mut v =>
+                cell(mut v, "c", "${sl.category} #${sl.tier}", .Fill, 12.0, WHITE, ui.FACE_MEDIUM)
+                label(mut v, "p", "${sl.progress}/${sl.threshold}", 12.0, if done { MINT } else { SOFT }, ui.FACE_SEMIBOLD)
+                if sl.level > 0 { badge(mut v, "lv", "+${sl.level}", GOLD) }
+            }
+        }
+    }
+    rule_line(mut v, "mp-sep")
+    label(mut v, "lh", tr(s, "Active Lockouts", "Verrouillages actifs"), 12.5, LAVENDER, ui.FACE_SEMIBOLD)
+    if s.cache.charDetail.lockouts.is_empty() {
+        label(mut v, "lempty", tr(s, "No active raid/dungeon lockouts.", "Aucun verrouillage actif."), 12.0, SOFT, ui.FACE_REGULAR)
+    } else {
+        for i in 0..s.cache.charDetail.lockouts.len() {
+            let lo = s.cache.charDetail.lockouts[i]
+            v.row_at("lock", i, ui.Box { align: .Center, gap: 8.0, h: .Fixed(26.0) }) { mut v =>
+                cell(mut v, "n", lo.name, .Fill, 12.0, WHITE, ui.FACE_REGULAR)
+                label(mut v, "d", "${lo.defeated}/${lo.maxBosses}", 12.0, GOLD, ui.FACE_SEMIBOLD)
+            }
+        }
+    }
+    if !s.cache.charDetail.bestRuns.is_empty() {
+        rule_line(mut v, "runs-sep")
+        label(mut v, "rh", tr(s, "Best Runs", "Meilleures clés"), 12.5, MINT, ui.FACE_SEMIBOLD)
+        for i in 0..s.cache.charDetail.bestRuns.len() {
+            cell(mut v, "run-$i", s.cache.charDetail.bestRuns[i], .Fill, 12.0, WHITE, ui.FACE_REGULAR)
+        }
+    }
+}
+
+priv fn profile_progress(s: State, mut v: ui.View<Msg>) {
+    label(mut v, "rh", tr(s, "Reputations", "Réputations"), 12.5, MINT, ui.FACE_SEMIBOLD)
+    if s.cache.charDetail.reps.is_empty() {
+        label(mut v, "rempty", tr(s, "No reputation standings scanned.", "Aucune réputation scannée."), 12.0, SOFT, ui.FACE_REGULAR)
+    } else {
+        for i in 0..s.cache.charDetail.reps.len() {
+            let r = s.cache.charDetail.reps[i]
+            v.col_ix(i, ui.Box { gap: 3.0, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
+                v.row("top", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                    cell(mut v, "n", r.name, .Fill, 12.0, WHITE, ui.FACE_MEDIUM)
+                    label(mut v, "st", r.standing, 11.0, GOLD, ui.FACE_MEDIUM)
+                }
+                if r.maxVal > 0 {
+                    progress_bar(mut v, "bar", r.value, r.maxVal, MINT, 220.0, 4.0)
+                }
+            }
+        }
+    }
+    if !s.cache.charDetail.profs.is_empty() {
+        rule_line(mut v, "pr-sep")
+        label(mut v, "ph", tr(s, "Professions", "Métiers"), 12.5, SKY, ui.FACE_SEMIBOLD)
+        for i in 0..s.cache.charDetail.profs.len() {
+            let pr = s.cache.charDetail.profs[i]
+            v.row_at("prof", i, ui.Box { align: .Center, gap: 6.0, h: .Fixed(24.0) }) { mut v =>
+                cell(mut v, "n", pr.name, .Fill, 12.0, WHITE, ui.FACE_REGULAR)
+                label(mut v, "v", "${pr.skill}/${pr.maxSkill}", 12.0, MINT, ui.FACE_SEMIBOLD)
+            }
+        }
+    }
+}
+
+priv fn profile(s: State, mut v: ui.View<Msg>, c: Character) {
+    v.row("identity", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        avatar(s, mut v, c, true)
+        v.col("summary", ui.Box { gap: 2.0 }) { mut v =>
+            cell(mut v, "name", display_name(c), .Fill, 17.5, WHITE, ui.FACE_SEMIBOLD)
+            let guild = if c.guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild_display(c.guild) }
+            cell(mut v, "guild", guild, .Fill, 12.0, SOFT, ui.FACE_MEDIUM)
+        }
+    }
+    drawer_tab_bar(s, mut v)
+    rule_line(mut v, "profile-line")
+    match s.char_tab {
+        .Overview => profile_overview(s, mut v, c)
+        .Gear => profile_gear(s, mut v)
+        .Mythic => profile_mythic(s, mut v)
+        .Progress => profile_progress(s, mut v)
+    }
 }
 
 priv fn details(s: State, mut v: ui.View<Msg>, width: f32, short: bool) {
     let card = panel(mut v)
     v.col("details", ui.Box { style: card, w: .Fixed(width), h: .Fill }) { mut v =>
-        if !short && !s.visible.is_empty() {
+        if !short && !s.visible.is_empty() && s.char_tab == .Overview {
             let frame = v.style(ui.Style { clip_children: true })
-            v.row("panorama", ui.Box { style: frame, justify: .End, align: .Center, h: .Fixed(116.0) }) { mut v =>
+            v.row("panorama", ui.Box { style: frame, justify: .End, align: .Center, h: .Fixed(104.0) }) { mut v =>
                 v.canvas_static("sky", ui.Size { w: 480.0, h: 152.0 }) { mut c => skyline(mut c) }
             }
         }
-        v.scroll("sheet", ui.Box { h: .Fill, pad: ui.Insets.all(19.0), gap: 15.0 }) { mut v =>
+        v.scroll("sheet", ui.Box { h: .Fill, pad: ui.Insets.all(17.0), gap: 13.0 }) { mut v =>
             if s.visible.is_empty() {
                 label(mut v, "none", tr(s, "No selection", "Aucune sélection"), 14.0, SOFT, ui.FACE_MEDIUM)
             } else {
@@ -243,17 +345,15 @@ priv fn details(s: State, mut v: ui.View<Msg>, width: f32, short: bool) {
     }
 }
 
-// One bar per character, in order of last login. These are current values,
-// not a time series. Only the eight most recently seen characters are graphed.
 priv fn metric(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, title: str, value: str, ink: u32, compact: bool) {
-    let card = panel(mut v)
-    v.col(key, ui.Box { style: card, gap: 11.0, pad: ui.Insets.xy(17.0, 15.0) }) { mut v =>
+    let card = hero_card(mut v, false)
+    v.col(key, ui.Box { style: card, gap: 10.0, pad: ui.Insets.xy(18.0, 15.0) }) { mut v =>
         v.row("caption", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
             icon(mut v, "icon", glyph, ink)
-            label(mut v, "title", title, 13.0, 0xc2c2cb, ui.FACE_MEDIUM)
+            label(mut v, "title", title, 12.0, SOFT, ui.FACE_MEDIUM)
         }
         v.row("value", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-            cell(mut v, "number", value, .Fill, if compact { 22.0 } else { 25.0 }, WHITE, ui.FACE_SEMIBOLD)
+            cell(mut v, "number", value, .Fill, if compact { 20.0 } else { 23.0 }, WHITE, ui.FACE_MONO)
             if !compact && s.library.rows.len() > 1 {
                 let values = Vec.new<i64>()
                 let peak: i64 = 1
@@ -267,12 +367,12 @@ priv fn metric(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, title: str
                     values.push(amount)
                     if amount > peak { peak = amount }
                 }
-                v.canvas_static("bars", ui.Size { w: 64.0, h: 30.0 }) { mut c =>
+                v.canvas_static("bars", ui.Size { w: 64.0, h: 28.0 }) { mut c =>
                     for i in 0..values.len() {
                         let x = 60.0 - 8.0 * (values.len() - 1 - i).to_f32()
-                        let y = 27.0 - 24.0 * values[i].to_f32() / peak.to_f32()
+                        let y = 25.0 - 22.0 * values[i].to_f32() / peak.to_f32()
                         let bar = ui.Color.from_rgb(ink, if values[i] == peak { 1.0 } else { 0.60 })
-                        c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x, 28.0), ui.canvas.StrokeStyle { width: 4.5, ink: bar })
+                        c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x, 26.0), ui.canvas.StrokeStyle { width: 4.5, ink: bar })
                     }
                 }
             }
@@ -285,6 +385,7 @@ priv fn overview(s: State, mut v: ui.View<Msg>, compact: bool) {
     let keys: u64 = 0
     let seconds: i64 = 0
     for c in s.library.rows {
+        if char_hidden(s, c) { continue }
         coins += c.copper
         seconds += c.played
         if active_key(c, s.now) > 0 { keys += 1 }
@@ -292,64 +393,47 @@ priv fn overview(s: State, mut v: ui.View<Msg>, compact: bool) {
     v.row("metrics", ui.Box { gap: 14.0 }) { mut v =>
         metric(s, mut v, "gold", .Gold, tr(s, "Total gold", "Or total"), grouped(s, coins / 10000), GOLD, compact)
         metric(s, mut v, "keys", .Key, tr(s, "Active keys", "Clés actives"), "$keys", MINT, compact)
-        metric(s, mut v, "time", .Time, tr(s, "Time played", "Temps de jeu"), played(s, seconds), 0xaaa2ff, compact)
+        metric(s, mut v, "time", .Time, tr(s, "Time played", "Temps de jeu"), played(s, seconds), LAVENDER, compact)
     }
 }
-
-priv fn import_view(s: State, mut v: ui.View<Msg>) {
-    let card = panel(mut v)
-    v.col("setup", ui.Box { style: card, pad: ui.Insets.all(28.0), gap: 16.0 }) { mut v =>
-        label(mut v, "title", tr(s, "Import your warband", "Importer votre bataillon"), 25.0, WHITE, ui.FACE_SEMIBOLD)
-        label(mut v, "instructions", tr(s, "Log out of WoW with the WoWthing Collector addon enabled, then choose its saved file.", "Déconnectez-vous de WoW avec l’addon actif, puis choisissez le fichier sauvegardé."),
-            14.0, SOFT, ui.FACE_REGULAR)
-        label(mut v, "hint", "_retail_ / WTF / Account / <account> / SavedVariables / WoWthing_Collector.lua",
-            13.0, MINT, ui.FACE_MONO)
-        v.row("file", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-            let input = v.style(ui.Style {
-                color: .Some(rgb(WHITE)), bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)),
-                radius: 8.0, font: ui.Font.sized(14.0, ui.FACE_REGULAR), pad: ui.Insets.xy(12.0, 4.0)
-            })
-            v.field("path", tr(s, "Paste a file path", "Coller le chemin du fichier"), s.path, ui.FieldSpec { style: input, h: .Fixed(40.0) }, path_msg)
-            button(mut v, "browse", tr(s, "Browse…", "Parcourir…"), 100.0, false, .Browse)
-        }
-        if !s.form_error.is_empty() {
-            label(mut v, "error", s.form_error, 14.0, 0xffae94, ui.FACE_MEDIUM)
-        }
-        rule_line(mut v, "divider")
-        label(mut v, "privacy", tr(s, "Data stays on this computer. The app watches the last imported file while it is open.", "Les données restent sur ce PC. Le dernier fichier importé est suivi automatiquement."),
-            13.0, SOFT, ui.FACE_REGULAR)
-        v.row("actions", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
-            v.space()
-            button(mut v, "cancel", tr(s, "Cancel", "Annuler"), 90.0, false, .Cancel)
-            button(mut v, "confirm", tr(s, "Import characters", "Importer"), 158.0, true, .Import)
-        }
-    }
-    v.key(.Enter, ui.Mods {}, .Import)
-    v.key(.Escape, ui.Mods {}, .Cancel)
-}
-
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let width = v.width()
     let height = v.height()
     let side = (width >= 1060.0) != s.menu
-    let w = if side { width - 209.0 } else { width }
+    let w = if side { width - 225.0 } else { width }
     let base = v.style(ui.Style { bg: .Some(rgb(BG)) })
     v.row("frame", ui.Box { style: base, h: .Fill }) { mut v =>
         if side { sidebar(s, mut v) }
         v.col("main", ui.Box { h: .Fill }) { mut v =>
             header(s, mut v, side, w)
-            v.col("body", ui.Box { h: .Fill, gap: 18.0, pad: ui.Insets.all(if w < 850.0 { 14.0 } else { 21.0 }) }) { mut v =>
+            v.col("body", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets.all(if w < 850.0 { 14.0 } else { 20.0 }) }) { mut v =>
                 if s.importing {
-                    import_view(s, mut v)
+                    draw_sync_page(s, mut v, w)
                 } else {
-                    if !s.warning.is_empty() { cell(mut v, "warning", s.warning, .Fill, 13.0, 0xffae94, ui.FACE_MEDIUM) }
-                    overview(s, mut v, w < 855.0)
-                    v.row("contents", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
-                        let sheet = w >= 750.0
-                        let panel_w: f32 = if w >= 925.0 { 278.0 } else { 234.0 }
-                        roster(s, mut v, if sheet { w - panel_w < 640.0 } else { w < 640.0 })
-                        if sheet { details(s, mut v, panel_w, height < 714.0) }
+                    if !s.warning.is_empty() { cell(mut v, "warning", s.warning, .Fill, 13.0, CORAL, ui.FACE_MEDIUM) }
+                    if !s.sync_status.is_empty() { cell(mut v, "sync-ok", s.sync_status, .Fill, 12.5, MINT, ui.FACE_MEDIUM) }
+                    if !s.sync_error.is_empty() { cell(mut v, "sync-err", s.sync_error, .Fill, 12.5, CORAL, ui.FACE_MEDIUM) }
+                    match s.page {
+                        .Roster => {
+                            overview(s, mut v, w < 855.0)
+                            v.row("contents", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
+                                let sheet = w >= 760.0
+                                let panel_w: f32 = if w >= 940.0 { 296.0 } else { 248.0 }
+                                let table_w = if sheet { w - panel_w } else { w }
+                                roster(s, mut v, table_w < 620.0, table_w >= 680.0)
+                                if sheet { details(s, mut v, panel_w, height < 714.0) }
+                            }
+                        }
+                        .Everything => draw_everything_page(s, mut v, w)
+                        .Tasks => draw_tasks_page(s, mut v, w)
+                        .Matrix => draw_matrix_page(s, mut v, w)
+                        .Collections => draw_collections_page(s, mut v, w)
+                        .World => draw_world_page(s, mut v, w)
+                        .ProgressMeta => draw_meta_page(s, mut v, w)
+                        .Inventory => draw_inventory_page(s, mut v, w)
+                        .Auctions => draw_auctions_page(s, mut v, w)
+                        .Settings => draw_settings_page(s, mut v, w)
                     }
                     v.key(.Char('o'), ui.Mods { cmd: true }, .Open)
                     v.key(.Char('r'), ui.Mods { cmd: true }, .Refresh)

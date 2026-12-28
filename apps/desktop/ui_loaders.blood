@@ -1,0 +1,1417 @@
+namespace wowthing
+
+// Cached typed view-model loaders bridging Phase 1 & Phase 2 engines to the native Blood UI.
+
+fn state_root(s: State) -> str needs { std.sys.Env } {
+    if !s.data_root.is_empty() { s.data_root.clone() } else { database_path() }
+}
+
+fn state_region(s: State) -> str {
+    if region_id(s.settings.defaultRegion) > 0 { s.settings.defaultRegion.clone() } else { "eu" }
+}
+
+fn invalidate_caches(mut s: State) {
+    s.cache.charDetail.loadedGuid = ""
+    s.cache.everything.loaded = false
+    s.cache.tasks.loaded = false
+    s.cache.matrix.loaded = false
+    s.cache.collections.loaded = false
+    s.cache.world.loaded = false
+    s.cache.metaPage.loaded = false
+    s.cache.inventory.loaded = false
+    s.cache.auctions.loaded = false
+    s.cache.status.loaded = false
+}
+
+fn load_roster_meta(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let meta = Map.new<str, RosterMeta>()
+    if s.demo {
+        // Enrich built-in demo roster with representative classes & realms.
+        meta.insert("Player-1-A6", RosterMeta { guid: "Player-1-A6", classId: 8, realmName: "Silvermoon", faction: "ALLIANCE", equippedIlvl: 668, mythicRating: 2840 })
+        meta.insert("Player-1-30", RosterMeta { guid: "Player-1-30", classId: 2, realmName: "Silvermoon", faction: "ALLIANCE", equippedIlvl: 662, mythicRating: 2510 })
+        meta.insert("Player-1-C2", RosterMeta { guid: "Player-1-C2", classId: 12, realmName: "Hyjal", faction: "HORDE", equippedIlvl: 655, mythicRating: 2120 })
+        meta.insert("Player-1-E6", RosterMeta { guid: "Player-1-E6", classId: 1, realmName: "Archimonde", faction: "ALLIANCE", equippedIlvl: 618, mythicRating: 0 })
+        meta.insert("Player-1-11", RosterMeta { guid: "Player-1-11", classId: 11, realmName: "Silvermoon", faction: "ALLIANCE", equippedIlvl: 649, mythicRating: 1890 })
+        meta.insert("Player-1-F2", RosterMeta { guid: "Player-1-F2", classId: 6, realmName: "Ysondre", faction: "HORDE", equippedIlvl: 540, mythicRating: 0 })
+        s.cache.meta = move meta
+        return
+    }
+    let root = state_root(s)
+    if root.is_empty() { s.cache.meta = move meta; return }
+    let area = state_region(s)
+    let prof_opt: Option<std.json.Value> = try profile_report(root, area)
+    if prof_opt is .Some(prof) && jget(prof, "characters") is .List { items } {
+        for i in 0..items.len() {
+            let ch = items.get(i)
+            let guid = field_text(ch, "collectorGuid")
+            if guid.is_empty() { continue }
+            let mscore = jget(ch, "mythicRating").as_f64() ?? 0.0
+            let rscore = jget(ch, "raiderIoScore").as_f64() ?? 0.0
+            meta.insert(guid.clone(), RosterMeta {
+                guid: move guid,
+                classId: number(ch, "classId"),
+                realmName: field_text(ch, "realmName"),
+                realmSlug: field_text(ch, "realmSlug"),
+                faction: field_text(ch, "faction"),
+                equippedIlvl: number(ch, "equippedItemLevel"),
+                mythicRating: mscore.to_i64(),
+                raiderIoScore: rscore.to_i64(),
+                achievementPoints: number(ch, "achievementPoints"),
+            })
+        }
+    }
+    s.cache.meta = move meta
+}
+
+priv fn slot_label(raw: str) -> str {
+    match raw {
+        "s1" | "HEAD" => "Head"
+        "s2" | "NECK" => "Neck"
+        "s3" | "SHOULDER" => "Shoulder"
+        "s5" | "CHEST" => "Chest"
+        "s6" | "WAIST" => "Waist"
+        "s7" | "LEGS" => "Legs"
+        "s8" | "FEET" => "Feet"
+        "s9" | "WRIST" => "Wrist"
+        "s10" | "HANDS" => "Hands"
+        "s11" | "FINGER_1" => "Ring 1"
+        "s12" | "FINGER_2" => "Ring 2"
+        "s13" | "TRINKET_1" => "Trinket 1"
+        "s14" | "TRINKET_2" => "Trinket 2"
+        "s15" | "BACK" => "Back"
+        "s16" | "MAIN_HAND" => "Main Hand"
+        "s17" | "OFF_HAND" => "Off Hand"
+        _ => raw.clone()
+    }
+}
+
+fn load_char_detail(mut s: State, guid: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if guid.is_empty() || s.cache.charDetail.loadedGuid == guid { return }
+    let detail = UiCharDetail { loadedGuid: guid.clone() }
+    if s.demo {
+        s.cache.charDetail = move detail
+        return
+    }
+    let root = state_root(s)
+    if root.is_empty() { s.cache.charDetail = move detail; return }
+    let items_opt: Option<Vec<ItemDef>> = try {
+        let cat = active_catalog(root)?
+        catalog_items(cat.folder(root))?
+    }
+    let items = items_opt ?? Vec.new<ItemDef>()
+
+    let rep_opt: Option<std.json.Value> = try report(root, "all", guid, s.now)
+    if rep_opt is .Some(raw) {
+        let with_standings_opt: Option<std.json.Value> = try enrich_report(root, "reputations", raw)
+        let with_standings = with_standings_opt ?? raw
+        let owners = jget(with_standings, "owners")
+        if owners is .List { items: olist } && olist.len() > 0 {
+            let owner = olist.get(0)
+            let data = jget(owner, "data")
+            // Gear
+            if jget(data, "equipmentV2") is .Object { keys, values } {
+                for i in 0..values.len() {
+                    let g = values.get(i)
+                    let iid = number(g, "itemId")
+                    if iid <= 0 { continue }
+                    let nm = item_name(items, iid)
+                    detail.gear.push(UiGearRow {
+                        slot: slot_label(keys.get(i)),
+                        itemId: iid,
+                        name: if nm.is_empty() { "Item #$iid" } else { move nm },
+                        ilvl: number(g, "itemLevel"),
+                        quality: number(g, "quality"),
+                    })
+                }
+            }
+            // Vault
+            if jget(data, "vaultV2") is .Object { keys, values } {
+                for i in 0..values.len() {
+                    let cat_name = keys.get(i)
+                    let slots = values.get(i)
+                    if slots is .List { items: slist } {
+                        for j in 0..slist.len() {
+                            let sl = slist.get(j)
+                            detail.vault.push(UiVaultSlot {
+                                category: cat_name.clone(),
+                                tier: j.to_i64() + 1,
+                                progress: number(sl, "progress"),
+                                threshold: number(sl, "threshold"),
+                                level: number(sl, "level"),
+                            })
+                        }
+                    }
+                }
+            }
+            // Lockouts
+            if jget(data, "lockouts") is .List { items: llist } {
+                for i in 0..llist.len() {
+                    let lo = llist.get(i)
+                    if jget(lo, "expired").as_bool() ?? false { continue }
+                    let nm = field_text(lo, "name")
+                    if nm.is_empty() { nm = "Instance #${number(lo, "id")}" }
+                    detail.lockouts.push(UiLockoutRow {
+                        name: move nm,
+                        difficulty: "${number(lo, "difficulty")}",
+                        defeated: number(lo, "defeatedBosses"),
+                        maxBosses: number(lo, "maxBosses"),
+                    })
+                }
+            }
+            // Professions
+            if jget(data, "professions") is .Object { keys, values } {
+                for i in 0..values.len() {
+                    let pr = values.get(i)
+                    let cur = number(pr, "currentSkill")
+                    let max_s = number(pr, "maxSkill")
+                    if max_s <= 0 { continue }
+                    detail.profs.push(UiProfSummaryRow {
+                        name: "Skill #${keys.get(i)}",
+                        skill: cur,
+                        maxSkill: max_s,
+                    })
+                }
+            }
+            // Mythic+ runs
+            if jget(data, "mythicPlusV2") is .Object { keys, values } {
+                for i in 0..values.len() {
+                    let runs = values.get(i)
+                    if runs is .List { items: rlist } {
+                        for j in 0..std.num.min<u64>(rlist.len(), 12) {
+                            let r = rlist.get(j)
+                            let lvl = number(r, "level")
+                            let map_id = number(r, "mapId")
+                            if lvl > 0 {
+                                let mn = map_name(map_id)
+                                let tag = if mn.is_empty() { "Map #$map_id" } else { move mn }
+                                detail.bestRuns.push("+$lvl  $tag")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Standings
+        let st_map = jget(with_standings, "standings")
+        if st_map.get_view(guid) is .Some(rlist) && rlist is .List { items: reps } {
+            let count: u64 = 0
+            for i in 0..reps.len() {
+                if count >= 25 { break }
+                let rp = reps.get(i)
+                let val = number(rp, "value")
+                if val == 0 { continue }
+                let nm = field_text(rp, "name")
+                let standing = field_text(rp, "standing")
+                if standing.is_empty() {
+                    let ren = number(rp, "renown")
+                    if ren > 0 { standing = "Renown $ren" }
+                }
+                let cur = number(rp, "current")
+                let rem = number(rp, "remaining")
+                detail.reps.push(UiRepRow {
+                    name: if nm.is_empty() { "#${number(rp, "id")}" } else { move nm },
+                    standing: move standing,
+                    value: cur,
+                    maxVal: cur + rem,
+                })
+                count += 1
+            }
+        }
+    }
+    s.cache.charDetail = move detail
+}
+
+fn load_data_status(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let root = state_root(s)
+    let st = UiDataStatus { loaded: true, dataDir: root.clone() }
+    if root.is_empty() { s.cache.status = move st; return }
+    let doc = data_status_report(root, s.now)
+    let area = state_region(s)
+    let col = jget(doc, "collector")
+    st.collectorPresent = jget(col, "present").as_bool() ?? false
+    st.collectorChars = number(col, "characters")
+    let cat = jget(doc, "catalog")
+    st.catalogPresent = jget(cat, "present").as_bool() ?? false
+    st.catalogLocale = field_text(cat, "locale")
+    st.catalogFiles = number(cat, "loadedCount")
+    let auth = jget(doc, "bnetAuth")
+    st.bnetClientConfigured = jget(auth, "clientConfigured").as_bool() ?? false
+    st.bnetRedirectUri = field_text(auth, "redirectUri")
+    st.bnetPendingLogin = jget(auth, "pendingLogin").as_bool() ?? false
+    let u = jget(auth, "user")
+    st.bnetUserValid = jget(u, "valid").as_bool() ?? false
+    st.bnetUserExpiresIn = number(u, "expiresInSeconds")
+    let app = jget(auth, "app")
+    st.bnetAppValid = jget(app, "valid").as_bool() ?? false
+    let bacc = jget(jget(doc, "bnetAccounts"), area)
+    st.bnetAccountChars = number(bacc, "characters")
+    st.bnetMounts = number(bacc, "mounts")
+    st.bnetToys = number(bacc, "toys")
+    let bch = jget(jget(doc, "bnetCharacters"), area)
+    st.bnetSyncedChars = number(bch, "count")
+    let wr = jget(jget(doc, "world"), area)
+    st.worldSynced = wr.is_object()
+    st.tokenGold = number(wr, "tokenGold")
+    let auc = jget(doc, "auctions")
+    st.auctionMarkets = number(auc, "marketCount")
+    if jget(auc, "markets") is .List { items: mlist } {
+        for i in 0..mlist.len() {
+            st.auctionItems += number(mlist.get(i), "uniqueItems")
+        }
+    }
+    let med = jget(doc, "media")
+    st.mediaFiles = number(med, "files")
+    if !st.bnetRedirectUri.is_empty() && s.bnet_redirect_input.is_empty() {
+        s.bnet_redirect_input = st.bnetRedirectUri.clone()
+    }
+    s.cache.status = move st
+}
+
+priv fn push_domain_card(mut out: Vec<UiDomainCard>, sections: std.json.Value, key: str, title_en: str, title_fr: str, page: Page, target_kind: str) {
+    let sec = jget(sections, key)
+    if !sec.is_object() { return }
+    let owned = if sec.get_view("earned").is_some() { number(sec, "earned") } else { number(sec, "owned") }
+    let total = number(sec, "total")
+    let extra = ""
+    if sec.get_view("pointsEarned").is_some() {
+        extra = "${number(sec, "pointsEarned")} / ${number(sec, "pointsTotal")} pts"
+    }
+    out.push(UiDomainCard {
+        key: key.clone(),
+        titleEn: title_en.clone(),
+        titleFr: title_fr.clone(),
+        owned,
+        total,
+        extra: move extra,
+        targetPage: page,
+        targetKind: target_kind.clone(),
+    })
+}
+
+fn load_everything(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let area = state_region(s)
+    let out = UiEverythingData { loaded: true, area: area.clone() }
+    let root = state_root(s)
+    let ev_opt: Option<std.json.Value> = try everything_report(root, area, s.now)
+    let .Some(doc) = ev_opt else {
+        out.error = tr(s, "Sync the WoWthing catalog first to unlock the Everything dashboard.",
+            "Synchronisez d’abord le catalogue WoWthing pour afficher la synthèse globale.")
+        s.cache.everything = move out
+        return
+    }
+    out.locale = field_text(doc, "locale")
+    let secs = jget(doc, "sections")
+    push_domain_card(mut out.cards, secs, "mounts", "Mounts", "Montures", .Collections, "mounts")
+    push_domain_card(mut out.cards, secs, "pets", "Battle Pets", "Mascottes", .Collections, "pets")
+    push_domain_card(mut out.cards, secs, "toys", "Toys", "Jouets", .Collections, "toys")
+    push_domain_card(mut out.cards, secs, "heirlooms", "Heirlooms", "Héritages", .Collections, "heirlooms")
+    push_domain_card(mut out.cards, secs, "illusions", "Illusions", "Illusions", .Collections, "illusions")
+    push_domain_card(mut out.cards, secs, "sets", "Transmog Sets", "Ensembles", .Collections, "sets")
+    push_domain_card(mut out.cards, secs, "appearances", "Appearances", "Apparences", .Collections, "appearances")
+    push_domain_card(mut out.cards, secs, "decor", "Housing Decor", "Décoration", .Collections, "decor")
+    push_domain_card(mut out.cards, secs, "customizations", "Customizations", "Personnalisations", .Collections, "customizations")
+    push_domain_card(mut out.cards, secs, "recipes", "Recipes", "Recettes", .ProgressMeta, "professions")
+    push_domain_card(mut out.cards, secs, "achievements", "Achievements", "Hauts faits", .ProgressMeta, "achievements")
+    push_domain_card(mut out.cards, secs, "journal", "Dungeon Journal", "Journal de butin", .World, "journal")
+
+    let w_opt: Option<std.json.Value> = try world_cache(root, area, false)
+    if w_opt is .Some(w) {
+        out.tokenGold = number(jget(w, "wowToken"), "priceGold")
+        out.mythicSeasonId = number(jget(w, "mythicSeason"), "id")
+        out.mythicPeriodId = number(jget(w, "mythicPeriod"), "id")
+        let dd = jget(w, "dynamicData")
+        out.activeWqs = number(dd, "worldQuestCount")
+        out.activeDelves = number(dd, "delveCount")
+    }
+    s.cache.everything = move out
+}
+
+fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let root = state_root(s)
+    let area = state_region(s)
+    let tab = s.cache.tasks.tab
+    let task_key = if s.cache.tasks.taskKey.is_empty() { "midChores12_0" } else { s.cache.tasks.taskKey.clone() }
+    let sel_slug = s.cache.tasks.selectedSlug.clone()
+    let data = UiTasksData { loaded: true, tab, taskKey: task_key.clone(), selectedSlug: move sel_slug }
+    let resets = reset_schedule(area, s.now)
+    data.dailyResetIn = number(resets, "secondsUntilDaily")
+    data.weeklyResetIn = number(resets, "secondsUntilWeekly")
+
+    if tab == .Chores {
+        let src = ProgressSource { mode: "--bnet", value: area.clone(), area: area.clone() }
+        let res_opt: Option<std.json.Value> = try eval_tasks_report(root, task_key, src, s.now)
+        let rep = match res_opt {
+            .Some(v) => v
+            .None => {
+                let fallback: Option<std.json.Value> = try eval_tasks_report(root, task_key, ProgressSource { area: area.clone() }, s.now)
+                match fallback {
+                    .Some(v) => v
+                    .None => {
+                        data.error = tr(s, "Import Collector or sync Battle.net characters to track weekly chores.",
+                            "Importez Collector ou synchronisez vos personnages Battle.net pour suivre les corvées.")
+                        s.cache.tasks = move data
+                        return
+                    }
+                }
+            }
+        }
+        if jget(rep, "characters") is .List { items: chars } {
+            for i in 0..std.num.min<u64>(chars.len(), 80) {
+                let ch = chars.get(i)
+                let row = UiTaskCharRow {
+                    name: field_text(ch, "name"),
+                    level: number(ch, "level"),
+                }
+                if jget(ch, "tasks") is .List { items: tlist } {
+                    for j in 0..tlist.len() {
+                        let t = tlist.get(j)
+                        row.completed += number(t, "completed")
+                        row.inProgress += number(t, "inProgress")
+                        row.total += number(t, "total")
+                        if jget(t, "chores") is .List { items: clist } {
+                            for k in 0..clist.len() {
+                                let co = clist.get(k)
+                                row.chores.push(UiChoreCell {
+                                    name: field_text(co, "name"),
+                                    status: field_text(co, "status"),
+                                    have: number(co, "have"),
+                                    need: number(co, "need"),
+                                    ready: jget(co, "readyToTurnIn").as_bool() ?? false,
+                                    note: field_text(co, "note"),
+                                })
+                            }
+                        }
+                    }
+                }
+                if row.total > 0 { data.charRows.push(move row) }
+            }
+        }
+    } else {
+        let cats_opt: Option<std.json.Value> = try list_progress_categories(root)
+        let .Some(cats_doc) = cats_opt else {
+            data.error = tr(s, "Sync the catalog to browse progress categories.",
+                "Synchronisez le catalogue pour consulter les catégories de progression.")
+            s.cache.tasks = move data
+            return
+        }
+        if jget(cats_doc, "categories") is .List { items: clist } {
+            for i in 0..clist.len() {
+                let c = clist.get(i)
+                let slug = field_text(c, "slug")
+                let nm = field_text(c, "name")
+                if data.selectedSlug.is_empty() && !slug.is_empty() {
+                    data.selectedSlug = slug.clone()
+                    data.selectedCatName = nm.clone()
+                } else if slug == data.selectedSlug {
+                    data.selectedCatName = nm.clone()
+                }
+                data.progressCats.push(UiProgressCatItem {
+                    section: field_text(c, "section"),
+                    slug: move slug,
+                    name: move nm,
+                    groupCount: number(c, "groups"),
+                })
+            }
+        }
+        if !data.selectedSlug.is_empty() {
+            let src = ProgressSource { mode: "--bnet", value: area.clone(), area: area.clone() }
+            let ev_opt: Option<std.json.Value> = try eval_progress_report(root, data.selectedSlug, src, s.now)
+            let rep = match ev_opt {
+                .Some(v) => v
+                .None => {
+                    let fb: Option<std.json.Value> = try eval_progress_report(root, data.selectedSlug, ProgressSource { area: area.clone() }, s.now)
+                    fb ?? .Null
+                }
+            }
+            if jget(rep, "characters") is .List { items: chars } {
+                for i in 0..std.num.min<u64>(chars.len(), 80) {
+                    let ch = chars.get(i)
+                    let have: i64 = 0
+                    let total: i64 = 0
+                    let parts = Vec.new<str>()
+                    if jget(ch, "categories") is .List { items: cs } {
+                        for j in 0..cs.len() {
+                            let cat_ev = cs.get(j)
+                            have += number(cat_ev, "have")
+                            total += number(cat_ev, "total")
+                            if jget(cat_ev, "groups") is .List { items: gs } {
+                                for k in 0..std.num.min<u64>(gs.len(), 4) {
+                                    let g = gs.get(k)
+                                    let gn = field_text(g, "name")
+                                    let gh = number(g, "have")
+                                    let gt = number(g, "total")
+                                    if !gn.is_empty() && gt > 0 { parts.push("$gn $gh/$gt") }
+                                }
+                            }
+                        }
+                    }
+                    data.progressRows.push(UiProgressCharRow {
+                        name: field_text(ch, "name"),
+                        level: number(ch, "level"),
+                        have,
+                        total,
+                        summary: std.text.join(parts, "  ·  "),
+                    })
+                }
+            }
+        }
+    }
+    s.cache.tasks = move data
+}
+
+priv fn matrix_dim_label(axis: str, id: i64, french: bool, static_doc: std.json.Value) -> str {
+    if id <= 0 && axis != "faction" && axis != "gender" { return if french { "Aucun" } else { "None" } }
+    match axis {
+        "class" => {
+            let nm = wow_class_name(id, french)
+            if !nm.is_empty() { move nm } else { "Class #$id" }
+        }
+        "faction" => match id {
+            0 => "Alliance"
+            1 => "Horde"
+            _ => if french { "Neutre" } else { "Neutral" }
+        }
+        "gender" => match id {
+            0 => if french { "Masculin" } else { "Male" }
+            1 => if french { "Féminin" } else { "Female" }
+            _ => "#$id"
+        }
+        "race" => {
+            let r = jget(jget(static_doc, "characterRaces"), "$id")
+            let nm = field_text(r, "name")
+            if !nm.is_empty() { move nm } else { "Race #$id" }
+        }
+        "realm" => {
+            if jget(static_doc, "rawRealms") is .List { items } {
+                for i in 0..items.len() {
+                    let row = items.get(i)
+                    if element(row, 0).as_i64() == .Some(id) {
+                        let nm = element(row, 3).as_str() ?? ""
+                        if !nm.is_empty() { return move nm }
+                    }
+                }
+            }
+            "Realm #$id"
+        }
+        "profession" => {
+            if jget(static_doc, "rawProfessions") is .List { items } {
+                for i in 0..items.len() {
+                    let row = items.get(i)
+                    if element(row, 0).as_i64() == .Some(id) {
+                        let raw = element(row, 2).as_str() ?? ""
+                        let parts = raw.split("|")
+                        if !parts.is_empty() && !parts[0].is_empty() { return parts[0].clone() }
+                    }
+                }
+            }
+            "Prof #$id"
+        }
+        _ => "#$id"
+    }
+}
+
+fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let x = if s.cache.matrix.xAxis.is_empty() { "class" } else { s.cache.matrix.xAxis.clone() }
+    let y = if s.cache.matrix.yAxis.is_empty() { "faction" } else { s.cache.matrix.yAxis.clone() }
+    if x == y { y = if x == "faction" { "class" } else { "faction" } }
+    let out = UiMatrixData { loaded: true, xAxis: x.clone(), yAxis: y.clone() }
+    let root = state_root(s)
+    let area = state_region(s)
+    let m_opt: Option<std.json.Value> = try local_matrix(root, MatrixQuery { area, xAxis: x.clone(), yAxis: y.clone() })
+    let .Some(doc) = m_opt else {
+        out.error = tr(s, "Sync your Battle.net account profile to display the character matrix.",
+            "Synchronisez votre profil Battle.net pour afficher la matrice des personnages.")
+        s.cache.matrix = move out
+        return
+    }
+    let static_opt: Option<std.json.Value> = try {
+        let cat = active_catalog(root)?
+        catalog_files(cat.folder(root), "static")?
+    }
+    let static_doc = static_opt ?? .Null
+    out.totalChars = number(doc, "totalCharacters")
+    let xs = Vec.new<str>()
+    let ys = Vec.new<str>()
+    let grid = Map.new<str, i64>()
+    if jget(doc, "cells") is .List { items } {
+        for i in 0..items.len() {
+            let cell_v = items.get(i)
+            let xv = matrix_dim_label(x, number(cell_v, "x"), s.french, static_doc)
+            let yv = matrix_dim_label(y, number(cell_v, "y"), s.french, static_doc)
+            let cnt = number(cell_v, "count")
+            if !xs.contains(xv) { xs.push(xv.clone()) }
+            if !ys.contains(yv) { ys.push(yv.clone()) }
+            let k = "$yv\t$xv"
+            grid.insert(k.clone(), (grid.get(k) ?? 0) + cnt)
+        }
+    }
+    xs.sort()
+    ys.sort()
+    for yv in ys {
+        let counts = Vec.new<i64>()
+        let tot: i64 = 0
+        for xv in xs {
+            let c = grid.get("$yv\t$xv") ?? 0
+            counts.push(c)
+            tot += c
+        }
+        out.rows.push(UiMatrixRow { yLabel: yv.clone(), counts: move counts, total: tot })
+    }
+    out.xLabels = move xs
+    s.cache.matrix = move out
+}
+
+fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let kind = if s.cache.collections.kind.is_empty() { "mounts" } else { s.cache.collections.kind.clone() }
+    let filter = if s.cache.collections.filter.is_empty() { "missing" } else { s.cache.collections.filter.clone() }
+    let cat = s.cache.collections.category.clone()
+    let search = s.cache.collections.search.clone()
+    let comp = s.cache.collections.completionist
+    let lim = if s.cache.collections.limit < 60 { 120u64 } else { s.cache.collections.limit }
+    let out = UiCollectionsData {
+        loaded: true, kind: kind.clone(), filter: filter.clone(), category: move cat,
+        search: search.clone(), completionist: comp, limit: lim,
+    }
+    let root = state_root(s)
+    let area = state_region(s)
+    let needle = search.trim().lower()
+
+    if kind == "sets" {
+        let q = CollectionQuery { kind: "sets", filter: filter.clone(), source: "--merged", value: area.clone() }
+        let rep_opt: Option<std.json.Value> = try collection_report(root, q)
+        let .Some(doc) = rep_opt else {
+            out.error = tr(s, "Sync the catalog to browse transmog sets.",
+                "Synchronisez le catalogue pour consulter les ensembles de transmogrification.")
+            s.cache.collections = move out
+            return
+        }
+        if jget(doc, "collections") is .List { items: cols } && cols.len() > 0 {
+            let c = cols.get(0)
+            out.owned = number(c, "owned")
+            out.missing = number(c, "missing") + number(c, "partial")
+            out.total = number(c, "total")
+            if jget(c, "results") is .List { items: rows } {
+                let matched: u64 = 0
+                for i in 0..rows.len() {
+                    let r = rows.get(i)
+                    let nm = field_text(r, "name")
+                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                    matched += 1
+                    if out.entries.len() < lim {
+                        let op = number(r, "ownedPieces")
+                        let mp = number(r, "missingPieces")
+                        let totp = op + mp + number(r, "unknownPieces")
+                        out.entries.push(UiCollectionEntry {
+                            id: number(r, "id"),
+                            name: move nm,
+                            group: "Transmog Set",
+                            status: field_text(r, "status"),
+                            extra: "$op/$totp",
+                        })
+                    }
+                }
+                out.totalFiltered = matched
+            }
+        }
+        s.cache.collections = move out
+        return
+    }
+
+    if kind == "decor" {
+        let sum_opt: Option<std.json.Value> = try decor_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
+        let .Some(sdoc) = sum_opt else {
+            out.error = tr(s, "Sync the catalog to browse housing decor.", "Synchronisez le catalogue pour consulter la décoration.")
+            s.cache.collections = move out
+            return
+        }
+        out.owned = number(sdoc, "owned")
+        out.missing = number(sdoc, "missing")
+        out.total = number(sdoc, "total")
+        if jget(sdoc, "categories") is .List { items: cats } {
+            for i in 0..cats.len() {
+                let c = cats.get(i)
+                let sl = field_text(c, "slug")
+                if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
+                out.categories.push(UiCatSummary {
+                    slug: move sl, name: field_text(c, "name"),
+                    owned: number(c, "owned"), total: number(c, "total"),
+                    extra: "${number(c, "placed")} placed",
+                })
+            }
+        }
+        if !out.category.is_empty() {
+            let det_opt: Option<std.json.Value> = try decor_eval_report(root, ViewQuery {
+                area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: 500,
+            }, s.now)
+            if det_opt is .Some(ddoc) && jget(ddoc, "categories") is .List { items: cats } {
+                let matched: u64 = 0
+                for i in 0..cats.len() {
+                    if jget(cats.get(i), "entries") is .List { items: es } {
+                        for j in 0..es.len() {
+                            let e = es.get(j)
+                            let nm = field_text(e, "name")
+                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                            matched += 1
+                            if out.entries.len() < lim {
+                                out.entries.push(UiCollectionEntry {
+                                    id: number(e, "decorId"), name: move nm,
+                                    group: field_text(e, "subcategory"),
+                                    status: field_text(e, "status"),
+                                    extra: "${number(e, "placed")}/${number(e, "available")}",
+                                })
+                            }
+                        }
+                    }
+                }
+                out.totalFiltered = matched
+            }
+        }
+        s.cache.collections = move out
+        return
+    }
+
+    if kind == "customizations" {
+        let sum_opt: Option<std.json.Value> = try customizations_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
+        let .Some(sdoc) = sum_opt else {
+            out.error = tr(s, "Sync the catalog to browse customizations.", "Synchronisez le catalogue pour consulter les personnalisations.")
+            s.cache.collections = move out
+            return
+        }
+        out.owned = number(sdoc, "owned")
+        out.missing = number(sdoc, "missing")
+        out.total = number(sdoc, "total")
+        if jget(sdoc, "categories") is .List { items: cats } {
+            for i in 0..cats.len() {
+                let c = cats.get(i)
+                let sl = field_text(c, "slug")
+                if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
+                out.categories.push(UiCatSummary {
+                    slug: move sl, name: field_text(c, "name"),
+                    owned: number(c, "owned"), total: number(c, "total"),
+                })
+            }
+        }
+        if !out.category.is_empty() {
+            let det_opt: Option<std.json.Value> = try customizations_eval_report(root, ViewQuery {
+                area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: 500,
+            }, s.now)
+            if det_opt is .Some(ddoc) && jget(ddoc, "categories") is .List { items: cats } {
+                let matched: u64 = 0
+                for i in 0..cats.len() {
+                    if jget(cats.get(i), "entries") is .List { items: es } {
+                        for j in 0..es.len() {
+                            let e = es.get(j)
+                            let nm = field_text(e, "name")
+                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                            matched += 1
+                            if out.entries.len() < lim {
+                                out.entries.push(UiCollectionEntry {
+                                    id: number(e, "id"), name: move nm,
+                                    group: field_text(e, "group"),
+                                    status: field_text(e, "status"),
+                                })
+                            }
+                        }
+                    }
+                }
+                out.totalFiltered = matched
+            }
+        }
+        s.cache.collections = move out
+        return
+    }
+
+    // Curated collections: mounts, pets, toys, heirlooms, illusions, appearances
+    let sum_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
+        area: area.clone(), kind: kind.clone(), target: "summary", filter: "summary", completionist: comp,
+    }, s.now)
+    let .Some(sdoc) = sum_opt else {
+        // Fallback to direct merged catalog collection list when curated sets aren't populated.
+        if kind == "mounts" || kind == "pets" || kind == "toys" || kind == "heirlooms" || kind == "illusions" {
+            let fb_opt: Option<std.json.Value> = try collection_report(root, CollectionQuery {
+                kind: kind.clone(), filter: filter.clone(), source: "--merged", value: area.clone(),
+            })
+            if fb_opt is .Some(fb) && jget(fb, "collections") is .List { items: cols } && cols.len() > 0 {
+                let c = cols.get(0)
+                out.owned = number(c, "owned")
+                out.missing = number(c, "missing")
+                out.total = number(c, "total")
+                if jget(c, "results") is .List { items: rows } {
+                    let matched: u64 = 0
+                    for i in 0..rows.len() {
+                        let r = rows.get(i)
+                        let nm = field_text(r, "name")
+                        if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                        matched += 1
+                        if out.entries.len() < lim {
+                            out.entries.push(UiCollectionEntry {
+                                id: number(r, "id"), name: move nm,
+                                group: kind.clone(), status: field_text(r, "status"),
+                            })
+                        }
+                    }
+                    out.totalFiltered = matched
+                }
+                s.cache.collections = move out
+                return
+            }
+        }
+        out.error = tr(s, "Sync the catalog to browse collections.",
+            "Synchronisez le catalogue pour consulter vos collections.")
+        s.cache.collections = move out
+        return
+    }
+    out.owned = number(sdoc, "owned")
+    out.missing = number(sdoc, "missing")
+    out.total = number(sdoc, "total")
+
+    if kind == "appearances" {
+        if jget(sdoc, "byExpansion") is .Object { keys, values } {
+            for i in 0..keys.len() {
+                let ek = keys.get(i)
+                let ev = values.get(i)
+                if out.category.is_empty() { out.category = ek.clone() }
+                out.categories.push(UiCatSummary {
+                    slug: ek.clone(), name: "Expansion $ek",
+                    owned: number(ev, "owned"), total: number(ev, "total"),
+                })
+            }
+        }
+        if !out.category.is_empty() {
+            let det_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
+                area: area.clone(), kind: "appearances", target: out.category.clone(),
+                filter: filter.clone(), completionist: comp, limit: 500,
+            }, s.now)
+            if det_opt is .Some(ddoc) && jget(ddoc, "entries") is .List { items: es } {
+                let matched: u64 = 0
+                for i in 0..es.len() {
+                    let e = es.get(i)
+                    let nm = field_text(e, "name")
+                    if nm.is_empty() { nm = "Appearance #${number(e, "appearanceId")}" }
+                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                    matched += 1
+                    if out.entries.len() < lim {
+                        out.entries.push(UiCollectionEntry {
+                            id: number(e, "itemId"), name: move nm,
+                            group: field_text(e, "bucket"),
+                            status: field_text(e, "status"),
+                        })
+                    }
+                }
+                out.totalFiltered = matched
+            }
+        }
+    } else if kind == "heirlooms" || kind == "illusions" {
+        if jget(sdoc, "groups") is .List { items: gs } {
+            for i in 0..gs.len() {
+                let g = gs.get(i)
+                let gn = field_text(g, "name")
+                if out.category.is_empty() && !gn.is_empty() { out.category = gn.clone() }
+                out.categories.push(UiCatSummary {
+                    slug: gn.clone(), name: move gn,
+                    owned: number(g, "owned"), total: number(g, "total"),
+                })
+            }
+        }
+        if !out.category.is_empty() {
+            let det_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
+                area: area.clone(), kind: kind.clone(), target: out.category.clone(),
+                filter: filter.clone(), completionist: comp, limit: 500,
+            }, s.now)
+            if det_opt is .Some(ddoc) && jget(ddoc, "groups") is .List { items: gs } {
+                let matched: u64 = 0
+                for i in 0..gs.len() {
+                    let gname = field_text(gs.get(i), "name")
+                    if jget(gs.get(i), "entries") is .List { items: es } {
+                        for j in 0..es.len() {
+                            let e = es.get(j)
+                            let nm = field_text(e, "name")
+                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                            matched += 1
+                            if out.entries.len() < lim {
+                                out.entries.push(UiCollectionEntry {
+                                    id: number(e, "id"), name: move nm,
+                                    group: gname.clone(), status: field_text(e, "status"),
+                                })
+                            }
+                        }
+                    }
+                }
+                out.totalFiltered = matched
+            }
+        }
+    } else {
+        // mounts, pets, toys
+        if jget(sdoc, "categories") is .List { items: cats } {
+            for i in 0..cats.len() {
+                let c = cats.get(i)
+                let sl = field_text(c, "slug")
+                if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
+                out.categories.push(UiCatSummary {
+                    slug: move sl, name: field_text(c, "name"),
+                    owned: number(c, "owned"), total: number(c, "total"),
+                })
+            }
+        }
+        if !out.category.is_empty() {
+            let det_opt: Option<std.json.Value> = try curated_collections_report(root, CuratedQuery {
+                area: area.clone(), kind: kind.clone(), target: out.category.clone(),
+                filter: filter.clone(), completionist: comp, limit: 500,
+            }, s.now)
+            if det_opt is .Some(ddoc) && jget(ddoc, "categories") is .List { items: cats } {
+                let matched: u64 = 0
+                for i in 0..cats.len() {
+                    if jget(cats.get(i), "entries") is .List { items: es } {
+                        for j in 0..es.len() {
+                            let e = es.get(j)
+                            let nm = field_text(e, "name")
+                            if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                            matched += 1
+                            if out.entries.len() < lim {
+                                out.entries.push(UiCollectionEntry {
+                                    id: number(e, "id"), name: move nm,
+                                    group: field_text(e, "group"),
+                                    status: field_text(e, "status"),
+                                })
+                            }
+                        }
+                    }
+                }
+                out.totalFiltered = matched
+            }
+        }
+    }
+    s.cache.collections = move out
+}
+
+fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let tab = s.cache.world.tab
+    let cat = s.cache.world.category.clone()
+    let filter = if s.cache.world.filter.is_empty() { "missing" } else { s.cache.world.filter.clone() }
+    let search = s.cache.world.search.clone()
+    let lim = if s.cache.world.limit < 60 { 120u64 } else { s.cache.world.limit }
+    let out = UiWorldData {
+        loaded: true, tab, category: move cat, filter: filter.clone(), search: search.clone(), limit: lim,
+    }
+    let root = state_root(s)
+    let area = state_region(s)
+    let needle = search.trim().lower()
+
+    match tab {
+        .Journal => {
+            let sum_opt: Option<std.json.Value> = try journal_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
+            let .Some(sdoc) = sum_opt else {
+                out.error = tr(s, "Sync the catalog to browse the Dungeon Journal.",
+                    "Synchronisez le catalogue pour consulter le journal de butin.")
+                s.cache.world = move out
+                return
+            }
+            out.owned = number(sdoc, "owned")
+            out.total = number(sdoc, "total")
+            if jget(sdoc, "tiers") is .List { items: tiers } {
+                for i in 0..tiers.len() {
+                    let t = tiers.get(i)
+                    let tname = field_text(t, "name")
+                    if jget(t, "instances") is .List { items: insts } {
+                        for j in 0..insts.len() {
+                            let inst = insts.get(j)
+                            let sl = field_text(inst, "slug")
+                            let nm = field_text(inst, "name")
+                            if !needle.is_empty() && !nm.lower().contains(needle) && !tname.lower().contains(needle) { continue }
+                            if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
+                            let lock_note = ""
+                            if jget(inst, "activeLockouts") is .List { items: ls } && ls.len() > 0 {
+                                let l0 = ls.get(0)
+                                lock_note = "${number(l0, "defeated")}/${number(l0, "maxBosses")}"
+                            }
+                            out.categories.push(UiCatSummary {
+                                slug: move sl, name: move nm,
+                                owned: number(inst, "owned"), total: number(inst, "total"),
+                                extra: move lock_note,
+                            })
+                        }
+                    }
+                }
+            }
+            if !out.category.is_empty() {
+                let det_opt: Option<std.json.Value> = try journal_eval_report(root, ViewQuery {
+                    area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: lim,
+                }, s.now)
+                if det_opt is .Some(ddoc) && jget(ddoc, "tiers") is .List { items: tiers } {
+                    for i in 0..tiers.len() {
+                        if jget(tiers.get(i), "instances") is .List { items: insts } {
+                            for j in 0..insts.len() {
+                                if jget(insts.get(j), "loot") is .List { items: loot } {
+                                    for k in 0..loot.len() {
+                                        let r = loot.get(k)
+                                        out.entries.push(UiWorldEntry {
+                                            name: field_text(r, "name"),
+                                            sub: "${field_text(r, "boss")} · ${field_text(r, "group")}",
+                                            status: field_text(r, "status"),
+                                            extra: "#${number(r, "itemId")}",
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .Vendors => {
+            let sum_opt: Option<std.json.Value> = try vendors_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
+            let .Some(sdoc) = sum_opt else {
+                out.error = tr(s, "Sync the catalog to browse vendors.", "Synchronisez le catalogue pour consulter les marchands.")
+                s.cache.world = move out
+                return
+            }
+            out.owned = number(sdoc, "owned")
+            out.total = number(sdoc, "total")
+            if jget(sdoc, "vendors") is .List { items: vs } {
+                for i in 0..vs.len() {
+                    let vn = vs.get(i)
+                    let nm = field_text(vn, "name")
+                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                    let vid = "${number(vn, "id")}"
+                    if out.category.is_empty() { out.category = vid.clone() }
+                    out.categories.push(UiCatSummary {
+                        slug: move vid, name: move nm,
+                        owned: number(vn, "owned"), total: number(vn, "total"),
+                    })
+                }
+            }
+            if !out.category.is_empty() {
+                let det_opt: Option<std.json.Value> = try vendors_eval_report(root, ViewQuery {
+                    area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: lim,
+                }, s.now)
+                if det_opt is .Some(ddoc) && jget(ddoc, "vendors") is .List { items: vs } {
+                    for i in 0..vs.len() {
+                        if jget(vs.get(i), "offers") is .List { items: os } {
+                            for j in 0..os.len() {
+                                let o = os.get(j)
+                                let aff = jget(o, "affordable").as_bool() ?? false
+                                let cost_parts = Vec.new<str>()
+                                if jget(o, "costs") is .List { items: cs } {
+                                    for k in 0..cs.len() {
+                                        let c = cs.get(k)
+                                        cost_parts.push("${number(c, "amount")} ${field_text(c, "name")}")
+                                    }
+                                }
+                                out.entries.push(UiWorldEntry {
+                                    name: field_text(o, "name"),
+                                    sub: std.text.join(cost_parts, " + "),
+                                    status: field_text(o, "status"),
+                                    extra: if aff { tr(s, "Affordable", "Abordable") } else { "" },
+                                    highlight: aff,
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .Zones => {
+            let sum_opt: Option<std.json.Value> = try zones_eval_report(root, ViewQuery { area: area.clone(), target: "summary", filter: "summary" }, s.now)
+            let .Some(sdoc) = sum_opt else {
+                out.error = tr(s, "Sync the catalog to browse zone maps.", "Synchronisez le catalogue pour consulter les zones.")
+                s.cache.world = move out
+                return
+            }
+            out.owned = number(sdoc, "owned")
+            out.total = number(sdoc, "total")
+            if jget(sdoc, "zones") is .List { items: zs } {
+                for i in 0..zs.len() {
+                    let z = zs.get(i)
+                    let nm = field_text(z, "name")
+                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                    let sl = field_text(z, "slug")
+                    if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
+                    out.categories.push(UiCatSummary {
+                        slug: move sl, name: move nm,
+                        owned: number(z, "owned"), total: number(z, "total"),
+                    })
+                }
+            }
+            if !out.category.is_empty() {
+                let det_opt: Option<std.json.Value> = try zones_eval_report(root, ViewQuery {
+                    area: area.clone(), target: out.category.clone(), filter: filter.clone(), limit: lim,
+                }, s.now)
+                if det_opt is .Some(ddoc) && jget(ddoc, "zones") is .List { items: zs } {
+                    for i in 0..zs.len() {
+                        if jget(zs.get(i), "farms") is .List { items: fs } {
+                            for j in 0..fs.len() {
+                                let f = fs.get(j)
+                                let fname = field_text(f, "name")
+                                if jget(f, "drops") is .List { items: ds } {
+                                    for k in 0..ds.len() {
+                                        let d = ds.get(k)
+                                        out.entries.push(UiWorldEntry {
+                                            name: field_text(d, "name"),
+                                            sub: fname.clone(),
+                                            status: field_text(d, "status"),
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .WorldQuests => {
+            let wf = if filter == "missing" { "missing" } else { "all" }
+            let wq_opt: Option<std.json.Value> = try world_quests_eval_report(root, area, wf, s.now)
+            let .Some(doc) = wq_opt else {
+                out.error = tr(s, "Sync World Data to view active World Quests and Delves.",
+                    "Synchronisez les données du monde pour voir les expéditions et gouffres actifs.")
+                s.cache.world = move out
+                return
+            }
+            out.owned = number(doc, "withMissingRewards")
+            out.total = number(doc, "totalWorldQuests")
+            if jget(doc, "delves") is .List { items: dl } {
+                for i in 0..dl.len() {
+                    let dv = dl.get(i)
+                    let txt = field_text(dv, "name")
+                    if txt.is_empty() { txt = "Delve #${i + 1}" }
+                    out.delves.push(move txt)
+                }
+            }
+            if jget(doc, "worldQuests") is .List { items: wqs } {
+                for i in 0..std.num.min<u64>(wqs.len(), lim) {
+                    let wq = wqs.get(i)
+                    let nm = field_text(wq, "name")
+                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
+                    let rew_parts = Vec.new<str>()
+                    if jget(wq, "rewards") is .List { items: rs } {
+                        for j in 0..rs.len() {
+                            let r = rs.get(j)
+                            let rn = field_text(r, "name")
+                            if !rn.is_empty() { rew_parts.push(move rn) }
+                        }
+                    }
+                    let miss = jget(wq, "hasMissingReward").as_bool() ?? false
+                    let done = jget(wq, "completedAccountWide").as_bool() ?? false
+                    out.entries.push(UiWorldEntry {
+                        name: move nm,
+                        sub: "Zone #${number(wq, "zoneId")} · ${std.text.join(rew_parts, ", ")}",
+                        status: if done { "completed" } else if miss { "missing" } else { "owned" },
+                        extra: if miss { tr(s, "Missing reward", "Récompense manquante") } else { "" },
+                        highlight: miss,
+                    })
+                }
+            }
+        }
+    }
+    s.cache.world = move out
+}
+
+priv fn flatten_criteria_tree(node: std.json.Value, depth: u64, mut out: Vec<UiCriteriaLine>) {
+    if out.len() >= 80 || !node.is_object() { return }
+    let desc = field_text(node, "description")
+    let done = jget(node, "completed").as_bool() ?? false
+    let have = number(node, "have")
+    let need = number(node, "need")
+    if !desc.is_empty() || depth > 0 {
+        out.push(UiCriteriaLine {
+            depth,
+            text: if desc.is_empty() { "Criteria #${number(node, "id")}" } else { move desc },
+            completed: done,
+            progress: if need > 0 { "$have/$need" } else { "" },
+        })
+    }
+    if jget(node, "children") is .List { items: ch } {
+        for i in 0..ch.len() {
+            flatten_criteria_tree(ch.get(i), depth + 1, mut out)
+        }
+    }
+}
+
+fn load_ach_detail(mut s: State, ach_id: i64) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let root = state_root(s)
+    let area = state_region(s)
+    let det_opt: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery {
+        area, target: "$ach_id", filter: "all",
+    }, s.now)
+    let .Some(doc) = det_opt else { return }
+    let lines = Vec.new<UiCriteriaLine>()
+    flatten_criteria_tree(jget(doc, "criteriaTree"), 0, mut lines)
+    s.cache.metaPage.achDetail = .Some(UiAchDetail {
+        id: number(doc, "id"),
+        name: field_text(doc, "name"),
+        description: field_text(doc, "description"),
+        points: number(doc, "points"),
+        earned: jget(doc, "earned").as_bool() ?? false,
+        reward: field_text(doc, "reward"),
+        have: number(doc, "criteriaHave"),
+        need: number(doc, "criteriaNeed"),
+        lines: move lines,
+    })
+}
+
+fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let tab = s.cache.metaPage.tab
+    let pslug = s.cache.metaPage.profSlug.clone()
+    let pfilt = if s.cache.metaPage.profFilter.is_empty() { "missing" } else { s.cache.metaPage.profFilter.clone() }
+    let acat = s.cache.metaPage.achCategory.clone()
+    let afilt = if s.cache.metaPage.achFilter.is_empty() { "missing" } else { s.cache.metaPage.achFilter.clone() }
+    let out = UiMetaData {
+        loaded: true, tab, profSlug: pslug, profFilter: pfilt, achCategory: acat, achFilter: afilt,
+    }
+    let root = state_root(s)
+    let area = state_region(s)
+
+    if tab == .Professions {
+        let sum_opt: Option<std.json.Value> = try professions_report(root, ProfessionQuery {
+            area: area.clone(), slug: "all", filter: "summary",
+        }, s.now)
+        let .Some(sdoc) = sum_opt else {
+            out.error = tr(s, "Sync the catalog to inspect professions and recipes.",
+                "Synchronisez le catalogue pour consulter les métiers et recettes.")
+            s.cache.metaPage = move out
+            return
+        }
+        out.profKnown = number(sdoc, "known")
+        out.profTotal = number(sdoc, "total")
+        if jget(sdoc, "professions") is .List { items: ps } {
+            for i in 0..ps.len() {
+                let p = ps.get(i)
+                let sl = field_text(p, "slug")
+                if out.profSlug.is_empty() && !sl.is_empty() { out.profSlug = sl.clone() }
+                out.profCats.push(UiCatSummary {
+                    slug: move sl, name: field_text(p, "name"),
+                    owned: number(p, "known"), total: number(p, "total"),
+                })
+            }
+        }
+        if !out.profSlug.is_empty() {
+            let det_opt: Option<std.json.Value> = try professions_report(root, ProfessionQuery {
+                area: area.clone(), slug: out.profSlug.clone(), filter: out.profFilter.clone(), limit: 140,
+            }, s.now)
+            if det_opt is .Some(ddoc) && jget(ddoc, "professions") is .List { items: ps } && ps.len() > 0 {
+                let p = ps.get(0)
+                if jget(p, "recipes") is .List { items: rs } {
+                    for i in 0..rs.len() {
+                        let r = rs.get(i)
+                        let ows = Vec.new<str>()
+                        if jget(r, "knownBy") is .List { items: kb } {
+                            for j in 0..kb.len() {
+                                let who = kb.get(j).as_str() ?? ""
+                                if !who.is_empty() { ows.push(move who) }
+                            }
+                        }
+                        out.recipes.push(UiRecipeRow {
+                            name: field_text(r, "name"),
+                            expansion: field_text(r, "subProfession"),
+                            status: field_text(r, "status"),
+                            owners: std.text.join(ows, ", "),
+                        })
+                    }
+                }
+                if jget(p, "traitTrees") is .List { items: ts } {
+                    for i in 0..ts.len() {
+                        let tr_node = ts.get(i)
+                        let tname = field_text(tr_node, "name")
+                        if jget(tr_node, "characters") is .List { items: chs } {
+                            for j in 0..chs.len() {
+                                let ch = chs.get(j)
+                                out.traitTrees.push(UiTraitTreeRow {
+                                    name: tname.clone(),
+                                    character: field_text(ch, "character"),
+                                    spent: number(ch, "spent"),
+                                    maxPts: number(ch, "max"),
+                                })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        let sum_opt: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery {
+            area: area.clone(), target: "summary", filter: "all",
+        }, s.now)
+        let .Some(sdoc) = sum_opt else {
+            out.error = tr(s, "Sync the catalog to browse achievements.",
+                "Synchronisez le catalogue pour consulter les hauts faits.")
+            s.cache.metaPage = move out
+            return
+        }
+        out.achEarned = number(sdoc, "earned")
+        out.achTotal = number(sdoc, "total")
+        out.achPtsEarned = number(sdoc, "pointsEarned")
+        out.achPtsTotal = number(sdoc, "pointsTotal")
+        if jget(sdoc, "categories") is .List { items: cs } {
+            for i in 0..cs.len() {
+                let c = cs.get(i)
+                let sl = field_text(c, "slug")
+                if out.achCategory.is_empty() && !sl.is_empty() { out.achCategory = sl.clone() }
+                out.achCats.push(UiCatSummary {
+                    slug: move sl, name: field_text(c, "name"),
+                    owned: number(c, "earned"), total: number(c, "total"),
+                    extra: "${number(c, "pointsEarned")} pts",
+                })
+            }
+        }
+        if !out.achCategory.is_empty() {
+            let det_opt: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery {
+                area: area.clone(), target: out.achCategory.clone(), filter: out.achFilter.clone(), limit: 140,
+            }, s.now)
+            if det_opt is .Some(ddoc) && jget(ddoc, "achievements") is .List { items: rows } {
+                for i in 0..rows.len() {
+                    let r = rows.get(i)
+                    out.achRows.push(UiAchRow {
+                        id: number(r, "id"),
+                        name: field_text(r, "name"),
+                        description: field_text(r, "description"),
+                        points: number(r, "points"),
+                        earned: jget(r, "earned").as_bool() ?? false,
+                        reward: field_text(r, "reward"),
+                    })
+                }
+            }
+        }
+    }
+    s.cache.metaPage = move out
+}
+
+fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let q = s.cache.inventory.query.trim()
+    let out = UiInventoryData { loaded: true, query: q.clone() }
+    let root = state_root(s)
+    let term = if q.is_empty() { "*" } else { q.clone() }
+    let inv_opt: Option<std.json.Value> = try inventory_search(root, term, "")
+    let .Some(doc) = inv_opt else {
+        out.error = tr(s, "Import Collector and sync the catalog to search bags, banks, and warbank.",
+            "Importez Collector et synchronisez le catalogue pour rechercher dans vos sacs et banques.")
+        s.cache.inventory = move out
+        return
+    }
+    // Group position notes by itemId.
+    let loc_by_item = Map.new<i64, Vec<str>>()
+    if jget(doc, "positions") is .List { items: pos } {
+        out.totalPositions = pos.len()
+        for i in 0..pos.len() {
+            let p = pos.get(i)
+            let iid = number(p, "itemId")
+            let who = field_text(p, "character")
+            if who.is_empty() { who = field_text(p, "guild") }
+            if who.is_empty() { who = field_text(p, "owner") }
+            let loc = field_text(p, "location")
+            let cnt = number(p, "count")
+            let list = loc_by_item.get(iid) ?? Vec.new<str>()
+            if list.len() < 4 { list.push("$who ($loc ×$cnt)") }
+            loc_by_item.insert(iid, move list)
+        }
+    }
+    if jget(doc, "items") is .List { items: rows } {
+        out.totalItems = rows.len()
+        let parsed = Vec.new<UiInvItemRow>()
+        for i in 0..rows.len() {
+            let r = rows.get(i)
+            let iid = number(r, "itemId")
+            let nm = field_text(r, "name")
+            let locs = loc_by_item.get(iid) ?? Vec.new<str>()
+            parsed.push(UiInvItemRow {
+                itemId: iid,
+                name: if nm.is_empty() { "Item #$iid" } else { move nm },
+                total: number(r, "count"),
+                locations: std.text.join(locs, "  ·  "),
+            })
+        }
+        parsed.sort_by { a, b => b.total.cmp(a.total) }
+        for row in move parsed {
+            if out.rows.len() < 150 { out.rows.push(move row) }
+        }
+    }
+    s.cache.inventory = move out
+}
+
+fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let tab = s.cache.auctions.tab
+    let kind = if s.cache.auctions.kind.is_empty() { "all" } else { s.cache.auctions.kind.clone() }
+    let max_text = s.cache.auctions.maxGoldText.clone()
+    let out = UiAuctionsData { loaded: true, tab, kind: kind.clone(), maxGoldText: max_text.clone() }
+    let root = state_root(s)
+    let area = state_region(s)
+    let gold_lim = std.num.parse_i64(max_text.trim()) ?? 0
+
+    if tab == .Missing {
+        let rep_opt: Option<std.json.Value> = try auctions_missing_report(root, MissingAuctionQuery {
+            area, kind: kind.clone(), maxGold: if gold_lim > 0 { gold_lim } else { 0 }, limit: 150,
+        }, s.now)
+        let .Some(doc) = rep_opt else {
+            out.error = tr(s, "Sync Auction House data in Sync & Sources to find cheap missing collectibles.",
+                "Synchronisez l’hôtel des ventes dans Données & Sync pour repérer les objets manquants.")
+            s.cache.auctions = move out
+            return
+        }
+        out.cachedMarkets = number(doc, "cachedMarkets")
+        out.totalMatches = number(doc, "totalMatches")
+        let bk = jget(doc, "byKind")
+        out.countMounts = number(bk, "mounts")
+        out.countPets = number(bk, "pets")
+        out.countToys = number(bk, "toys")
+        out.countRecipes = number(bk, "recipes")
+        out.countAppearances = number(bk, "appearances")
+        out.countDecor = number(bk, "decor")
+        if jget(doc, "results") is .List { items: rs } {
+            for i in 0..rs.len() {
+                let r = rs.get(i)
+                out.rows.push(UiAuctionDealRow {
+                    kind: field_text(r, "kind"),
+                    name: field_text(r, "name"),
+                    gold: number(r, "buyoutGold"),
+                    realmId: number(r, "connectedRealmId"),
+                    qty: number(r, "quantity"),
+                    listings: number(r, "listings"),
+                })
+            }
+        }
+    } else {
+        let min_g = if gold_lim > 0 { gold_lim } else { 0 }
+        let rep_opt: Option<std.json.Value> = try auctions_extra_pets_report(root, area, min_g, 150, s.now)
+        let .Some(doc) = rep_opt else {
+            out.error = tr(s, "Sync Auction House data and your Battle.net pets to price duplicate pets.",
+                "Synchronisez l’hôtel des ventes et vos mascottes Battle.net pour évaluer vos doublons.")
+            s.cache.auctions = move out
+            return
+        }
+        out.totalMatches = number(doc, "totalMatches")
+        if jget(doc, "results") is .List { items: rs } {
+            for i in 0..rs.len() {
+                let r = rs.get(i)
+                out.rows.push(UiAuctionDealRow {
+                    kind: "pet",
+                    name: field_text(r, "name"),
+                    gold: number(r, "lowestBuyoutGold"),
+                    realmId: number(r, "connectedRealmId"),
+                    qty: number(r, "extraCopies"),
+                    listings: number(r, "listings"),
+                })
+            }
+        }
+    }
+    s.cache.auctions = move out
+}
+
+fn ensure_page_loaded(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if !s.cache.status.loaded { load_data_status(mut s) }
+    if s.importing { return }
+    match s.page {
+        .Roster => {
+            if !s.visible.is_empty() && s.selected < s.library.rows.len() {
+                load_char_detail(mut s, s.library.rows[s.selected].guid)
+            }
+        }
+        .Everything => { if !s.cache.everything.loaded { load_everything(mut s) } }
+        .Tasks => { if !s.cache.tasks.loaded { load_tasks_page(mut s) } }
+        .Matrix => { if !s.cache.matrix.loaded { load_matrix_page(mut s) } }
+        .Collections => { if !s.cache.collections.loaded { load_collections_page(mut s) } }
+        .World => { if !s.cache.world.loaded { load_world_page(mut s) } }
+        .ProgressMeta => { if !s.cache.metaPage.loaded { load_meta_page(mut s) } }
+        .Inventory => { if !s.cache.inventory.loaded { load_inventory_page(mut s) } }
+        .Auctions => { if !s.cache.auctions.loaded { load_auctions_page(mut s) } }
+        .Settings => {}
+    }
+}

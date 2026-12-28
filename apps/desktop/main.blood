@@ -1,18 +1,12 @@
 namespace wowthing
 
-@derive(Eq)
-enum Msg {
-    Tick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
-    Search(str), Path(str), Choose(u64), Order(Sort)
-}
-
 priv fn clock_seconds() -> i64 needs { std.sys.Clock } {
     std.sys.Clock.wall().ns / 1_000_000_000
 }
 
 priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { ImportError } {
     let path = std.sys.Fs.resolve(file) catch { _ => fail .Unreadable }
-    let dir = database_path()
+    let dir = state_root(s)
     let (library, modified) = import_file(dir, path)?
     enrich_library(dir, mut library)
     let previous = if s.library.rows.is_empty() { "" } else { s.library.rows[s.selected].guid.clone() }
@@ -23,15 +17,170 @@ priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.
     for i in 0..s.library.rows.len() {
         if s.library.rows[i].guid == previous { s.selected = i }
     }
+    load_roster_meta(mut s)
+    invalidate_caches(mut s)
     filter_rows(mut s)
+    ensure_page_loaded(mut s)
 }
 
 priv fn refresh(mut s: State, force: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    if s.library.source.is_empty() { return }
+    if s.library.source.is_empty() {
+        if force {
+            load_roster_meta(mut s)
+            invalidate_caches(mut s)
+            ensure_page_loaded(mut s)
+        }
+        return
+    }
     let path = s.library.source.clone()
     let stamp = last_change(path) catch { err => { s.warning = describe(err, s.french); return } }
     if !force && stamp == s.modified { s.warning = ""; return }
     sync_file(mut s, path) catch { err => s.warning = describe(err, s.french) }
+}
+
+priv fn sync_action_label(s: State, act: SyncAction) -> str {
+    match act {
+        .All => tr(s, "Running full synchronization (catalog, Battle.net, world, auctions)…", "Synchronisation complète en cours (catalogue, Battle.net, monde, enchères)…")
+        .Catalog => tr(s, "Downloading public WoWthing catalog (${s.settings.locale})…", "Téléchargement du catalogue WoWthing (${s.settings.locale})…")
+        .BnetAccount => tr(s, "Syncing Battle.net account profile and collections…", "Synchronisation du profil et des collections Battle.net…")
+        .BnetChars => tr(s, "Syncing Battle.net characters and Raider.IO scores…", "Synchronisation des personnages Battle.net et scores Raider.IO…")
+        .World => tr(s, "Syncing WoW Token, Mythic+ season, and active World Quests…", "Synchronisation du Jeton WoW, saison M+ et expéditions…")
+        .Auctions => tr(s, "Syncing Auction House prices into local SQLite cache…", "Synchronisation des prix de l’Hôtel des ventes en base SQLite…")
+        .Media => tr(s, "Downloading character portraits…", "Téléchargement des portraits de personnages…")
+        .BnetLoginAuto => tr(s, "Waiting for Battle.net authorization in your browser (127.0.0.1:49173)…", "En attente de l’autorisation Battle.net dans votre navigateur (127.0.0.1:49173)…")
+        .None => ""
+    }
+}
+
+priv fn execute_sync_action(mut s: State, act: SyncAction)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio } {
+    let root = state_root(s)
+    let area = state_region(s)
+    let ok = false
+    let msg_ok = ""
+    let msg_err = ""
+    match act {
+        .All => {
+            match try run_sync_all(root, SyncAllOptions { area: area.clone() }) {
+                .Ok(_) => { ok = true; msg_ok = tr(s, "Full sync completed.", "Synchronisation complète terminée.") }
+                .Err(err) => msg_err = tr(s, "Full sync failed ($err).", "Échec de la synchronisation complète ($err).")
+            }
+        }
+        .Catalog => {
+            match try sync_catalog(root, "", s.settings.locale) {
+                .Ok(_) => { ok = true; msg_ok = tr(s, "Catalog (${s.settings.locale}) updated.", "Catalogue (${s.settings.locale}) mis à jour.") }
+                .Err(err) => msg_err = tr(s, "Catalog sync failed ($err).", "Échec de la synchro catalogue ($err).")
+            }
+        }
+        .BnetAccount => {
+            match try bnet_sync(root, area, "") {
+                .Ok(_) => { ok = true; msg_ok = tr(s, "Battle.net account synced.", "Compte Battle.net synchronisé.") }
+                .Err(err) => msg_err = tr(s, "Battle.net sync failed ($err). Sign in first.", "Échec synchro Battle.net ($err). Connectez-vous d’abord.")
+            }
+        }
+        .BnetChars => {
+            let q = CharBatchQuery { area: area.clone(), minLevel: s.settings.minCharSyncLevel, maxAgeSecs: s.settings.syncCharMaxAgeSecs }
+            match try bnet_sync_chars(root, q) {
+                .Ok(_) => { ok = true; msg_ok = tr(s, "Battle.net characters synced.", "Personnages Battle.net synchronisés.") }
+                .Err(err) => msg_err = tr(s, "Character sync failed ($err).", "Échec synchro personnages ($err).")
+            }
+        }
+        .World => {
+            match try sync_world_data(root, area, "") {
+                .Ok(_) => { ok = true; msg_ok = tr(s, "World data & WoW Token updated.", "Données du monde & Jeton WoW mis à jour.") }
+                .Err(err) => msg_err = tr(s, "World sync failed ($err).", "Échec synchro monde ($err).")
+            }
+        }
+        .Auctions => {
+            match try sync_auctions_auto(root, area, s.settings.syncCommodities) {
+                .Ok(_) => { ok = true; msg_ok = tr(s, "Auction House cache updated.", "Cache de l’Hôtel des ventes mis à jour.") }
+                .Err(err) => msg_err = tr(s, "Auction sync failed ($err).", "Échec synchro HDV ($err).")
+            }
+        }
+        .Media => {
+            match try sync_char_media(root, MediaSyncQuery { area: area.clone(), kind: "avatar" }) {
+                .Ok(_) => { ok = true; msg_ok = tr(s, "Character portraits updated.", "Portraits des personnages mis à jour.") }
+                .Err(err) => msg_err = tr(s, "Portrait sync failed ($err).", "Échec synchro portraits ($err).")
+            }
+        }
+        .BnetLoginAuto => {
+            match try bnet_login_interactive(root, true, 120) {
+                .Ok(_) => {
+                    match try bnet_sync(root, area, "") {
+                        .Ok(_) => {
+                            ok = true
+                            msg_ok = tr(s, "Battle.net connected and profile synced.", "Battle.net connecté et profil synchronisé.")
+                        }
+                        .Err(_) => {
+                            ok = true
+                            msg_ok = tr(s, "Battle.net connected. Run Sync B.net Account to fetch profile.", "Battle.net connecté. Lancez Sync Compte B.net.")
+                        }
+                    }
+                }
+                .Err(err) => msg_err = tr(s, "Battle.net sign-in failed ($err). Check Redirect URI or use manual paste.",
+                    "Échec connexion Battle.net ($err). Vérifiez la Redirect URI ou utilisez l’URL manuelle.")
+            }
+        }
+        .None => return
+    }
+    s.sync_busy = false
+    s.pending_sync = .None
+    if ok {
+        s.sync_status = move msg_ok
+        s.sync_error = ""
+        if !s.demo {
+            let lib_opt: Option<Library> = try restore(root)
+            if lib_opt is .Some(lib) && !lib.rows.is_empty() {
+                enrich_library(root, mut lib)
+                s.library = move lib
+            }
+        }
+        load_roster_meta(mut s)
+        invalidate_caches(mut s)
+        filter_rows(mut s)
+        ensure_page_loaded(mut s)
+    } else {
+        s.sync_status = ""
+        s.sync_error = move msg_err
+        load_data_status(mut s)
+    }
+}
+
+priv fn persist_settings(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let root = state_root(s)
+    match try save_local_settings(root, s.settings) {
+        .Ok(_) => s.sync_error = ""
+        .Err(err) => s.sync_error = tr(s, "Cannot save settings ($err).", "Impossible d’enregistrer les réglages ($err).")
+    }
+    invalidate_caches(mut s)
+    filter_rows(mut s)
+    ensure_page_loaded(mut s)
+}
+
+priv fn toggle_vec_str(mut xs: Vec<str>, val: str) {
+    if xs.contains(val) {
+        let kept = Vec.new<str>()
+        for x in xs { if x != val { kept.push(x.clone()) } }
+        xs = move kept
+    } else if !val.is_empty() {
+        xs.push(val.clone())
+    }
+}
+
+priv fn parse_page_arg(name: str) -> Option<Page> {
+    match name.lower() {
+        "roster" | "characters" => .Some(.Roster)
+        "everything" => .Some(.Everything)
+        "tasks" | "progress" => .Some(.Tasks)
+        "matrix" => .Some(.Matrix)
+        "collections" => .Some(.Collections)
+        "world" | "journal" => .Some(.World)
+        "professions" | "achievements" | "meta" => .Some(.ProgressMeta)
+        "inventory" => .Some(.Inventory)
+        "auctions" => .Some(.Auctions)
+        "settings" => .Some(.Settings)
+        _ => .None
+    }
 }
 
 priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Host } {
@@ -60,7 +209,7 @@ priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Hos
 }
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.desktop.Host, std.sys.Clock } {
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, ui.desktop.Host } {
     match move msg {
         .Tick => {
             let now = clock_seconds()
@@ -68,8 +217,14 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             refresh(mut s, false)
             cmds.after(std.time.millis(5000), .Tick)
         }
-        .Open => { s.path = s.library.source.clone(); s.importing = true; s.form_error = "" }
-        .Cancel => s.importing = false
+        .Open => {
+            if s.headless_lock { return move cmds }
+            s.path = s.library.source.clone()
+            s.importing = true
+            s.form_error = ""
+            load_data_status(mut s)
+        }
+        .Cancel => { s.importing = false; ensure_page_loaded(mut s) }
         .Browse => { s.form_error = ""; browse(mut s) }
         .Path(path) => { s.path = move path; s.form_error = "" }
         .Import => {
@@ -80,18 +235,33 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             match try sync_file(mut s, file) {
                 .Ok(_) => {
                     s.importing = false
+                    s.page = .Roster
                     s.search = ""
                     s.section = .All
                     filter_rows(mut s)
+                    ensure_page_loaded(mut s)
                 }
                 .Err(err) => s.form_error = describe(err, s.french)
             }
         }
         .Refresh => refresh(mut s, true)
-        .Choose(i) => { if i < s.library.rows.len() { s.selected = i } }
+        .Choose(i) => {
+            if i < s.library.rows.len() {
+                s.selected = i
+                load_char_detail(mut s, s.library.rows[i].guid)
+            }
+        }
         .Menu => s.menu = !s.menu
         .Language => { s.french = !s.french; s.form_error = "" }
-        .Filter(which) => { s.importing = false; s.section = move which; s.search = ""; filter_rows(mut s) }
+        .Filter(which) => {
+            if s.headless_lock { return move cmds }
+            s.importing = false
+            s.page = .Roster
+            s.section = move which
+            s.search = ""
+            filter_rows(mut s)
+            ensure_page_loaded(mut s)
+        }
         .Search(text) => { s.search = move text; filter_rows(mut s) }
         .Clear => { s.search = ""; s.section = .All; filter_rows(mut s) }
         .Order(by) => {
@@ -99,15 +269,192 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             s.sort = by
             filter_rows(mut s)
         }
+        .GoPage(pg) => {
+            if s.headless_lock { return move cmds }
+            s.importing = false
+            s.page = pg
+            ensure_page_loaded(mut s)
+        }
+        .SetCharTab(tab) => {
+            s.char_tab = tab
+            if !s.visible.is_empty() && s.selected < s.library.rows.len() {
+                load_char_detail(mut s, s.library.rows[s.selected].guid)
+            }
+        }
+        .SetTasksTab(tab) => { s.cache.tasks.tab = tab; s.cache.tasks.loaded = false; load_tasks_page(mut s) }
+        .SetTaskKey(k) => { s.cache.tasks.taskKey = move k; s.cache.tasks.loaded = false; load_tasks_page(mut s) }
+        .SetProgressSlug(sl) => { s.cache.tasks.selectedSlug = move sl; s.cache.tasks.loaded = false; load_tasks_page(mut s) }
+        .SetMatrixX(ax) => { s.cache.matrix.xAxis = move ax; s.cache.matrix.loaded = false; load_matrix_page(mut s) }
+        .SetMatrixY(ax) => { s.cache.matrix.yAxis = move ax; s.cache.matrix.loaded = false; load_matrix_page(mut s) }
+        .SetColKind(k) => {
+            s.importing = false
+            s.page = .Collections
+            s.cache.collections.kind = move k
+            s.cache.collections.category = ""
+            s.cache.collections.limit = 120
+            s.cache.collections.loaded = false
+            load_collections_page(mut s)
+        }
+        .SetColFilter(f) => { s.cache.collections.filter = move f; s.cache.collections.limit = 120; load_collections_page(mut s) }
+        .SetColCategory(c) => { s.cache.collections.category = move c; s.cache.collections.limit = 120; load_collections_page(mut s) }
+        .SetColSearch(q) => { s.cache.collections.search = move q; load_collections_page(mut s) }
+        .ToggleColComp => { s.cache.collections.completionist = !s.cache.collections.completionist; load_collections_page(mut s) }
+        .MoreColItems => { s.cache.collections.limit += 120; load_collections_page(mut s) }
+        .SetWorldTab(tab) => {
+            s.importing = false
+            s.page = .World
+            s.cache.world.tab = tab
+            s.cache.world.category = ""
+            s.cache.world.limit = 120
+            load_world_page(mut s)
+        }
+        .SetWorldCategory(c) => { s.cache.world.category = move c; load_world_page(mut s) }
+        .SetWorldFilter(f) => { s.cache.world.filter = move f; load_world_page(mut s) }
+        .SetWorldSearch(q) => { s.cache.world.search = move q; load_world_page(mut s) }
+        .MoreWorldItems => { s.cache.world.limit += 120; load_world_page(mut s) }
+        .SetMetaTab(tab) => {
+            s.importing = false
+            s.page = .ProgressMeta
+            s.cache.metaPage.tab = tab
+            s.cache.metaPage.achDetail = .None
+            load_meta_page(mut s)
+        }
+        .SetProfSlug(sl) => { s.cache.metaPage.profSlug = move sl; load_meta_page(mut s) }
+        .SetProfFilter(f) => { s.cache.metaPage.profFilter = move f; load_meta_page(mut s) }
+        .SetAchCategory(c) => { s.cache.metaPage.achCategory = move c; s.cache.metaPage.achDetail = .None; load_meta_page(mut s) }
+        .SetAchFilter(f) => { s.cache.metaPage.achFilter = move f; load_meta_page(mut s) }
+        .InspectAch(id) => load_ach_detail(mut s, id)
+        .CloseAchDetail => s.cache.metaPage.achDetail = .None
+        .SetInvQuery(q) => s.cache.inventory.query = move q
+        .RunInvSearch => load_inventory_page(mut s)
+        .SetAuctionTab(tab) => { s.cache.auctions.tab = tab; load_auctions_page(mut s) }
+        .SetAuctionKind(k) => { s.cache.auctions.kind = move k; load_auctions_page(mut s) }
+        .SetAuctionMaxGold(g) => s.cache.auctions.maxGoldText = move g
+        .ApplyAuctionFilter => load_auctions_page(mut s)
+        .BnetIdInput(v) => s.bnet_id_input = move v
+        .BnetSecretInput(v) => s.bnet_secret_input = move v
+        .BnetRedirectInput(v) => s.bnet_redirect_input = move v
+        .BnetSaveConfig => {
+            let root = state_root(s)
+            let cfg = BnetClient {
+                clientId: s.bnet_id_input.clone(),
+                clientSecret: s.bnet_secret_input.clone(),
+                redirectUri: s.bnet_redirect_input.clone(),
+            }
+            match try bnet_config_save(root, cfg, true, clock_seconds()) {
+                .Ok(_) => {
+                    s.bnet_secret_input = ""
+                    s.sync_status = tr(s, "Battle.net credentials saved and verified.", "Identifiants Battle.net enregistrés et vérifiés.")
+                    s.sync_error = ""
+                    load_data_status(mut s)
+                }
+                .Err(err) => {
+                    s.sync_status = ""
+                    s.sync_error = tr(s, "Cannot verify Battle.net credentials ($err).", "Impossible de vérifier les clés Battle.net ($err).")
+                }
+            }
+        }
+        .BnetStartManual => {
+            let root = state_root(s)
+            match try bnet_start_manual(root, clock_seconds()) {
+                .Ok(doc) => {
+                    let url = field_text(doc, "authorizeUrl")
+                    s.bnet_auth_url = url.clone()
+                    let opened = try ui.desktop.open_url(url)
+                    if opened is .Err(_) { let _ = open_browser_url(url) }
+                    s.sync_status = tr(s, "Browser opened. Complete Battle.net login and paste the callback URL below.",
+                        "Navigateur ouvert. Validez Battle.net puis collez l’URL de retour ci-dessous.")
+                    s.sync_error = ""
+                    load_data_status(mut s)
+                }
+                .Err(err) => {
+                    s.sync_error = tr(s, "Configure Client ID and Secret first ($err).", "Configurez d’abord le Client ID et le Client Secret ($err).")
+                }
+            }
+        }
+        .BnetCallbackInput(v) => s.bnet_callback_input = move v
+        .BnetCompleteManual => {
+            let root = state_root(s)
+            let area = state_region(s)
+            match try bnet_complete_manual(root, s.bnet_callback_input.trim(), clock_seconds()) {
+                .Ok(_) => {
+                    s.bnet_callback_input = ""
+                    s.bnet_auth_url = ""
+                    match try bnet_sync(root, area, "") {
+                        .Ok(_) => s.sync_status = tr(s, "Battle.net connected and profile synced.", "Battle.net connecté et profil synchronisé.")
+                        .Err(_) => s.sync_status = tr(s, "Battle.net connected. Click Sync B.net Account to pull profile.", "Battle.net connecté. Cliquez Sync Compte B.net.")
+                    }
+                    s.sync_error = ""
+                    load_roster_meta(mut s)
+                    invalidate_caches(mut s)
+                    load_data_status(mut s)
+                }
+                .Err(err) => {
+                    s.sync_error = tr(s, "Callback validation failed ($err). Restart login if the link expired.",
+                        "Échec de validation ($err). Relancez la connexion si le lien a expiré.")
+                }
+            }
+        }
+        .BnetLogout => {
+            let root = state_root(s)
+            match try bnet_logout(root, false, clock_seconds()) {
+                .Ok(_) => {
+                    s.bnet_auth_url = ""
+                    s.bnet_callback_input = ""
+                    s.sync_status = tr(s, "Signed out of Battle.net.", "Déconnecté de Battle.net.")
+                    s.sync_error = ""
+                }
+                .Err(err) => s.sync_error = tr(s, "Logout failed ($err).", "Échec de déconnexion ($err).")
+            }
+            load_data_status(mut s)
+        }
+        .TriggerSync(act) => {
+            if !s.sync_busy && act != .None {
+                s.sync_busy = true
+                s.pending_sync = act
+                s.sync_status = sync_action_label(s, act)
+                s.sync_error = ""
+                cmds.after(std.time.millis(30), .RunPendingSync)
+            }
+        }
+        .RunPendingSync => {
+            let act = s.pending_sync
+            if act != .None { execute_sync_action(mut s, act) }
+        }
+        .SetSettingLocale(loc) => { if valid_locale(loc) { s.settings.locale = move loc; persist_settings(mut s) } }
+        .SetSettingRegion(reg) => { if region_id(reg) > 0 { s.settings.defaultRegion = move reg; persist_settings(mut s) } }
+        .ToggleSettingBool(k) => {
+            match k {
+                "useClassColors" => s.settings.useClassColors = !s.settings.useClassColors
+                "completionistMode" => s.settings.completionistMode = !s.settings.completionistMode
+                "hideUnavailableCollections" => s.settings.hideUnavailableCollections = !s.settings.hideUnavailableCollections
+                "syncCommodities" => s.settings.syncCommodities = !s.settings.syncCommodities
+                "syncMedia" => s.settings.syncMedia = !s.settings.syncMedia
+                _ => {}
+            }
+            s.cache.collections.completionist = s.settings.completionistMode
+            persist_settings(mut s)
+        }
+        .SetSettingMinLevel(lvl) => { s.settings.minCharSyncLevel = lvl; persist_settings(mut s) }
+        .ToggleHideChar(guid) => { toggle_vec_str(mut s.settings.hiddenCharacters, guid); persist_settings(mut s) }
+        .TogglePinChar(guid) => { toggle_vec_str(mut s.settings.pinnedCharacters, guid); persist_settings(mut s) }
+        .ResetSettings => { s.settings = LocalSettings {}; persist_settings(mut s) }
     }
     move cmds
 }
 
 priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let locale = std.sys.Env.var("LANG") ?? ""
-    let s = State { now: clock_seconds(), french: args.contains("--fr") || (locale.starts_with("fr") && !args.contains("--en")) }
-    if !args.contains("--demo") {
-        let dir = database_path()
+    let is_demo = args.contains("--demo")
+    let s = State {
+        now: clock_seconds(),
+        french: args.contains("--fr") || (locale.starts_with("fr") && !args.contains("--en")),
+        demo: is_demo,
+    }
+    let dir = database_path()
+    if !is_demo {
+        s.settings = load_local_settings(dir)
+        s.cache.collections.completionist = s.settings.completionistMode
         s.library = restore(dir) catch { err => { s.warning = describe(err, s.french); Library {} } }
         enrich_library(dir, mut s.library)
         if !args.is_empty() && !args[0].starts_with("-") {
@@ -117,7 +464,23 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
         }
     }
     if s.library.rows.is_empty() { s.library = sample(s.now) }
+    // Optional --page PAGE flag (supports jumping directly to any section or headless rendering)
+    let has_headless = args.contains("--headless-render")
+    for i in 0..args.len() {
+        if args[i] == "--page" && i + 1 < args.len() {
+            let p = args[i + 1].lower()
+            if p == "sync" { s.importing = true; s.headless_lock = has_headless }
+            else if parse_page_arg(p) is .Some(pg) {
+                s.page = pg
+                if p == "achievements" { s.cache.metaPage.tab = .Achievements }
+                s.headless_lock = has_headless
+            }
+        }
+    }
+    load_roster_meta(mut s)
+    load_data_status(mut s)
     filter_rows(mut s)
+    ensure_page_loaded(mut s)
     move s
 }
 
@@ -1034,11 +1397,11 @@ pub fn main() -> u8 {
         }
         let state = start(args)
         provide { ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
-            let win = ui.Window.open(1220.0, 772.0, "WoWthing Desktop", .Dark, .Standard {})
+            let win = ui.Window.open(1280.0, 800.0, "WoWthing Desktop", .Dark, .Standard {})
             if !win.is_open() { std.sys.Stdio.eprintln("Cannot open a native window."); return 2 }
             defer win.close()
-            let _ = win.set_min_size(760.0, 560.0)
-            let scene = ui.Scene.open<Msg>(512, 1220.0, 772.0)
+            let _ = win.set_min_size(820.0, 580.0)
+            let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
             ui.dispatch_with(mut scene, mut state, .Tick, draw, on)
             win.run_with(mut scene, mut state, 16, draw, on)
         }

@@ -1,0 +1,476 @@
+namespace wowthing
+
+// Navigation, messaging, and cached typed view-models for all desktop pages.
+
+@derive(Copy, Eq)
+enum Page {
+    Roster,
+    Everything,
+    Tasks,
+    Matrix,
+    Collections,
+    World,
+    ProgressMeta,
+    Inventory,
+    Auctions,
+    Settings,
+}
+
+@derive(Copy, Eq)
+enum CharTab { Overview, Gear, Mythic, Progress }
+
+@derive(Copy, Eq)
+enum TasksTab { Chores, ProgressSets }
+
+@derive(Copy, Eq)
+enum WorldTab { Journal, Vendors, Zones, WorldQuests }
+
+@derive(Copy, Eq)
+enum MetaTab { Professions, Achievements }
+
+@derive(Copy, Eq)
+enum AuctionTab { Missing, ExtraPets }
+
+@derive(Copy, Eq)
+enum SyncAction {
+    None,
+    All,
+    Catalog,
+    BnetAccount,
+    BnetChars,
+    World,
+    Auctions,
+    Media,
+    BnetLoginAuto,
+}
+
+@derive(Eq)
+enum Msg {
+    // Existing core actions
+    Tick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
+    Search(str), Path(str), Choose(u64), Order(Sort),
+    // Navigation & character detail
+    GoPage(Page),
+    SetCharTab(CharTab),
+    // Tasks & Progress Sets
+    SetTasksTab(TasksTab),
+    SetTaskKey(str),
+    SetProgressSlug(str),
+    // Matrix
+    SetMatrixX(str),
+    SetMatrixY(str),
+    // Collections
+    SetColKind(str),
+    SetColFilter(str),
+    SetColCategory(str),
+    SetColSearch(str),
+    ToggleColComp,
+    MoreColItems,
+    // World & Journal
+    SetWorldTab(WorldTab),
+    SetWorldCategory(str),
+    SetWorldFilter(str),
+    SetWorldSearch(str),
+    MoreWorldItems,
+    // Professions & Achievements
+    SetMetaTab(MetaTab),
+    SetProfSlug(str),
+    SetProfFilter(str),
+    SetAchCategory(str),
+    SetAchFilter(str),
+    InspectAch(i64),
+    CloseAchDetail,
+    // Inventory
+    SetInvQuery(str),
+    RunInvSearch,
+    // Auctions
+    SetAuctionTab(AuctionTab),
+    SetAuctionKind(str),
+    SetAuctionMaxGold(str),
+    ApplyAuctionFilter,
+    // Sync & Battle.net OAuth
+    BnetIdInput(str),
+    BnetSecretInput(str),
+    BnetRedirectInput(str),
+    BnetSaveConfig,
+    BnetStartManual,
+    BnetCallbackInput(str),
+    BnetCompleteManual,
+    BnetLogout,
+    TriggerSync(SyncAction),
+    RunPendingSync,
+    // Settings
+    SetSettingLocale(str),
+    SetSettingRegion(str),
+    ToggleSettingBool(str),
+    SetSettingMinLevel(i64),
+    ToggleHideChar(str),
+    TogglePinChar(str),
+    ResetSettings,
+}
+
+// --- Enriched roster metadata & character drawer view-models ---
+
+struct RosterMeta {
+    guid: str = ""
+    classId: i64 = 0
+    realmName: str = ""
+    realmSlug: str = ""
+    faction: str = ""
+    equippedIlvl: i64 = 0
+    mythicRating: i64 = 0
+    raiderIoScore: i64 = 0
+    achievementPoints: i64 = 0
+}
+
+struct UiGearRow {
+    slot: str = ""
+    itemId: i64 = 0
+    name: str = ""
+    ilvl: i64 = 0
+    quality: i64 = 0
+}
+
+struct UiRepRow {
+    name: str = ""
+    standing: str = ""
+    value: i64 = 0
+    maxVal: i64 = 0
+}
+
+struct UiVaultSlot {
+    category: str = ""
+    tier: i64 = 0
+    progress: i64 = 0
+    threshold: i64 = 0
+    level: i64 = 0
+}
+
+struct UiLockoutRow {
+    name: str = ""
+    difficulty: str = ""
+    defeated: i64 = 0
+    maxBosses: i64 = 0
+}
+
+struct UiProfSummaryRow {
+    name: str = ""
+    skill: i64 = 0
+    maxSkill: i64 = 0
+}
+
+struct UiCharDetail {
+    loadedGuid: str = ""
+    gear: Vec<UiGearRow> = []
+    vault: Vec<UiVaultSlot> = []
+    reps: Vec<UiRepRow> = []
+    lockouts: Vec<UiLockoutRow> = []
+    profs: Vec<UiProfSummaryRow> = []
+    bestRuns: Vec<str> = []
+}
+
+// --- Everything dashboard ---
+
+struct UiDomainCard {
+    key: str = ""
+    titleEn: str = ""
+    titleFr: str = ""
+    owned: i64 = 0
+    total: i64 = 0
+    extra: str = ""
+    targetPage: Page = .Collections
+    targetKind: str = ""
+}
+
+struct UiEverythingData {
+    loaded: bool = false
+    error: str = ""
+    area: str = "eu"
+    locale: str = ""
+    tokenGold: i64 = 0
+    mythicSeasonId: i64 = 0
+    mythicPeriodId: i64 = 0
+    activeWqs: i64 = 0
+    activeDelves: i64 = 0
+    cards: Vec<UiDomainCard> = []
+}
+
+// --- Tasks & Progress Sets ---
+
+struct UiChoreCell {
+    name: str = ""
+    status: str = ""
+    have: i64 = 0
+    need: i64 = 0
+    ready: bool = false
+    note: str = ""
+}
+
+struct UiTaskCharRow {
+    name: str = ""
+    level: i64 = 0
+    completed: i64 = 0
+    inProgress: i64 = 0
+    total: i64 = 0
+    chores: Vec<UiChoreCell> = []
+}
+
+struct UiProgressCatItem {
+    section: str = ""
+    slug: str = ""
+    name: str = ""
+    groupCount: i64 = 0
+}
+
+struct UiProgressCharRow {
+    name: str = ""
+    level: i64 = 0
+    have: i64 = 0
+    total: i64 = 0
+    summary: str = ""
+}
+
+struct UiTasksData {
+    loaded: bool = false
+    error: str = ""
+    tab: TasksTab = .Chores
+    taskKey: str = "midChores12_0"
+    dailyResetIn: i64 = 0
+    weeklyResetIn: i64 = 0
+    charRows: Vec<UiTaskCharRow> = []
+    progressCats: Vec<UiProgressCatItem> = []
+    selectedSlug: str = ""
+    selectedCatName: str = ""
+    progressRows: Vec<UiProgressCharRow> = []
+}
+
+// --- Matrix ---
+
+struct UiMatrixRow {
+    yLabel: str = ""
+    counts: Vec<i64> = []
+    total: i64 = 0
+}
+
+struct UiMatrixData {
+    loaded: bool = false
+    error: str = ""
+    xAxis: str = "class"
+    yAxis: str = "faction"
+    totalChars: i64 = 0
+    xLabels: Vec<str> = []
+    rows: Vec<UiMatrixRow> = []
+}
+
+// --- Collections ---
+
+struct UiCatSummary {
+    slug: str = ""
+    name: str = ""
+    owned: i64 = 0
+    total: i64 = 0
+    extra: str = ""
+}
+
+struct UiCollectionEntry {
+    id: i64 = 0
+    name: str = ""
+    group: str = ""
+    status: str = ""
+    extra: str = ""
+}
+
+struct UiCollectionsData {
+    loaded: bool = false
+    error: str = ""
+    kind: str = "mounts"
+    filter: str = "missing"
+    category: str = ""
+    search: str = ""
+    completionist: bool = false
+    owned: i64 = 0
+    missing: i64 = 0
+    total: i64 = 0
+    categories: Vec<UiCatSummary> = []
+    entries: Vec<UiCollectionEntry> = []
+    totalFiltered: u64 = 0
+    limit: u64 = 120
+}
+
+// --- World & Journal ---
+
+struct UiWorldEntry {
+    name: str = ""
+    sub: str = ""
+    status: str = ""
+    extra: str = ""
+    highlight: bool = false
+}
+
+struct UiWorldData {
+    loaded: bool = false
+    error: str = ""
+    tab: WorldTab = .Journal
+    category: str = ""
+    filter: str = "missing"
+    search: str = ""
+    owned: i64 = 0
+    total: i64 = 0
+    categories: Vec<UiCatSummary> = []
+    entries: Vec<UiWorldEntry> = []
+    delves: Vec<str> = []
+    limit: u64 = 120
+}
+
+// --- Professions & Achievements ---
+
+struct UiRecipeRow {
+    name: str = ""
+    expansion: str = ""
+    status: str = ""
+    owners: str = ""
+}
+
+struct UiTraitTreeRow {
+    name: str = ""
+    character: str = ""
+    spent: i64 = 0
+    maxPts: i64 = 0
+}
+
+struct UiAchRow {
+    id: i64 = 0
+    name: str = ""
+    description: str = ""
+    points: i64 = 0
+    earned: bool = false
+    reward: str = ""
+}
+
+struct UiCriteriaLine {
+    depth: u64 = 0
+    text: str = ""
+    completed: bool = false
+    progress: str = ""
+}
+
+struct UiAchDetail {
+    id: i64 = 0
+    name: str = ""
+    description: str = ""
+    points: i64 = 0
+    earned: bool = false
+    reward: str = ""
+    have: i64 = 0
+    need: i64 = 0
+    lines: Vec<UiCriteriaLine> = []
+}
+
+struct UiMetaData {
+    loaded: bool = false
+    error: str = ""
+    tab: MetaTab = .Professions
+    profSlug: str = ""
+    profFilter: str = "missing"
+    profKnown: i64 = 0
+    profTotal: i64 = 0
+    profCats: Vec<UiCatSummary> = []
+    recipes: Vec<UiRecipeRow> = []
+    traitTrees: Vec<UiTraitTreeRow> = []
+    achCategory: str = ""
+    achFilter: str = "missing"
+    achEarned: i64 = 0
+    achTotal: i64 = 0
+    achPtsEarned: i64 = 0
+    achPtsTotal: i64 = 0
+    achCats: Vec<UiCatSummary> = []
+    achRows: Vec<UiAchRow> = []
+    achDetail: Option<UiAchDetail> = .None
+}
+
+// --- Inventory ---
+
+struct UiInvItemRow {
+    itemId: i64 = 0
+    name: str = ""
+    total: i64 = 0
+    locations: str = ""
+}
+
+struct UiInventoryData {
+    loaded: bool = false
+    error: str = ""
+    query: str = ""
+    totalItems: u64 = 0
+    totalPositions: u64 = 0
+    rows: Vec<UiInvItemRow> = []
+}
+
+// --- Auctions ---
+
+struct UiAuctionDealRow {
+    kind: str = ""
+    name: str = ""
+    gold: i64 = 0
+    realmId: i64 = 0
+    qty: i64 = 0
+    listings: i64 = 0
+}
+
+struct UiAuctionsData {
+    loaded: bool = false
+    error: str = ""
+    tab: AuctionTab = .Missing
+    kind: str = "all"
+    maxGoldText: str = ""
+    cachedMarkets: i64 = 0
+    totalMatches: i64 = 0
+    countMounts: i64 = 0
+    countPets: i64 = 0
+    countToys: i64 = 0
+    countRecipes: i64 = 0
+    countAppearances: i64 = 0
+    countDecor: i64 = 0
+    rows: Vec<UiAuctionDealRow> = []
+}
+
+// --- System Data Health ---
+
+struct UiDataStatus {
+    loaded: bool = false
+    dataDir: str = ""
+    collectorChars: i64 = 0
+    collectorPresent: bool = false
+    catalogPresent: bool = false
+    catalogLocale: str = ""
+    catalogFiles: i64 = 0
+    bnetClientConfigured: bool = false
+    bnetUserValid: bool = false
+    bnetUserExpiresIn: i64 = 0
+    bnetAppValid: bool = false
+    bnetPendingLogin: bool = false
+    bnetRedirectUri: str = ""
+    bnetAccountChars: i64 = 0
+    bnetSyncedChars: i64 = 0
+    bnetMounts: i64 = 0
+    bnetToys: i64 = 0
+    worldSynced: bool = false
+    tokenGold: i64 = 0
+    auctionMarkets: i64 = 0
+    auctionItems: i64 = 0
+    mediaFiles: i64 = 0
+}
+
+struct UiCache {
+    meta: Map<str, RosterMeta> = Map.new<str, RosterMeta>()
+    charDetail: UiCharDetail = UiCharDetail {}
+    everything: UiEverythingData = UiEverythingData {}
+    tasks: UiTasksData = UiTasksData {}
+    matrix: UiMatrixData = UiMatrixData {}
+    collections: UiCollectionsData = UiCollectionsData {}
+    world: UiWorldData = UiWorldData {}
+    metaPage: UiMetaData = UiMetaData {}
+    inventory: UiInventoryData = UiInventoryData {}
+    auctions: UiAuctionsData = UiAuctionsData {}
+    status: UiDataStatus = UiDataStatus {}
+}
