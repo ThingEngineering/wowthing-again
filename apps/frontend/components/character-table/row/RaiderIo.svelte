@@ -12,13 +12,12 @@
 
     type Props = {
         season?: MythicPlusSeason;
-        seasonId?: number;
     };
 
-    let { character, season, seasonId }: CharacterProps & Props = $props();
+    let { character, season }: CharacterProps & Props = $props();
 
     let region = $derived(Region[character.realm.region].toLowerCase());
-    let actualSeason = $derived(season || seasonMap[seasonId ?? Constants.mythicPlusSeason]);
+    let actualSeason = $derived(season || seasonMap[Constants.mythicPlusSeason]);
 
     let scores = $derived(actualSeason ? character.raiderIo?.[actualSeason.id] : null);
     let tiers = $derived(actualSeason ? $userStore.raiderIoScoreTiers?.[actualSeason.id] : null);
