@@ -2,18 +2,27 @@
 
 A native Linux and Windows desktop application written 100% in Blood (zero Rust application code). Every major WoWthing workflow—Warband roster, Everything dashboard, weekly chores & progress sets, character matrix, collections, Dungeon Journal, vendors, zone maps, world quests, professions & knowledge trees, achievements & criteria trees, inventory search, Auction House missing collectibles & extra pets scanner, in-app Battle.net OAuth & synchronization, and persistent settings—runs directly inside the native desktop window and via the same CLI executable. See [functional coverage (French)](docs/parity.md).
 
-![WoWthing Desktop, French demo on Linux](docs/dashboard.png)
+![Dashboard with the French demo data on Linux](docs/dashboard.png)
+
+| Characters | Weekly tasks |
+| --- | --- |
+| ![Character table and sheet](docs/characters.png) | ![Weekly tasks per character](docs/tasks.png) |
 
 ## Run
 
-Download the artifact for your platform from a successful [Desktop build](https://github.com/HussonAxel/wowthing-again/actions/workflows/desktop.yml). Unzip the Windows archive and run `wowthing.exe`. On Linux, unpack the inner tarball and run `./wowthing` alongside `libwgpu_native.so`. Linux needs Wayland or X11, Vulkan and system fonts. Windows uses the experimental Win32 and Direct3D 12 backend.
+Download the artifact for your platform from a successful [Desktop build](https://github.com/HussonAxel/wowthing-again/actions/workflows/desktop.yml). Unzip the Windows archive and run `wowthing.exe`. On Linux, unpack the inner tarball and run `./wowthing` alongside `libwgpu_native.so`. Linux needs Wayland or X11 and Vulkan. The Inter typeface is built in. Windows uses the experimental Win32 and Direct3D 12 backend.
 
-1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, or `--page <roster|everything|tasks|matrix|collections|world|professions|achievements|inventory|auctions|sync|settings>` to jump directly to a view.
-2. Open **Sync & Sources** (**Ctrl+O** or the top-right button) to configure everything without PowerShell/terminal commands:
+1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, `--size 1280x800` to choose the window size, or `--page NAME` to jump directly to a view: `dashboard`, `roster`, `gear`, `keys`, `reputations`, `tasks`, `sets`, `matrix`, `collections`, `world`, `vendors`, `zones`, `world-quests`, `professions`, `achievements`, `inventory`, `auctions`, `spare-pets`, `sync`, `settings` or `search`.
+2. Open **Data & sync** (**Ctrl+O**, the **Import** button or the foot of the sidebar) to configure everything without PowerShell/terminal commands:
    - Pick or paste `_retail_/WTF/Account/<account>/SavedVariables/WoWthing_Collector.lua` and click **Import** (auto-watched every 5 seconds while open).
-   - Enter your Battle.net **Client ID** and **Client Secret** (`http://127.0.0.1:49173/oauth/callback` registered on `develop.battle.net`), click **Save & Verify**, then sign in with **Sign in with Battle.net** (or **Browser login (manual paste)**).
-   - Run **Sync Everything** or individual sync buttons (**Catalog**, **B.net Account**, **Characters**, **World**, **Auctions**, **Portraits**).
-3. Browse **Everything**, **Characters** (with WoW class colors, iLvl, and tabbed **Info / Gear / M+ / Reps** drawer), **Tasks & Progress**, **Matrix**, **Collections** (Mounts, Pets, Toys, Heirlooms, Illusions, Sets, Appearances, Decor, Customizations), **Journal & World** (Journal, Vendors, Zones, World Quests & Delves), **Profs & Achievs** (missing recipes, trait trees, and clickable recursive achievement criteria trees), **Inventory**, **Auctions** (Missing Collectibles & Extra Pets), and **Settings**.
+   - Enter your Battle.net **Client ID** and **Client Secret** (`http://127.0.0.1:49173/oauth/callback` registered on `develop.battle.net`), click **Save and check**, then **Sign in with Battle.net** (or **Sign in by pasting the address**).
+   - Press **Sync everything**, or refresh one source at a time: public catalog, Battle.net account, character profiles, world and WoW Token, auction house, portraits.
+3. Press **Ctrl+K** to go to any page, collection or character, or use the sidebar:
+   - **Dashboard**: total gold and its curve over 7, 30 or 90 days, who holds it, active keys, open Great Vault slots, the week from roster to open vault, weekly tasks and every collection at a glance. Gold history starts with your first import.
+   - **Characters**: sortable table with a sheet for info, gear, Mythic+ and reputations. Collector files identify characters by GUID, shown as `#0AF1…` until a Battle.net sync provides names.
+   - **Tasks** (weekly chores and progress sets) and **Matrix**.
+   - **Collections** (mounts, pets, toys, heirlooms, illusions, sets, appearances, decor, customizations), **Journal & world** (loot journal, vendors, zones, world quests and delves), **Professions** and **Achievements** with their criteria.
+   - **Inventory**, **Auction house** (missing collectibles and spare pets) and **Settings**.
 
 ## Reports
 
@@ -208,8 +217,10 @@ blood pkg fetch
 blood check
 blood lint
 blood --frozen test
-blood --frozen build --dev -o wowthing
+blood --frozen build -o wowthing
 ```
+
+Add `--dev` for a faster, unoptimized build. `font_data.blood` and `icon_data.blood` are generated from `assets/fonts` ([Inter](https://rsms.me/inter/), SIL OFL 1.1) and [Lucide](https://lucide.dev/) icons (ISC) with `python3 tools/gen_assets.py LUCIDE_ICONS_DIR`.
 
 On Windows use PowerShell in a Visual Studio x64 developer environment with Git, Blood and LLVM on PATH. Set `BLOOD_CC` to the full path of `clang.exe` and run `.\build-windows.ps1`. It checks out the pinned Blood release in a temporary directory to build the Windows SDK bindings in their source workspace. It runs the tests and writes `dist/wowthing.exe`.
 

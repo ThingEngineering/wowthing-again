@@ -1,185 +1,36 @@
 namespace wowthing
 
+// Sidebar (full or icon rail), top bar and command palette.
+
+const SIDE_W: f32 = 252.0
+const RAIL_W: f32 = 64.0
+
 fn section_title(s: State, section: Section) -> str {
     match section {
-        .All => tr(s, "All characters", "Personnages")
+        .All => tr(s, "All characters", "Tous")
         .Keys => tr(s, "Mythic+ keys", "Clés mythiques")
         .Recent => tr(s, "Last 24 hours", "Dernières 24 h")
-        .Guild(guild) => if guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild_display(guild) }
+        .Guild(guild) => if guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild_name(guild) }
     }
 }
 
 fn page_title(s: State) -> str {
-    if s.importing { return tr(s, "Sync & Sources", "Données & Sync") }
+    if s.importing { return tr(s, "Data & sync", "Données & synchro") }
     match s.page {
-        .Roster => section_title(s, s.section)
-        .Everything => tr(s, "Everything", "Synthèse")
-        .Tasks => tr(s, "Tasks & Progress", "Corvées & Progrès")
-        .Matrix => tr(s, "Character Matrix", "Matrice")
-        .Collections => tr(s, "Collections", "Collections")
-        .World => tr(s, "Journal & World", "Journal & Monde")
-        .ProgressMeta => tr(s, "Professions & Achievements", "Métiers & Hauts faits")
-        .Inventory => tr(s, "Inventory Search", "Inventaire")
-        .Auctions => tr(s, "Auction House", "Hôtel des ventes")
+        .Roster => if s.section == .All { tr(s, "Characters", "Personnages") } else { section_title(s, s.section) }
+        .Everything => tr(s, "Dashboard", "Tableau de bord")
+        .Tasks => tr(s, "Tasks", "Tâches")
+        .Matrix => tr(s, "Matrix", "Matrice")
+        .Collections => "Collections"
+        .World => tr(s, "Journal & world", "Journal & monde")
+        .ProgressMeta => if s.cache.metaPage.tab == .Professions { tr(s, "Professions", "Métiers") } else { tr(s, "Achievements", "Hauts faits") }
+        .Inventory => tr(s, "Inventory", "Inventaire")
+        .Auctions => tr(s, "Auction house", "Hôtel des ventes")
         .Settings => tr(s, "Settings", "Paramètres")
     }
 }
 
-priv fn nav_item(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, move which: Section, count: u64, label_override: str = "") {
-    let selected = !s.importing && s.page == .Roster && s.section == which
-    let fill = if selected { 0x1d1d24 } else { RAIL }
-    let ink = if selected { WHITE } else { SOFT }
-    let style = v.style(ui.Style {
-        radius: 9.0, corners: .Squircle,
-        bg: .Some(rgb(fill)), hover_bg: .Some(rgb(0x18181f)),
-        border: .Some(if selected { rgb(LINE_STRONG) } else { ui.Color.clear() }),
-        hover_border: .Some(rgb(LINE)), border_w: 1.0,
-        animate: true,
-    })
-    let name = if label_override.is_empty() { section_title(s, which) } else { label_override.clone() }
-    v.row(key, ui.Box { style, align: .Center, pad: ui.Insets.xy(10.0, 0.0), h: .Fixed(33.0), gap: 9.0 }) { mut v =>
-        v.on_click(.Filter(which.clone()))
-        let color = if glyph == .Guild && count > 0 { tint(name) } else if selected { MINT } else { SOFT }
-        icon(mut v, "icon", glyph, color)
-        cell(mut v, "name", name, .Fill, 12.5, ink, if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
-        label(mut v, "count", "$count", 11.0, MUTED, ui.FACE_MONO)
-    }
-}
-
-priv fn nav_page(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, page: Page, text: str, badge_text: str = "") {
-    let selected = !s.importing && s.page == page
-    let fill = if selected { 0x1d1d24 } else { RAIL }
-    let ink = if selected { WHITE } else { SOFT }
-    let style = v.style(ui.Style {
-        radius: 9.0, corners: .Squircle,
-        bg: .Some(rgb(fill)), hover_bg: .Some(rgb(0x18181f)),
-        border: .Some(if selected { rgb(LINE_STRONG) } else { ui.Color.clear() }),
-        hover_border: .Some(rgb(LINE)), border_w: 1.0,
-        animate: true,
-    })
-    v.row(key, ui.Box { style, align: .Center, pad: ui.Insets.xy(10.0, 0.0), h: .Fixed(33.0), gap: 9.0 }) { mut v =>
-        v.on_click(.GoPage(page))
-        icon(mut v, "icon", glyph, if selected { MINT } else { SOFT })
-        cell(mut v, "name", text, .Fill, 12.5, ink, if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
-        if !badge_text.is_empty() { label(mut v, "badge", badge_text, 10.5, MUTED, ui.FACE_MONO) }
-    }
-}
-
-priv fn nav_group(mut v: ui.View<Msg>, key: str, text: str) {
-    v.row(key, ui.Box { h: .Fixed(26.0), align: .Center, pad: ui.Insets { left: 10.0, top: 6.0 } }) { mut v =>
-        label(mut v, "caption", text, 10.0, MUTED, ui.FACE_SEMIBOLD)
-    }
-}
-
-fn sidebar(s: State, mut v: ui.View<Msg>) {
-    let rail = v.style(ui.Style { bg: .Some(rgb(RAIL)) })
-    v.col("nav", ui.Box { w: .Fixed(224.0), h: .Fill, style: rail, pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
-        v.row("brand", ui.Box { h: .Fixed(60.0), align: .Center, gap: 9.0, pad: ui.Insets.xy(7.0, 0.0) }) { mut v =>
-            v.canvas_static("compass", ui.Size { w: 32.0, h: 32.0 }, compass)
-            label(mut v, "title", "WoWthing", 17.5, WHITE, ui.FACE_SEMIBOLD)
-        }
-        let keys: u64 = 0
-        let last_day: u64 = 0
-        let guilds = Map.new<str, u64>()
-        for c in s.library.rows {
-            if char_hidden(s, c) { continue }
-            if active_key(c, s.now) > 0 { keys += 1 }
-            if recent(c, s.now) { last_day += 1 }
-            let count = guilds.get(c.guild) ?? 0
-            guilds.insert(c.guild.clone(), count + 1)
-        }
-        v.scroll("filters", ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
-            nav_group(mut v, "group", tr(s, "WARBAND", "BATAILLON"))
-            nav_page(s, mut v, "everything", .Sparkle, .Everything, tr(s, "Everything", "Synthèse"))
-            nav_item(s, mut v, "all", .People, .All, s.library.rows.len())
-            nav_item(s, mut v, "keys", .Key, .Keys, keys)
-            nav_item(s, mut v, "recent", .Time, .Recent, last_day)
-            nav_page(s, mut v, "tasks", .Check, .Tasks, tr(s, "Tasks & Progress", "Corvées & Progrès"))
-            nav_page(s, mut v, "matrix", .Grid, .Matrix, tr(s, "Matrix", "Matrice"))
-
-            v.spacer("pad-col", .Fill, .Fixed(6.0))
-            rule_line(mut v, "line-col")
-            nav_group(mut v, "col-grp", tr(s, "COLLECTIONS", "COLLECTIONS"))
-            nav_page(s, mut v, "collections", .Star, .Collections, tr(s, "Collections", "Collections"))
-            nav_page(s, mut v, "world", .Book, .World, tr(s, "Journal & World", "Journal & Monde"))
-            nav_page(s, mut v, "meta", .Trophy, .ProgressMeta, tr(s, "Profs & Achievs", "Métiers & Hauts faits"))
-
-            v.spacer("pad-eco", .Fill, .Fixed(6.0))
-            rule_line(mut v, "line-eco")
-            nav_group(mut v, "eco-grp", tr(s, "ECONOMY", "ÉCONOMIE"))
-            nav_page(s, mut v, "inventory", .Bag, .Inventory, tr(s, "Inventory", "Inventaire"))
-            nav_page(s, mut v, "auctions", .Tag, .Auctions, tr(s, "Auctions", "Enchères"))
-
-            v.spacer("pad", .Fill, .Fixed(6.0))
-            rule_line(mut v, "line")
-            nav_group(mut v, "guilds", tr(s, "GUILDS", "GUILDES"))
-            let gnames = Map.new<str, u64>()
-            for guild in guilds.keys_view() {
-                if !guild.is_empty() {
-                    let short = guild_name(guild)
-                    gnames.insert(short.clone(), (gnames.get(short) ?? 0) + 1)
-                }
-            }
-            for guild in guilds.keys_view() {
-                if !guild.is_empty() {
-                    let short = guild_name(guild)
-                    let display = if (gnames.get(short) ?? 0) > 1 { guild_display(guild) } else { move short }
-                    nav_item(s, mut v, "guild-$guild", .Guild, .Guild(guild.clone()), guilds.get(guild) ?? 0, display)
-                }
-            }
-            let unguilded = guilds.get("") ?? 0
-            if unguilded > 0 { nav_item(s, mut v, "none", .Guild, .Guild(""), unguilded) }
-        }
-        rule_line(mut v, "source-line")
-        v.col("footer", ui.Box { gap: 2.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
-            nav_page(s, mut v, "settings", .Sliders, .Settings, tr(s, "Settings", "Paramètres"))
-            let src_bg = if s.importing { 0x28282d } else { RAIL }
-            let data = v.style(ui.Style { bg: .Some(rgb(src_bg)), hover_bg: .Some(rgb(0x252529)), radius: 7.0 })
-            v.row("source", ui.Box { h: .Fixed(54.0), style: data, align: .Center, gap: 9.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-                v.on_click(.Open)
-                icon(mut v, "folder", .Cloud, if s.importing { MINT } else { SOFT })
-                v.col("status", ui.Box { gap: 3.0 }) { mut v =>
-                    label(mut v, "title", tr(s, "Sync & Sources", "Données & Sync"), 12.5, WHITE, ui.FACE_MEDIUM)
-                    let demo = s.library.source.is_empty() && !s.cache.status.bnetUserValid
-                    let issue = !s.warning.is_empty() || !s.sync_error.is_empty()
-                    let caption = if s.sync_busy { tr(s, "Syncing…", "Synchro…") }
-                        else if issue { tr(s, "Attention needed", "À vérifier") }
-                        else if s.cache.status.bnetUserValid { tr(s, "Battle.net + Local", "Battle.net + Local") }
-                        else if demo { tr(s, "Demo data", "Démo") }
-                        else { tr(s, "Auto-sync on", "Suivi actif") }
-                    v.row("mode", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                        dot(mut v, "dot", if issue || demo { GOLD } else { MINT }, 6.0)
-                        label(mut v, "status", caption, 11.5, SOFT, ui.FACE_REGULAR)
-                    }
-                }
-            }
-        }
-    }
-    let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
-    v.rect("rail-divider", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
-}
-
-priv fn action(mut v: ui.View<Msg>, key: str, glyph: Glyph, text: str, primary: bool, move msg: Msg) {
-    let style = v.style(ui.Style {
-        bg: .Some(rgb(if primary { WHITE } else { PANEL_ALT })),
-        hover_bg: .Some(rgb(if primary { 0xe2e6ee } else { 0x262630 })),
-        border_w: if primary { 0.0 } else { 1.0 },
-        border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG)),
-        corners: .Capsule,
-        shadow_blur: if primary { 10.0 } else { 0.0 },
-        shadow_dy: if primary { 2.0 } else { 0.0 },
-        shadow_alpha: if primary { 0.20 } else { 0.0 },
-        animate: true,
-    })
-    let ink = if primary { RAIL } else { WHITE }
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(32.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style }) { mut v =>
-        icon(mut v, "glyph", glyph, ink)
-        if !text.is_empty() { label(mut v, "label", text, 12.0, ink, ui.FACE_SEMIBOLD) }
-    }
-    v.on_click(move msg)
-}
-
-priv fn page_group_title(s: State) -> str {
+priv fn page_group(s: State) -> str {
     if s.importing { return tr(s, "System", "Système") }
     match s.page {
         .Roster | .Everything | .Tasks | .Matrix => tr(s, "Warband", "Bataillon")
@@ -189,26 +40,344 @@ priv fn page_group_title(s: State) -> str {
     }
 }
 
-fn header(s: State, mut v: ui.View<Msg>, side: bool, w: f32) {
-    v.row("top", ui.Box { align: .Center, gap: 10.0, h: .Fixed(58.0), pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
-        action(mut v, "toggle", .Split, "", false, .Menu)
-        if w > 700.0 {
-            label(mut v, "home", if side { page_group_title(s) } else { "WoWthing" }, 13.0, SOFT, ui.FACE_MEDIUM)
-            label(mut v, "slash", "/", 14.0, 0x62626b, ui.FACE_REGULAR)
+priv fn page_glyph(s: State) -> Glyph {
+    if s.importing { return .Database }
+    match s.page {
+        .Roster => .People
+        .Everything => .Dashboard
+        .Tasks => .Check
+        .Matrix => .Grid
+        .Collections => .Gem
+        .World => .Book
+        .ProgressMeta => if s.cache.metaPage.tab == .Professions { .Hammer } else { .Trophy }
+        .Inventory => .Bag
+        .Auctions => .Gavel
+        .Settings => .Gear
+    }
+}
+
+struct NavSpec {
+    key: str
+    glyph: Glyph = .Ring
+    text: str
+    count: str = ""
+    active: bool = false
+    child: bool = false
+    // A coloured initial replaces the glyph, as for guilds.
+    tag: u32 = 0
+}
+
+priv fn nav_row(mut v: ui.View<Msg>, spec: NavSpec, wide: bool, move msg: Msg) {
+    let lit = v.style(ui.Style {
+        radius: 9.0, border_w: 1.0, border: .Some(rgb(0x2c2c2f)),
+        gradient: .Some(ui.Gradient { from: rgb(0x171718), to: rgb(0x2a2a2d) }),
+    })
+    let idle = v.style(ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(0x171718)), inherit_hover: true, animate: true })
+    let tick = v.style(ui.Style { bg: .Some(if spec.active { rgb(WHITE) } else { ui.Color.clear() }), corners: .Capsule })
+    let ink = if spec.active { WHITE } else { SOFT }
+    v.row(spec.key, ui.Box { h: .Fixed(35.0), align: .Center }) { mut v =>
+        if spec.child && wide {
+            let guide = v.style(ui.Style { bg: .Some(rgb(0x2c2c2f)) })
+            v.spacer("in", .Fixed(18.0), .Fill)
+            v.rect("guide", ui.Box { w: .Fixed(1.0), h: .Fill, style: guide })
+            v.spacer("in2", .Fixed(8.0), .Fill)
         }
-        cell(mut v, "page", page_title(s), .Fill, 13.5, WHITE, ui.FACE_SEMIBOLD)
-        if s.sync_busy {
-            badge(mut v, "busy", tr(s, "Syncing…", "Synchro…"), GOLD)
-        } else if !side && s.library.source.is_empty() {
-            label(mut v, "demo", tr(s, "Demo", "Démo"), 12.0, GOLD, ui.FACE_MEDIUM)
+        v.row("item", ui.Box {
+            style: if spec.active { lit } else { idle }, h: .Fixed(32.0), align: .Center, gap: 10.0,
+            justify: if wide { .Start } else { .Center }, pad: ui.Insets.xy(if wide { 10.0 } else { 0.0 }, 0.0),
+        }) { mut v =>
+            if spec.tag != 0 {
+                let tile = v.style(ui.Style { bg: .Some(blend(spec.tag, RAIL, 0.22)), radius: 5.0 })
+                v.row("tag", ui.Box { style: tile, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v =>
+                    label(mut v, "l", initial(spec.text), 10.5, spec.tag, F_SEMI)
+                }
+            } else if !spec.child || !wide {
+                icon(mut v, "icon", spec.glyph, if spec.active { WHITE } else { 0x85858d }, 16.0)
+            }
+            if wide {
+                cell(mut v, "name", spec.text, .Fill, 13.0, ink, F_MED)
+                if !spec.count.is_empty() { label(mut v, "count", spec.count, 11.5, MUTED, F_TEXT) }
+            }
         }
-        button(mut v, "locale", if s.french { "EN" } else { "FR" }, 45.0, false, .Language)
+        // The mark sits on the divider, level with the active entry.
+        v.spacer("gap", .Fixed(if wide { 10.0 } else { 8.0 }), .Fill)
+        v.rect("tick", ui.Box { w: .Fixed(2.0), h: .Fixed(16.0), style: tick })
+    }
+    v.on_click(move msg)
+}
+
+priv fn nav_group(mut v: ui.View<Msg>, key: str, text: str, wide: bool) {
+    if !wide {
+        v.spacer(key, .Fill, .Fixed(12.0))
+        return
+    }
+    v.row(key, ui.Box { h: .Fixed(32.0), align: .End, pad: ui.Insets { left: 10.0, bottom: 6.0 } }) { mut v =>
+        label(mut v, "caption", text, 12.0, MUTED, F_MED)
+    }
+}
+
+fn initial(name: str) -> str {
+    if name.is_empty() { return "?" }
+    let end: u64 = 1
+    while !name.is_char_boundary(end) { end += 1 }
+    name[0..end].upper()
+}
+
+fn sync_caption(s: State) -> (str, u32) {
+    if s.sync_busy { return (tr(s, "Syncing…", "Synchronisation…"), AMBER) }
+    if !s.warning.is_empty() || !s.sync_error.is_empty() { return (tr(s, "Needs attention", "À vérifier"), RED) }
+    if s.demo { return (tr(s, "Demo data", "Données de démo"), AMBER) }
+    if s.cache.status.bnetUserValid { return ("Battle.net + Collector", GREEN) }
+    (tr(s, "Following the Collector file", "Suivi du fichier Collector"), GREEN)
+}
+
+priv fn promo(s: State, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(rgb(CARD)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 12.0 })
+    v.col("promo", ui.Box { style: st, gap: 6.0, pad: ui.Insets.all(13.0) }) { mut v =>
+        v.row("h", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            icon(mut v, "g", .Upload, WHITE, 14.0)
+            cell(mut v, "t", tr(s, "Bring your characters", "Importez vos persos"), .Fill, 13.0, WHITE, F_MED)
+            let x = v.style(ui.Style { radius: 5.0, hover_bg: .Some(rgb(RAISED)) })
+            v.row("x", ui.Box { style: x, w: .Fixed(18.0), h: .Fixed(18.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "g", .Close, MUTED, 11.0) }
+            v.on_click(.ClosePromo)
+        }
+        cell(mut v, "a", tr(s, "These figures are fictional.", "Ces chiffres sont fictifs."), .Fill, 12.0, SOFT, F_TEXT)
+        cell(mut v, "b", tr(s, "Load your Collector file.", "Chargez votre fichier Collector."), .Fill, 12.0, SOFT, F_TEXT)
+        let link = v.style(ui.Style { radius: 6.0, hover_opacity: .Some(0.8) })
+        v.row("go", ui.Box { style: link, w: .Hug, h: .Fixed(24.0), align: .Center, gap: 5.0 }) { mut v =>
+            label(mut v, "t", tr(s, "Get started", "Commencer"), 12.5, WHITE, F_MED)
+            icon(mut v, "g", .ArrowRight, WHITE, 12.0)
+        }
+        v.on_click(.Open)
+    }
+}
+
+priv fn on_page(s: State, page: Page) -> bool { !s.importing && s.page == page }
+
+fn sidebar(s: State, mut v: ui.View<Msg>, wide: bool) {
+    let rail = v.style(ui.Style { bg: .Some(rgb(RAIL)) })
+    let roster = !s.importing && s.page == .Roster
+    let keys: u64 = 0
+    let last_day: u64 = 0
+    let shown: u64 = 0
+    let guilds = Map.new<str, u64>()
+    for c in s.library.rows {
+        if char_hidden(s, c) { continue }
+        shown += 1
+        if active_key(c, s.now) > 0 { keys += 1 }
+        if recent(c, s.now) { last_day += 1 }
+        guilds.insert(c.guild.clone(), (guilds.get(c.guild) ?? 0) + 1)
+    }
+    v.col("nav", ui.Box { w: .Fixed(if wide { SIDE_W } else { RAIL_W }), h: .Fill, style: rail, pad: ui.Insets { left: if wide { 12.0 } else { 10.0 } } }) { mut v =>
+        let side = ui.Insets { right: if wide { 12.0 } else { 10.0 } }
+        v.col("brand", ui.Box { h: .Fixed(if wide { 112.0 } else { 104.0 }), gap: 8.0, pad: ui.Insets { top: 10.0, right: side.right } }) { mut v =>
+            let shell = v.style(ui.Style {
+                radius: 10.0, hover_bg: .Some(rgb(CARD)), bg: .Some(if wide { rgb(0x131314) } else { ui.Color.clear() }),
+                border: .Some(if wide { rgb(LINE) } else { ui.Color.clear() }), border_w: 1.0, animate: true,
+            })
+            v.row("space", ui.Box { style: shell, h: .Fixed(46.0), align: .Center, gap: 10.0, justify: if wide { .Start } else { .Center }, pad: ui.Insets.xy(if wide { 8.0 } else { 0.0 }, 0.0) }) { mut v =>
+                let tile = v.style(ui.Style { bg: .Some(rgb(0x232326)), radius: 8.0 })
+                v.row("logo", ui.Box { style: tile, w: .Fixed(30.0), h: .Fixed(30.0) }) { mut v =>
+                    v.canvas_static("mark", ui.Size { w: 30.0, h: 30.0 }, brand_mark)
+                }
+                if wide {
+                    v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                        cell(mut v, "title", "WoWthing", .Fill, 13.5, WHITE, F_SEMI)
+                        cell(mut v, "sub", "${s.settings.defaultRegion.upper()} · ${tr(s, "$shown characters", "$shown personnages")}", .Fill, 11.5, MUTED, F_TEXT)
+                    }
+                    icon(mut v, "g", .UpDown, MUTED, 14.0)
+                }
+            }
+            v.on_click(.Open)
+            let find = v.style(ui.Style {
+                radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(CARD)), border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG)), border_w: 1.0, animate: true,
+            })
+            v.row("find", ui.Box { style: find, h: .Fixed(34.0), align: .Center, gap: 8.0, justify: if wide { .Start } else { .Center }, pad: ui.Insets { left: if wide { 10.0 } else { 0.0 }, right: if wide { 7.0 } else { 0.0 } } }) { mut v =>
+                icon(mut v, "g", .Search, MUTED, 15.0)
+                if wide {
+                    cell(mut v, "t", tr(s, "Search", "Rechercher"), .Fill, 13.0, MUTED, F_TEXT)
+                    keycap(mut v, "k", "Ctrl K")
+                }
+            }
+            v.on_click(.OpenPalette)
+        }
+        v.scroll("filters", ui.Box { h: .Fill }) { mut v =>
+            nav_row(mut v, NavSpec { key: "everything", glyph: .Dashboard, text: tr(s, "Dashboard", "Tableau de bord"), active: on_page(s, .Everything) }, wide, .GoPage(.Everything))
+            nav_row(mut v, NavSpec { key: "all", glyph: .People, text: tr(s, "Characters", "Personnages"), count: "$shown", active: roster && s.section == .All }, wide, .Filter(.All))
+            nav_row(mut v, NavSpec { key: "keys", glyph: .Key, text: section_title(s, .Keys), count: "$keys", child: true, active: roster && s.section == .Keys }, wide, .Filter(.Keys))
+            nav_row(mut v, NavSpec { key: "recent", glyph: .Time, text: section_title(s, .Recent), count: "$last_day", child: true, active: roster && s.section == .Recent }, wide, .Filter(.Recent))
+            nav_row(mut v, NavSpec { key: "tasks", glyph: .Check, text: tr(s, "Tasks", "Tâches"), active: on_page(s, .Tasks) }, wide, .GoPage(.Tasks))
+            nav_row(mut v, NavSpec { key: "matrix", glyph: .Grid, text: tr(s, "Matrix", "Matrice"), active: on_page(s, .Matrix) }, wide, .GoPage(.Matrix))
+
+            nav_group(mut v, "col-grp", "Collections", wide)
+            let tab = s.cache.metaPage.tab
+            nav_row(mut v, NavSpec { key: "collections", glyph: .Gem, text: "Collections", active: on_page(s, .Collections) }, wide, .GoPage(.Collections))
+            nav_row(mut v, NavSpec { key: "world", glyph: .Book, text: tr(s, "Journal & world", "Journal & monde"), active: on_page(s, .World) }, wide, .GoPage(.World))
+            nav_row(mut v, NavSpec { key: "meta", glyph: .Hammer, text: tr(s, "Professions", "Métiers"), active: on_page(s, .ProgressMeta) && tab == .Professions }, wide, .SetMetaTab(.Professions))
+            nav_row(mut v, NavSpec { key: "achievements", glyph: .Trophy, text: tr(s, "Achievements", "Hauts faits"), active: on_page(s, .ProgressMeta) && tab == .Achievements }, wide, .SetMetaTab(.Achievements))
+
+            nav_group(mut v, "eco-grp", tr(s, "Economy", "Économie"), wide)
+            nav_row(mut v, NavSpec { key: "inventory", glyph: .Bag, text: tr(s, "Inventory", "Inventaire"), active: on_page(s, .Inventory) }, wide, .GoPage(.Inventory))
+            nav_row(mut v, NavSpec { key: "auctions", glyph: .Gavel, text: tr(s, "Auction house", "Hôtel des ventes"), active: on_page(s, .Auctions) }, wide, .GoPage(.Auctions))
+
+            nav_group(mut v, "guilds", tr(s, "Guilds", "Guildes"), wide)
+            let names = Map.new<str, u64>()
+            for guild in guilds.keys_view() { names.insert(guild_name(guild), (names.get(guild_name(guild)) ?? 0) + 1) }
+            // In order, so neighbours never share a colour.
+            let hues: [u32; 6] = [0x5b9cf5, 0xf08a5d, 0x4cc38a, 0xe27aa8, 0xf0b44c, 0x9887ef]
+            let nth: u64 = 0
+            for guild in guilds.keys_view() {
+                if guild.is_empty() { continue }
+                nth += 1
+                let short = guild_name(guild)
+                let text = if (names.get(short) ?? 0) > 1 { guild_display(guild) } else { short.clone() }
+                nav_row(mut v, NavSpec {
+                    key: "guild-$guild", text: move text, count: "${guilds.get(guild) ?? 0}", tag: hues[nth % 6],
+                    active: roster && s.section == .Guild(guild.clone()),
+                }, wide, .Filter(.Guild(guild.clone())))
+            }
+            let alone = guilds.get("") ?? 0
+            if alone > 0 {
+                nav_row(mut v, NavSpec { key: "none", glyph: .Person, text: tr(s, "No guild", "Sans guilde"), count: "$alone", active: roster && s.section == .Guild("") }, wide, .Filter(.Guild("")))
+            }
+            v.spacer("end", .Fill, .Fixed(10.0))
+        }
+        v.col("footer", ui.Box { gap: 6.0, pad: ui.Insets { right: side.right, top: 8.0, bottom: 10.0 } }) { mut v =>
+            if wide && s.demo && !s.promo_closed && v.height() >= 780.0 { promo(s, mut v) }
+            let user = v.style(ui.Style {
+                radius: 10.0, animate: true, border_w: 1.0,
+                bg: .Some(if s.importing { rgb(0x1d1d1f) } else { ui.Color.clear() }), hover_bg: .Some(rgb(CARD)),
+                border: .Some(if s.importing { rgb(LINE_STRONG) } else { ui.Color.clear() }),
+            })
+            v.row("source", ui.Box { h: .Fixed(46.0), style: user, align: .Center, gap: 10.0, justify: if wide { .Start } else { .Center }, pad: ui.Insets.xy(if wide { 8.0 } else { 0.0 }, 0.0) }) { mut v =>
+                let (caption, ink) = sync_caption(s)
+                v.stack("ring", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0) }) { mut v =>
+                    let part: f32 = if s.sync_busy { 0.6 } else { 1.0 }
+                    ring_meter(mut v, "r", part, 30.0, 2.0, ink)
+                    v.row("g", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", .Database, SOFT, 14.0) }
+                }
+                if wide {
+                    v.col("status", ui.Box { gap: 1.0 }) { mut v =>
+                        cell(mut v, "title", tr(s, "Data & sync", "Données & synchro"), .Fill, 13.0, WHITE, F_MED)
+                        cell(mut v, "mode", caption, .Fill, 11.5, MUTED, F_TEXT)
+                    }
+                }
+            }
+            v.on_click(.Open)
+        }
+    }
+    rule_down(mut v, "rail-divider")
+}
+
+fn header(s: State, mut v: ui.View<Msg>, w: f32) {
+    v.row("top", ui.Box { align: .Center, gap: 8.0, h: .Fixed(52.0), pad: ui.Insets { left: 12.0, right: 16.0 } }) { mut v =>
+        button(mut v, "toggle", .Some(.Split), "", .Ghost, .Menu)
+        v.row("trail", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            icon(mut v, "g", page_glyph(s), MUTED, 15.0)
+            if w > 640.0 {
+                label(mut v, "group", page_group(s), 13.0, MUTED, F_TEXT)
+                icon(mut v, "sep", .ChevronRight, FAINT, 13.0)
+            }
+            cell(mut v, "page", page_title(s), .Fill, 13.0, WHITE, F_MED)
+        }
+        if s.sync_busy || s.cache.everything.pending {
+            status_pill(mut v, "busy", .Refresh, if s.sync_busy { tr(s, "Syncing", "Synchro en cours") } else { tr(s, "Recounting", "Recomptage en cours") }, AMBER)
+        } else if s.demo {
+            status_pill(mut v, "demo", .Info, tr(s, "Demo data", "Données de démo"), AMBER)
+        }
+        button(mut v, "locale", .Some(.Globe), if s.french { "FR" } else { "EN" }, .Ghost, .Language)
+        button(mut v, "settings", .Some(.Gear), "", .Ghost, .GoPage(.Settings))
         if s.importing {
-            button(mut v, "back", tr(s, "Back", "Retour"), 86.0, false, .Cancel)
+            button(mut v, "back", .Some(.ArrowLeft), tr(s, "Back", "Retour"), .Plain, .Cancel)
         } else {
-            action(mut v, "refresh", .Refresh, tr(s, "Refresh", "Actualiser"), false, .Refresh)
-            action(mut v, "import", .Upload, tr(s, "Sync / Import", "Sync / Importer"), true, .Open)
+            button(mut v, "refresh", .Some(.Refresh), "", .Plain, .Refresh)
+            button(mut v, "import", .Some(.Upload), tr(s, "Import", "Importer"), .Primary, .Open)
         }
     }
     rule_line(mut v, "header-line")
+}
+
+// --- Command palette ---
+
+struct PaletteItem {
+    glyph: Glyph
+    title: str
+    sub: str
+    msg: Msg
+}
+
+priv fn offer(mut out: Vec<PaletteItem>, needle: str, glyph: Glyph, title: str, sub: str, move msg: Msg) {
+    if out.len() < 9 && (needle.is_empty() || title.lower().contains(needle)) {
+        out.push(PaletteItem { glyph, title: title.clone(), sub: sub.clone(), msg: move msg })
+    }
+}
+
+fn palette_items(s: State) -> Vec<PaletteItem> {
+    let out = Vec.new<PaletteItem>()
+    let needle = s.palette_query.trim().lower()
+    let page = tr(s, "Page", "Page")
+    let kind = "Collection"
+    offer(mut out, needle, .Dashboard, tr(s, "Dashboard", "Tableau de bord"), page, .GoPage(.Everything))
+    offer(mut out, needle, .People, tr(s, "Characters", "Personnages"), page, .Filter(.All))
+    offer(mut out, needle, .Check, tr(s, "Tasks", "Tâches"), page, .GoPage(.Tasks))
+    offer(mut out, needle, .Gavel, tr(s, "Auction house", "Hôtel des ventes"), page, .GoPage(.Auctions))
+    offer(mut out, needle, .Bag, tr(s, "Inventory", "Inventaire"), page, .GoPage(.Inventory))
+    if !needle.is_empty() {
+        for c in s.library.rows {
+            if !char_hidden(s, c) { offer(mut out, needle, .Person, nick(c), c.location, .OpenCharacter(c.guid.clone())) }
+        }
+    }
+    offer(mut out, needle, .Mount, tr(s, "Mounts", "Montures"), kind, .SetColKind("mounts"))
+    offer(mut out, needle, .Paw, tr(s, "Battle pets", "Mascottes"), kind, .SetColKind("pets"))
+    offer(mut out, needle, .Toy, tr(s, "Toys", "Jouets"), kind, .SetColKind("toys"))
+    offer(mut out, needle, .Shirt, tr(s, "Appearances", "Apparences"), kind, .SetColKind("appearances"))
+    offer(mut out, needle, .Layers, tr(s, "Transmog sets", "Ensembles"), kind, .SetColKind("sets"))
+    offer(mut out, needle, .House, tr(s, "Housing decor", "Décoration"), kind, .SetColKind("decor"))
+    offer(mut out, needle, .Hammer, tr(s, "Professions", "Métiers"), page, .SetMetaTab(.Professions))
+    offer(mut out, needle, .Trophy, tr(s, "Achievements", "Hauts faits"), page, .SetMetaTab(.Achievements))
+    offer(mut out, needle, .Book, tr(s, "Dungeon journal", "Journal de butin"), page, .SetWorldTab(.Journal))
+    offer(mut out, needle, .Store, tr(s, "Vendors", "Marchands"), page, .SetWorldTab(.Vendors))
+    offer(mut out, needle, .Grid, tr(s, "Matrix", "Matrice"), page, .GoPage(.Matrix))
+    offer(mut out, needle, .Gear, tr(s, "Settings", "Paramètres"), page, .GoPage(.Settings))
+    move out
+}
+
+priv fn palette_msg(move q: str) -> Msg { .PaletteQuery(move q) }
+
+fn palette(s: State, mut v: ui.View<Msg>) {
+    let shade = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.55)), overlay: true })
+    let width = std.num.min<f32>(560.0, v.width() - 48.0)
+    v.col("palette", ui.Box { style: shade, w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: std.num.max<f32>(40.0, v.height() * 0.14) } }) { mut v =>
+        let sheet = v.style(ui.Style {
+            overlay: true, bg: .Some(rgb(0x18181a)), border: .Some(rgb(LINE_STRONG)), border_w: 1.0, radius: 14.0, clip_children: true,
+            shadow_blur: 40.0, shadow_dy: 16.0, shadow_alpha: 0.5,
+        })
+        v.col("sheet", ui.Box { style: sheet, w: .Fixed(width) }) { mut v =>
+            v.row("q", ui.Box { h: .Fixed(52.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                icon(mut v, "g", .Search, SOFT, 17.0)
+                let input = v.style(ui.Style { color: .Some(rgb(if s.palette_query.is_empty() { MUTED } else { WHITE })), caret_ink: .Some(rgb(WHITE)), bg: .Some(rgb(0x18181a)), font: ui.Font.sized(15.0, F_TEXT), pad: ui.Insets.xy(8.0, 4.0) })
+                v.field("input", tr(s, "Go to a page, a collection, a character…", "Aller à une page, une collection, un personnage…"), s.palette_query,
+                    ui.FieldSpec { style: input, h: .Fixed(36.0) }, palette_msg)
+                keycap(mut v, "esc", tr(s, "Esc", "Échap"))
+            }
+            rule_line(mut v, "l")
+            v.col("list", ui.Box { gap: 2.0, pad: ui.Insets.all(8.0) }) { mut v =>
+                let items = palette_items(s)
+                for i in 0..items.len() {
+                    let lit = i == s.palette_at
+                    let st = v.style(ui.Style { radius: 9.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(RAISED)) })
+                    v.row_at("item", i, ui.Box { style: st, h: .Fixed(40.0), align: .Center, gap: 11.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                        icon(mut v, "g", items[i].glyph, if lit { WHITE } else { SOFT }, 16.0)
+                        cell(mut v, "t", items[i].title, .Fill, 13.5, WHITE, F_MED)
+                        label(mut v, "s", items[i].sub, 12.0, MUTED, F_TEXT)
+                        if lit { keycap(mut v, "k", "↵") }
+                    }
+                    v.on_click(.PaletteRun(i))
+                }
+                if items.is_empty() { empty_rows(mut v, tr(s, "Nothing matches.", "Aucun résultat.")) }
+            }
+        }
+        v.on_click(.Idle)
+    }
+    v.on_click(.ClosePalette)
 }

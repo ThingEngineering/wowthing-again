@@ -242,7 +242,7 @@ priv fn write_private_file(root: str, file: str, text: str) needs { std.sys.Fs }
     std.sys.Fs.write("$root/bnet/$file", buf.into_vec()) catch { _ => fail .Storage }
 }
 
-priv fn read_small_text(path: str, limit: u64) -> str needs { std.sys.Fs } fails { ImportError } {
+fn read_small_text(path: str, limit: u64) -> str needs { std.sys.Fs } fails { ImportError } {
     let bytes = std.sys.Fs.read_regular_bounded(path, limit) catch { _ => fail .Unreadable }
     bytes.to_str() catch { _ => fail .Invalid }
 }

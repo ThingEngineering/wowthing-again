@@ -13,6 +13,7 @@ fn state_region(s: State) -> str {
 fn invalidate_caches(mut s: State) {
     s.cache.charDetail.loadedGuid = ""
     s.cache.everything.loaded = false
+    s.cache.home.loaded = false
     s.cache.tasks.loaded = false
     s.cache.matrix.loaded = false
     s.cache.collections.loaded = false
@@ -26,14 +27,7 @@ fn invalidate_caches(mut s: State) {
 fn load_roster_meta(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let meta = Map.new<str, RosterMeta>()
     if s.demo {
-        // Enrich built-in demo roster with representative classes & realms.
-        meta.insert("Player-1-A6", RosterMeta { guid: "Player-1-A6", classId: 8, realmName: "Silvermoon", faction: "ALLIANCE", equippedIlvl: 668, mythicRating: 2840 })
-        meta.insert("Player-1-30", RosterMeta { guid: "Player-1-30", classId: 2, realmName: "Silvermoon", faction: "ALLIANCE", equippedIlvl: 662, mythicRating: 2510 })
-        meta.insert("Player-1-C2", RosterMeta { guid: "Player-1-C2", classId: 12, realmName: "Hyjal", faction: "HORDE", equippedIlvl: 655, mythicRating: 2120 })
-        meta.insert("Player-1-E6", RosterMeta { guid: "Player-1-E6", classId: 1, realmName: "Archimonde", faction: "ALLIANCE", equippedIlvl: 618, mythicRating: 0 })
-        meta.insert("Player-1-11", RosterMeta { guid: "Player-1-11", classId: 11, realmName: "Silvermoon", faction: "ALLIANCE", equippedIlvl: 649, mythicRating: 1890 })
-        meta.insert("Player-1-F2", RosterMeta { guid: "Player-1-F2", classId: 6, realmName: "Ysondre", faction: "HORDE", equippedIlvl: 540, mythicRating: 0 })
-        s.cache.meta = move meta
+        s.cache.meta = demo_meta()
         return
     }
     let root = state_root(s)
@@ -63,35 +57,103 @@ fn load_roster_meta(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     s.cache.meta = move meta
 }
 
-priv fn slot_label(raw: str) -> str {
+// Collector numbers the slots, Battle.net names them.
+priv fn slot_key(raw: str) -> str {
     match raw {
-        "s1" | "HEAD" => "Head"
-        "s2" | "NECK" => "Neck"
-        "s3" | "SHOULDER" => "Shoulder"
-        "s5" | "CHEST" => "Chest"
-        "s6" | "WAIST" => "Waist"
-        "s7" | "LEGS" => "Legs"
-        "s8" | "FEET" => "Feet"
-        "s9" | "WRIST" => "Wrist"
-        "s10" | "HANDS" => "Hands"
-        "s11" | "FINGER_1" => "Ring 1"
-        "s12" | "FINGER_2" => "Ring 2"
-        "s13" | "TRINKET_1" => "Trinket 1"
-        "s14" | "TRINKET_2" => "Trinket 2"
-        "s15" | "BACK" => "Back"
-        "s16" | "MAIN_HAND" => "Main Hand"
-        "s17" | "OFF_HAND" => "Off Hand"
+        "s1" => "HEAD"
+        "s2" => "NECK"
+        "s3" => "SHOULDER"
+        "s4" => "SHIRT"
+        "s5" => "CHEST"
+        "s6" => "WAIST"
+        "s7" => "LEGS"
+        "s8" => "FEET"
+        "s9" => "WRIST"
+        "s10" => "HANDS"
+        "s11" => "FINGER_1"
+        "s12" => "FINGER_2"
+        "s13" => "TRINKET_1"
+        "s14" => "TRINKET_2"
+        "s15" => "BACK"
+        "s16" => "MAIN_HAND"
+        "s17" => "OFF_HAND"
+        "s19" => "TABARD"
         _ => raw.clone()
     }
+}
+
+// Localized names of the per-expansion skill lines, keyed by skill line ID.
+priv fn skill_names(root: str) -> Map<i64, str> needs { std.sys.Fs } {
+    let out = Map.new<i64, str>()
+    let raw: Option<std.json.Value> = try {
+        let cat = active_catalog(root)?
+        catalog_data(cat.folder(root), "static", "rawProfessions")?
+    }
+    if raw is .Some(doc) && doc is .List { items } {
+        for i in 0..items.len() {
+            if element(items.get(i), 5) is .List { items: lines } {
+                for j in 0..lines.len() { out.insert(row_num(lines.get(j), 0), clean_prof_name(row_str(lines.get(j), 1))) }
+            }
+        }
+    }
+    move out
+}
+
+// Head to toe, then rings, trinkets and weapons, as on the in-game sheet.
+priv fn slot_rank(slot: str) -> u64 {
+    let order = [
+        "HEAD", "NECK", "SHOULDER", "BACK", "CHEST", "SHIRT", "TABARD", "WRIST", "HANDS", "WAIST", "LEGS", "FEET",
+        "FINGER_1", "FINGER_2", "TRINKET_1", "TRINKET_2", "MAIN_HAND", "OFF_HAND",
+    ]
+    for i in 0..order.len() { if order[i] == slot { return i } }
+    order.len()
+}
+
+priv fn expansion_name(s: State, key: str) -> str {
+    match key {
+        "0" => tr(s, "Classic", "Classique")
+        "1" => "The Burning Crusade"
+        "2" => "Wrath of the Lich King"
+        "3" => "Cataclysm"
+        "4" => "Mists of Pandaria"
+        "5" => "Warlords of Draenor"
+        "6" => "Legion"
+        "7" => "Battle for Azeroth"
+        "8" => "Shadowlands"
+        "9" => "Dragonflight"
+        "10" => "The War Within"
+        "11" => "Midnight"
+        _ => tr(s, "Expansion $key", "Extension $key")
+    }
+}
+
+priv fn place_name(s: State, location: str) -> str {
+    match location {
+        "bags" => tr(s, "bags", "sacs")
+        "bank" => tr(s, "bank", "banque")
+        "equipment" => tr(s, "equipped", "équipé")
+        "guild" => tr(s, "guild bank", "banque de guilde")
+        "warbank" => tr(s, "warband bank", "banque de bataillon")
+        _ => location.clone()
+    }
+}
+
+// The path tells apart rows that share a slug; older reports only have the slug.
+priv fn row_path(c: std.json.Value) -> str {
+    let path = field_text(c, "path")
+    if path.is_empty() { field_text(c, "slug") } else { move path }
+}
+
+// A section's own rows come first, under the section's name.
+priv fn row_label(s: State, c: std.json.Value) -> str {
+    let name = field_text(c, "name")
+    if name == field_text(c, "section") { tr(s, "General", "Général") } else { move name }
 }
 
 fn load_char_detail(mut s: State, guid: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if guid.is_empty() || s.cache.charDetail.loadedGuid == guid { return }
     let detail = UiCharDetail { loadedGuid: guid.clone() }
-    if s.demo {
-        s.cache.charDetail = move detail
-        return
-    }
+    if s.demo { s.cache.charDetail = demo_detail(s, guid); return }
     let root = state_root(s)
     if root.is_empty() { s.cache.charDetail = move detail; return }
     let items_opt: Option<Vec<ItemDef>> = try {
@@ -116,30 +178,29 @@ fn load_char_detail(mut s: State, guid: str) needs { std.sys.Fs, std.sys.Env, st
                     if iid <= 0 { continue }
                     let nm = item_name(items, iid)
                     detail.gear.push(UiGearRow {
-                        slot: slot_label(keys.get(i)),
+                        slot: slot_key(keys.get(i)),
                         itemId: iid,
                         name: if nm.is_empty() { "Item #$iid" } else { move nm },
                         ilvl: number(g, "itemLevel"),
                         quality: number(g, "quality"),
                     })
                 }
+                detail.gear.sort_by { a, b => slot_rank(a.slot).cmp(slot_rank(b.slot)) }
             }
             // Vault
-            if jget(data, "vaultV2") is .Object { keys, values } {
-                for i in 0..values.len() {
-                    let cat_name = keys.get(i)
-                    let slots = values.get(i)
-                    if slots is .List { items: slist } {
-                        for j in 0..slist.len() {
-                            let sl = slist.get(j)
-                            detail.vault.push(UiVaultSlot {
-                                category: cat_name.clone(),
-                                tier: j.to_i64() + 1,
-                                progress: number(sl, "progress"),
-                                threshold: number(sl, "threshold"),
-                                level: number(sl, "level"),
-                            })
-                        }
+            let vault = jget(data, "vaultV2")
+            detail.vaultExpired = jget(vault, "expired").as_bool() ?? false
+            for kind in ["raids", "dungeons", "world"] {
+                if jget(jget(vault, kind), "tiers") is .List { items: slist } {
+                    for j in 0..slist.len() {
+                        let sl = slist.get(j)
+                        detail.vault.push(UiVaultSlot {
+                            category: kind.clone(),
+                            tier: j.to_i64() + 1,
+                            progress: number(sl, "progress"),
+                            threshold: number(sl, "threshold"),
+                            level: number(sl, "level"),
+                        })
                     }
                 }
             }
@@ -158,36 +219,32 @@ fn load_char_detail(mut s: State, guid: str) needs { std.sys.Fs, std.sys.Env, st
                     })
                 }
             }
-            // Professions
+            // Professions, newest expansion first
             if jget(data, "professions") is .Object { keys, values } {
-                for i in 0..values.len() {
-                    let pr = values.get(i)
-                    let cur = number(pr, "currentSkill")
+                let names = skill_names(root)
+                let ids = Vec.new<i64>()
+                for i in 0..values.len() { ids.push(literal(keys.get(i))) }
+                ids.sort_by { a, b => b.cmp(a) }
+                for id in ids {
+                    let pr = jget(jget(data, "professions"), "$id")
                     let max_s = number(pr, "maxSkill")
-                    if max_s <= 0 { continue }
-                    detail.profs.push(UiProfSummaryRow {
-                        name: "Skill #${keys.get(i)}",
-                        skill: cur,
-                        maxSkill: max_s,
-                    })
+                    if max_s <= 0 || !names.contains(id) || detail.profs.len() >= 8 { continue }
+                    detail.profs.push(UiProfSummaryRow { name: names.get(id) ?? "", skill: number(pr, "currentSkill"), maxSkill: max_s })
                 }
             }
-            // Mythic+ runs
-            if jget(data, "mythicPlusV2") is .Object { keys, values } {
-                for i in 0..values.len() {
-                    let runs = values.get(i)
-                    if runs is .List { items: rlist } {
-                        for j in 0..std.num.min<u64>(rlist.len(), 12) {
-                            let r = rlist.get(j)
-                            let lvl = number(r, "level")
-                            let map_id = number(r, "mapId")
-                            if lvl > 0 {
-                                let mn = map_name(map_id)
-                                let tag = if mn.is_empty() { "Map #$map_id" } else { move mn }
-                                detail.bestRuns.push("+$lvl  $tag")
-                            }
-                        }
+            // Best Mythic+ key per dungeon of the latest scanned season
+            if jget(jget(data, "mythicPlusV2"), "seasons") is .Object { keys, values } && values.len() > 0 {
+                let latest: u64 = 0
+                for i in 1..keys.len() { if literal(keys.get(i)) > literal(keys.get(latest)) { latest = i } }
+                if jget(values.get(latest), "maps") is .Object { values: maps, .. } {
+                    for i in 0..maps.len() {
+                        let run = maps.get(i)
+                        let timed = number(run, "bestTimed")
+                        let over = number(run, "bestOverTime")
+                        if timed == 0 && over == 0 { continue }
+                        detail.runs.push(UiRunRow { name: field_text(run, "name"), level: std.num.max<i64>(timed, over), late: over > timed })
                     }
+                    detail.runs.sort_by { a, b => b.level.cmp(a.level) }
                 }
             }
         }
@@ -267,7 +324,7 @@ fn load_data_status(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     s.cache.status = move st
 }
 
-priv fn push_domain_card(mut out: Vec<UiDomainCard>, sections: std.json.Value, key: str, title_en: str, title_fr: str, page: Page, target_kind: str) {
+fn push_domain_card(mut out: Vec<UiDomainCard>, sections: std.json.Value, key: str, title_en: str, title_fr: str, page: Page, target_kind: str) {
     let sec = jget(sections, key)
     if !sec.is_object() { return }
     let owned = if sec.get_view("earned").is_some() { number(sec, "earned") } else { number(sec, "owned") }
@@ -288,45 +345,8 @@ priv fn push_domain_card(mut out: Vec<UiDomainCard>, sections: std.json.Value, k
     })
 }
 
-fn load_everything(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    let area = state_region(s)
-    let out = UiEverythingData { loaded: true, area: area.clone() }
-    let root = state_root(s)
-    let ev_opt: Option<std.json.Value> = try everything_report(root, area, s.now)
-    let .Some(doc) = ev_opt else {
-        out.error = tr(s, "Sync the WoWthing catalog first to unlock the Everything dashboard.",
-            "Synchronisez d’abord le catalogue WoWthing pour afficher la synthèse globale.")
-        s.cache.everything = move out
-        return
-    }
-    out.locale = field_text(doc, "locale")
-    let secs = jget(doc, "sections")
-    push_domain_card(mut out.cards, secs, "mounts", "Mounts", "Montures", .Collections, "mounts")
-    push_domain_card(mut out.cards, secs, "pets", "Battle Pets", "Mascottes", .Collections, "pets")
-    push_domain_card(mut out.cards, secs, "toys", "Toys", "Jouets", .Collections, "toys")
-    push_domain_card(mut out.cards, secs, "heirlooms", "Heirlooms", "Héritages", .Collections, "heirlooms")
-    push_domain_card(mut out.cards, secs, "illusions", "Illusions", "Illusions", .Collections, "illusions")
-    push_domain_card(mut out.cards, secs, "sets", "Transmog Sets", "Ensembles", .Collections, "sets")
-    push_domain_card(mut out.cards, secs, "appearances", "Appearances", "Apparences", .Collections, "appearances")
-    push_domain_card(mut out.cards, secs, "decor", "Housing Decor", "Décoration", .Collections, "decor")
-    push_domain_card(mut out.cards, secs, "customizations", "Customizations", "Personnalisations", .Collections, "customizations")
-    push_domain_card(mut out.cards, secs, "recipes", "Recipes", "Recettes", .ProgressMeta, "professions")
-    push_domain_card(mut out.cards, secs, "achievements", "Achievements", "Hauts faits", .ProgressMeta, "achievements")
-    push_domain_card(mut out.cards, secs, "journal", "Dungeon Journal", "Journal de butin", .World, "journal")
-
-    let w_opt: Option<std.json.Value> = try world_cache(root, area, false)
-    if w_opt is .Some(w) {
-        out.tokenGold = number(jget(w, "wowToken"), "priceGold")
-        out.mythicSeasonId = number(jget(w, "mythicSeason"), "id")
-        out.mythicPeriodId = number(jget(w, "mythicPeriod"), "id")
-        let dd = jget(w, "dynamicData")
-        out.activeWqs = number(dd, "worldQuestCount")
-        out.activeDelves = number(dd, "delveCount")
-    }
-    s.cache.everything = move out
-}
-
 fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.tasks = demo_tasks(s); return }
     let root = state_root(s)
     let area = state_region(s)
     let tab = s.cache.tasks.tab
@@ -359,7 +379,7 @@ fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
             for i in 0..std.num.min<u64>(chars.len(), 80) {
                 let ch = chars.get(i)
                 let row = UiTaskCharRow {
-                    name: field_text(ch, "name"),
+                    name: call_name(field_text(ch, "name")),
                     level: number(ch, "level"),
                 }
                 if jget(ch, "tasks") is .List { items: tlist } {
@@ -398,7 +418,9 @@ fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
             for i in 0..clist.len() {
                 let c = clist.get(i)
                 let slug = field_text(c, "slug")
-                let nm = field_text(c, "name")
+                let area_slug = field_text(c, "section")
+                if !area_slug.is_empty() { slug = "$area_slug/$slug" }
+                let nm = plain_set_name(field_text(c, "name"))
                 if data.selectedSlug.is_empty() && !slug.is_empty() {
                     data.selectedSlug = slug.clone()
                     data.selectedCatName = nm.clone()
@@ -406,7 +428,7 @@ fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                     data.selectedCatName = nm.clone()
                 }
                 data.progressCats.push(UiProgressCatItem {
-                    section: field_text(c, "section"),
+                    section: field_text(c, "sectionName"),
                     slug: move slug,
                     name: move nm,
                     groupCount: number(c, "groups"),
@@ -446,7 +468,7 @@ fn load_tasks_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                         }
                     }
                     data.progressRows.push(UiProgressCharRow {
-                        name: field_text(ch, "name"),
+                        name: call_name(field_text(ch, "name")),
                         level: number(ch, "level"),
                         have,
                         total,
@@ -511,6 +533,7 @@ priv fn matrix_dim_label(axis: str, id: i64, french: bool, static_doc: std.json.
 }
 
 fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.matrix = demo_matrix(s); return }
     let x = if s.cache.matrix.xAxis.is_empty() { "class" } else { s.cache.matrix.xAxis.clone() }
     let y = if s.cache.matrix.yAxis.is_empty() { "faction" } else { s.cache.matrix.yAxis.clone() }
     if x == y { y = if x == "faction" { "class" } else { "faction" } }
@@ -562,6 +585,7 @@ fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
 }
 
 fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.collections = demo_collections(s); return }
     let kind = if s.cache.collections.kind.is_empty() { "mounts" } else { s.cache.collections.kind.clone() }
     let filter = if s.cache.collections.filter.is_empty() { "missing" } else { s.cache.collections.filter.clone() }
     let cat = s.cache.collections.category.clone()
@@ -604,7 +628,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                         out.entries.push(UiCollectionEntry {
                             id: number(r, "id"),
                             name: move nm,
-                            group: "Transmog Set",
+                            group: tr(s, "Set", "Ensemble"),
                             status: field_text(r, "status"),
                             extra: "$op/$totp",
                         })
@@ -635,7 +659,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                 out.categories.push(UiCatSummary {
                     slug: move sl, name: field_text(c, "name"),
                     owned: number(c, "owned"), total: number(c, "total"),
-                    extra: "${number(c, "placed")} placed",
+                    extra: tr(s, "${number(c, "placed")} placed", "${number(c, "placed")} en place"),
                 })
             }
         }
@@ -772,7 +796,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                 let ev = values.get(i)
                 if out.category.is_empty() { out.category = ek.clone() }
                 out.categories.push(UiCatSummary {
-                    slug: ek.clone(), name: "Expansion $ek",
+                    slug: ek.clone(), name: expansion_name(s, ek),
                     owned: number(ev, "owned"), total: number(ev, "total"),
                 })
             }
@@ -845,10 +869,10 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
         if jget(sdoc, "categories") is .List { items: cats } {
             for i in 0..cats.len() {
                 let c = cats.get(i)
-                let sl = field_text(c, "slug")
+                let sl = row_path(c)
                 if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
                 out.categories.push(UiCatSummary {
-                    slug: move sl, name: field_text(c, "name"),
+                    slug: move sl, section: field_text(c, "section"), name: row_label(s, c),
                     owned: number(c, "owned"), total: number(c, "total"),
                 })
             }
@@ -884,7 +908,15 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
     s.cache.collections = move out
 }
 
+priv struct LootRow {
+    id: i64 = 0
+    status: str = ""
+    from: str = ""
+    modes: Vec<str> = []
+}
+
 fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.world = demo_world(s); return }
     let tab = s.cache.world.tab
     let cat = s.cache.world.category.clone()
     let filter = if s.cache.world.filter.is_empty() { "missing" } else { s.cache.world.filter.clone() }
@@ -915,7 +947,7 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                     if jget(t, "instances") is .List { items: insts } {
                         for j in 0..insts.len() {
                             let inst = insts.get(j)
-                            let sl = field_text(inst, "slug")
+                            let sl = row_path(inst)
                             let nm = field_text(inst, "name")
                             if !needle.is_empty() && !nm.lower().contains(needle) && !tname.lower().contains(needle) { continue }
                             if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
@@ -925,7 +957,7 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                                 lock_note = "${number(l0, "defeated")}/${number(l0, "maxBosses")}"
                             }
                             out.categories.push(UiCatSummary {
-                                slug: move sl, name: move nm,
+                                slug: move sl, section: tname.clone(), name: move nm,
                                 owned: number(inst, "owned"), total: number(inst, "total"),
                                 extra: move lock_note,
                             })
@@ -942,14 +974,29 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                         if jget(tiers.get(i), "instances") is .List { items: insts } {
                             for j in 0..insts.len() {
                                 if jget(insts.get(j), "loot") is .List { items: loot } {
+                                    // One item has a look per difficulty: keep one row and list them.
+                                    let held = LootRow {}
                                     for k in 0..loot.len() {
                                         let r = loot.get(k)
-                                        out.entries.push(UiWorldEntry {
-                                            name: field_text(r, "name"),
-                                            sub: "${field_text(r, "boss")} · ${field_text(r, "group")}",
-                                            status: field_text(r, "status"),
-                                            extra: "#${number(r, "itemId")}",
-                                        })
+                                        let id = number(r, "itemId")
+                                        let status = field_text(r, "status")
+                                        if id != held.id || status != held.status {
+                                            held = LootRow { id, status, from: "${field_text(r, "boss")} · ${field_text(r, "group")}" }
+                                            out.entries.push(UiWorldEntry { name: field_text(r, "name"), sub: held.from.clone(), status: held.status.clone() })
+                                        }
+                                        if jget(r, "difficulties") is .List { items: ds } {
+                                            for d in 0..ds.len() {
+                                                let mode = difficulty_name(s, "${ds.get(d).as_i64() ?? 0}")
+                                                if !mode.is_empty() && !held.modes.contains(mode) { held.modes.push(move mode) }
+                                            }
+                                        }
+                                        let last = out.entries.len() - 1
+                                        let modes = Vec.new<str>()
+                                        for id in ["205", "17", "14", "15", "16", "8", "24"] {
+                                            let mode = difficulty_name(s, id)
+                                            if held.modes.contains(mode) { modes.push(move mode) }
+                                        }
+                                        if !modes.is_empty() { out.entries[last].sub = "${held.from} · ${std.text.join(modes, ", ")}" }
                                     }
                                 }
                             }
@@ -1024,10 +1071,10 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                     let z = zs.get(i)
                     let nm = field_text(z, "name")
                     if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                    let sl = field_text(z, "slug")
+                    let sl = row_path(z)
                     if out.category.is_empty() && !sl.is_empty() { out.category = sl.clone() }
                     out.categories.push(UiCatSummary {
-                        slug: move sl, name: move nm,
+                        slug: move sl, section: field_text(z, "section"), name: move nm,
                         owned: number(z, "owned"), total: number(z, "total"),
                     })
                 }
@@ -1150,6 +1197,7 @@ fn load_ach_detail(mut s: State, ach_id: i64) needs { std.sys.Fs, std.sys.Env, s
 }
 
 fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.metaPage = demo_progress(s); return }
     let tab = s.cache.metaPage.tab
     let pslug = s.cache.metaPage.profSlug.clone()
     let pfilt = if s.cache.metaPage.profFilter.is_empty() { "missing" } else { s.cache.metaPage.profFilter.clone() }
@@ -1197,7 +1245,7 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
                         if jget(r, "knownBy") is .List { items: kb } {
                             for j in 0..kb.len() {
                                 let who = kb.get(j).as_str() ?? ""
-                                if !who.is_empty() { ows.push(move who) }
+                                if !who.is_empty() { ows.push(call_name(who)) }
                             }
                         }
                         out.recipes.push(UiRecipeRow {
@@ -1217,7 +1265,7 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
                                 let ch = chs.get(j)
                                 out.traitTrees.push(UiTraitTreeRow {
                                     name: tname.clone(),
-                                    character: field_text(ch, "character"),
+                                    character: call_name(field_text(ch, "character")),
                                     spent: number(ch, "spent"),
                                     maxPts: number(ch, "max"),
                                 })
@@ -1249,7 +1297,7 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
                 out.achCats.push(UiCatSummary {
                     slug: move sl, name: field_text(c, "name"),
                     owned: number(c, "earned"), total: number(c, "total"),
-                    extra: "${number(c, "pointsEarned")} pts",
+                    extra: if number(c, "pointsEarned") > 0 { "${grouped(s, number(c, "pointsEarned"))} pts" } else { "" },
                 })
             }
         }
@@ -1275,7 +1323,10 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
     s.cache.metaPage = move out
 }
 
+priv struct StockPlace { who: str, place: str, count: i64 }
+
 fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.inventory = demo_inventory(s); return }
     let q = s.cache.inventory.query.trim()
     let out = UiInventoryData { loaded: true, query: q.clone() }
     let root = state_root(s)
@@ -1287,20 +1338,22 @@ fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Cl
         s.cache.inventory = move out
         return
     }
-    // Group position notes by itemId.
-    let loc_by_item = Map.new<i64, Vec<str>>()
+    // Where each item lies: one entry per owner and place, stacks added up.
+    let loc_by_item = Map.new<i64, Vec<StockPlace>>()
     if jget(doc, "positions") is .List { items: pos } {
         out.totalPositions = pos.len()
         for i in 0..pos.len() {
             let p = pos.get(i)
             let iid = number(p, "itemId")
-            let who = field_text(p, "character")
-            if who.is_empty() { who = field_text(p, "guild") }
-            if who.is_empty() { who = field_text(p, "owner") }
-            let loc = field_text(p, "location")
+            let who = call_name(field_text(p, "character"))
+            if who.is_empty() { who = guild_name(field_text(p, "guild")) }
+            let loc = place_name(s, field_text(p, "location"))
             let cnt = number(p, "count")
-            let list = loc_by_item.get(iid) ?? Vec.new<str>()
-            if list.len() < 4 { list.push("$who ($loc ×$cnt)") }
+            let list = loc_by_item.get(iid) ?? Vec.new<StockPlace>()
+            let at = list.len()
+            for k in 0..list.len() { if list[k].who == who && list[k].place == loc { at = k } }
+            if at < list.len() { list[at].count += cnt }
+            else { list.push(StockPlace { who: move who, place: move loc, count: cnt }) }
             loc_by_item.insert(iid, move list)
         }
     }
@@ -1311,7 +1364,14 @@ fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Cl
             let r = rows.get(i)
             let iid = number(r, "itemId")
             let nm = field_text(r, "name")
-            let locs = loc_by_item.get(iid) ?? Vec.new<str>()
+            let places = loc_by_item.get(iid) ?? Vec.new<StockPlace>()
+            places.sort_by { a, b => b.count.cmp(a.count) }
+            let locs = Vec.new<str>()
+            for k in 0..std.num.min<u64>(places.len(), 3) {
+                let p = places[k]
+                locs.push(if p.who.is_empty() { "${p.place} ×${grouped(s, p.count)}" } else { "${p.who} (${p.place} ×${grouped(s, p.count)})" })
+            }
+            if places.len() > 3 { locs.push(tr(s, "${places.len() - 3} more", if places.len() == 4 { "1 autre" } else { "${places.len() - 3} autres" })) }
             parsed.push(UiInvItemRow {
                 itemId: iid,
                 name: if nm.is_empty() { "Item #$iid" } else { move nm },
@@ -1328,6 +1388,7 @@ fn load_inventory_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Cl
 }
 
 fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.auctions = demo_auctions(s); return }
     let tab = s.cache.auctions.tab
     let kind = if s.cache.auctions.kind.is_empty() { "all" } else { s.cache.auctions.kind.clone() }
     let max_text = s.cache.auctions.maxGoldText.clone()
@@ -1404,7 +1465,11 @@ fn ensure_page_loaded(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
                 load_char_detail(mut s, s.library.rows[s.selected].guid)
             }
         }
-        .Everything => { if !s.cache.everything.loaded { load_everything(mut s) } }
+        .Everything => {
+            if !s.cache.home.loaded { load_home(mut s) }
+            if !s.cache.tasks.loaded { load_tasks_page(mut s) }
+            if !s.cache.everything.loaded { load_everything(mut s, false) }
+        }
         .Tasks => { if !s.cache.tasks.loaded { load_tasks_page(mut s) } }
         .Matrix => { if !s.cache.matrix.loaded { load_matrix_page(mut s) } }
         .Collections => { if !s.cache.collections.loaded { load_collections_page(mut s) } }

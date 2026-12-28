@@ -2,25 +2,6 @@ namespace wowthing
 
 // Self-contained Phase 3 native UI tests (no external examples/ dependency).
 
-test "all vector glyphs fit within the Blood canvas budget" {
-    let glyphs = [
-        Glyph.People, Glyph.Key, Glyph.Time, Glyph.Gold, Glyph.Split,
-        Glyph.Upload, Glyph.Refresh, Glyph.Folder, Glyph.Guild,
-        Glyph.Sparkle, Glyph.Check, Glyph.Grid, Glyph.Star, Glyph.Book,
-        Glyph.Trophy, Glyph.Bag, Glyph.Tag, Glyph.Cloud, Glyph.Sliders,
-    ]
-    provide { std.sys.Host, ui.desktop.Host.Memory } {
-        let s = State { library: sample(1798243010), now: 1798243010, demo: true }
-        load_roster_meta(mut s)
-        filter_rows(mut s)
-        let scene = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
-        let sh = ui.FakeShell {}
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert glyphs.len() == 19
-        assert scene.node_count() > 20
-    }
-}
-
 test "all desktop pages render cleanly and preserve navigation state" {
     provide { std.sys.Host, ui.desktop.Host.Memory } {
         let dir = std.r#test.TempDir.with_prefix("wt-ui-pages-")?
@@ -44,6 +25,16 @@ test "all desktop pages render cleanly and preserve navigation state" {
             assert !s.importing && s.page == pg
             assert scene.node_count() > 10
         }
+
+        // Command palette: filter, run the first match, land on its page
+        ui.dispatch_with(mut scene, mut s, .OpenPalette, draw, on)
+        ui.dispatch_with(mut scene, mut s, .PaletteQuery("matr"), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert palette_items(s).len() == 1
+        ui.dispatch_with(mut scene, mut s, .PaletteRun(0), draw, on)
+        assert !s.palette && s.page == .Matrix
+        ui.dispatch_with(mut scene, mut s, .OpenCharacter("Player-1-E6"), draw, on)
+        assert s.page == .Roster && s.library.rows[s.selected].name == "Thorin"
 
         // Character drawer tabs
         for ct in [CharTab.Gear, CharTab.Mythic, CharTab.Progress, CharTab.Overview] {
@@ -117,7 +108,10 @@ test "populated collections, everything, auctions and world pages render real da
 
         ui.dispatch_with(mut scene, mut s, .GoPage(.Everything), draw, on)
         let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.cache.everything.loaded && s.cache.everything.error.is_empty()
+        assert s.cache.everything.loaded && s.cache.everything.pending
+        ui.dispatch_with(mut scene, mut s, .LoadSummary, draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert !s.cache.everything.pending && s.cache.everything.error.is_empty()
         assert s.cache.everything.cards.len() >= 8
 
         ui.dispatch_with(mut scene, mut s, .SetColKind("mounts"), draw, on)

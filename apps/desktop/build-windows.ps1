@@ -25,7 +25,7 @@ try {
     try {
         blood test apps/wowthing
         if ($LASTEXITCODE -ne 0) { throw 'Blood tests failed' }
-        blood build wowthing.main --dev -o "$dist/wowthing.exe"
+        blood build wowthing.main -o "$dist/wowthing.exe"
         if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
     } finally { Pop-Location }
 } finally {

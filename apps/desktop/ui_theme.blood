@@ -1,30 +1,56 @@
 namespace wowthing
 
-// Blended design system:
-// - Marked: high-density tables + detail sheet
-// - Kobra & UIStacks: 4-tier deep obsidian surfaces, hairline rules, monospace metrics
-// - Glaze: subtle vertical gradient cards with top rim light & soft elevation shadows
-// - beUI & Arc UI: concentric squircle panels, capsule pills, segmented tab trays, tactile motion
+// Design system: neutral grey-black surfaces, one accent, tinted semantic pills.
+// Colour carries data or state; chrome stays grey. Three surface steps at most:
+// page -> card -> inset. Text cuts use tabular digits, display cuts do not.
 
-const RAIL: u32 = 0x0a0a0d
-const BG: u32 = 0x0f0f12
-const HEADER_BAR: u32 = 0x121216
-const TRACK_BG: u32 = 0x101014
-const PANEL: u32 = 0x151519
-const PANEL_TOP: u32 = 0x1a1a21
-const PANEL_ALT: u32 = 0x1c1c23
-const LINE: u32 = 0x23232b
-const LINE_STRONG: u32 = 0x383846
-const WHITE: u32 = 0xf4f6fa
-const SOFT: u32 = 0x9c9caa
-const MUTED: u32 = 0x676775
-const MINT: u32 = 0x72e0bd
-const GOLD: u32 = 0xf3cb81
-const LAVENDER: u32 = 0xaba3ff
-const CORAL: u32 = 0xff9b85
-const SKY: u32 = 0x7cb8fc
-const AMBER: u32 = 0xf8ae86
-const GREEN: u32 = 0x78df97
+const RAIL: u32 = 0x0c0c0d
+const BG: u32 = 0x101011
+const CARD: u32 = 0x161617
+const INSET: u32 = 0x1d1d1f
+const RAISED: u32 = 0x29292c
+const LINE: u32 = 0x252527
+const LINE_STRONG: u32 = 0x39393d
+const WHITE: u32 = 0xf5f5f6
+const SOFT: u32 = 0xa4a4ab
+const MUTED: u32 = 0x74747c
+const FAINT: u32 = 0x4a4a50
+
+const ACCENT: u32 = 0x9887ef
+const BLUE: u32 = 0x5b9cf5
+const GREEN: u32 = 0x4cc38a
+const AMBER: u32 = 0xf0b44c
+const RED: u32 = 0xee6a6b
+
+// App faces registered by install_fonts; an unregistered slot draws the system sans.
+const F_TEXT: u8 = 16u8
+const F_MED: u8 = 17u8
+const F_SEMI: u8 = 18u8
+const F_DISP: u8 = 19u8
+const F_HEAD: u8 = 20u8
+
+const GAP: f32 = 16.0
+
+struct FontCut { name: str, data: str, len: u64, face: u8, weight: u8 }
+
+// Written once beside the data: Blood loads faces from files, the binary carries them.
+fn install_fonts(mut win: ui.Window, root: str) needs { ui.WindowHost, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if root.is_empty() { return }
+    let dir = "$root/fonts"
+    std.sys.Fs.make_dir_all(dir)?
+    for cut in [
+        FontCut { name: "Inter-Regular", data: FONT_TEXT_REGULAR, len: FONT_TEXT_REGULAR_LEN, face: F_TEXT, weight: 0u8 },
+        FontCut { name: "Inter-Medium", data: FONT_TEXT_MEDIUM, len: FONT_TEXT_MEDIUM_LEN, face: F_MED, weight: 1u8 },
+        FontCut { name: "Inter-SemiBold", data: FONT_TEXT_SEMIBOLD, len: FONT_TEXT_SEMIBOLD_LEN, face: F_SEMI, weight: 2u8 },
+        FontCut { name: "InterDisplay-Medium", data: FONT_DISPLAY_MEDIUM, len: FONT_DISPLAY_MEDIUM_LEN, face: F_DISP, weight: 1u8 },
+        FontCut { name: "InterDisplay-SemiBold", data: FONT_DISPLAY_SEMIBOLD, len: FONT_DISPLAY_SEMIBOLD_LEN, face: F_HEAD, weight: 2u8 },
+    ] {
+        let path = "$dir/${cut.name}-4.1.ttf"
+        let size: u64 = match try std.sys.Fs.stat(path) { .Ok(st) => st.len, .Err(_) => 0 }
+        if size != cut.len { std.sys.Fs.write(path, std.enc.base64_decode_vec(std.bytes.of_str(cut.data).view_of(), .Standard)?)? }
+        let _ = win.font(cut.face, path, cut.weight)
+    }
+}
 
 fn wow_class_color(class_id: i64) -> u32 {
     match class_id {
@@ -82,30 +108,55 @@ fn wow_class_name(class_id: i64, french: bool) -> str {
     }
 }
 
-fn status_color(status: str) -> u32 {
+fn status_ink(status: str) -> u32 {
     match status {
-        "owned" | "completed" | "known" | "earned" | "synced" | "fresh" => MINT
-        "partial" | "inProgress" => GOLD
-        "missing" | "notStarted" => SOFT
-        "failed" | "error" => CORAL
+        "owned" | "completed" | "known" | "earned" | "synced" | "fresh" => GREEN
+        "partial" | "inProgress" => AMBER
+        "failed" | "error" => RED
         _ => MUTED
     }
 }
 
-fn pct_color(owned: i64, total: i64) -> u32 {
-    if total <= 0 { return MUTED }
-    let p = owned * 100 / total
-    if p >= 100 { MINT }
-    else if p >= 75 { GREEN }
-    else if p >= 40 { GOLD }
-    else if p > 0 { AMBER }
-    else { SOFT }
+fn status_glyph(status: str) -> Glyph {
+    match status {
+        "owned" | "completed" | "known" | "earned" | "synced" | "fresh" => .Done
+        "partial" | "inProgress" => .Hourglass
+        "failed" | "error" => .Alert
+        _ => .Todo
+    }
 }
 
-fn format_pct(owned: i64, total: i64) -> str {
+fn status_text(s: State, status: str) -> str {
+    match status {
+        "owned" => tr(s, "Owned", "Acquis")
+        "completed" => tr(s, "Done", "Terminé")
+        "known" => tr(s, "Known", "Connue")
+        "earned" => tr(s, "Earned", "Obtenu")
+        "partial" => tr(s, "Partial", "Partiel")
+        "inProgress" => tr(s, "In progress", "En cours")
+        "missing" => tr(s, "Missing", "Manquant")
+        "notStarted" => tr(s, "To do", "À faire")
+        "unknown" => tr(s, "Unknown", "Inconnu")
+        _ => status.clone()
+    }
+}
+
+// Capacity scale shared by every progress bar.
+fn level_ink(have: i64, total: i64) -> u32 {
+    if total <= 0 { return MUTED }
+    let p = have * 100 / total
+    if p >= 100 { GREEN } else if p >= 50 { BLUE } else if p >= 20 { AMBER } else { RED }
+}
+
+fn ratio(have: i64, total: i64) -> f32 {
+    if total <= 0 { 0.0 } else { std.num.clamp<f32>(have.to_f32() / total.to_f32(), 0.0, 1.0) }
+}
+
+fn format_pct(s: State, owned: i64, total: i64) -> str {
     if total <= 0 { return "—" }
     let tenths = owned * 1000 / total
-    "${tenths / 10}.${tenths % 10}%"
+    if tenths >= 1000 { return if s.french { "100 %" } else { "100%" } }
+    if s.french { "${tenths / 10},${tenths % 10} %" } else { "${tenths / 10}.${tenths % 10}%" }
 }
 
 fn font(size: f32, ink: u32, face: u8) -> ui.Style {
@@ -117,168 +168,41 @@ fn label(mut v: ui.View<Msg>, key: str, text: str, size: f32, ink: u32, face: u8
     v.text(key, text, style)
 }
 
+// One line that ellipsizes inside its box.
 fn cell(mut v: ui.View<Msg>, key: str, text: str, width: ui.Sizing, size: f32, ink: u32, face: u8) {
     let style = v.style(font(size, ink, face))
     v.text_box(key, text, width, .Fixed(size + 6.0), style)
 }
 
-fn button(mut v: ui.View<Msg>, key: str, text: str, w: f32, primary: bool, move msg: Msg) {
-    let style = v.style(ui.Style {
-        corners: .Capsule,
-        bg: .Some(rgb(if primary { WHITE } else { PANEL_ALT })),
-        hover_bg: .Some(rgb(if primary { 0xe2e6ee } else { 0x262630 })),
-        pressed_bg: .Some(rgb(if primary { 0xcdd3de } else { 0x30303c })),
-        border: .Some(rgb(if primary { WHITE } else { LINE })),
-        hover_border: .Some(rgb(if primary { WHITE } else { LINE_STRONG })),
-        border_w: if primary { 0.0 } else { 1.0 },
-        color: .Some(rgb(if primary { RAIL } else { WHITE })),
-        font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD),
-        text_align: .Some(.Center), text_trim: .Cap,
-        shadow_blur: if primary { 10.0 } else { 0.0 },
-        shadow_dy: if primary { 2.0 } else { 0.0 },
-        shadow_alpha: if primary { 0.20 } else { 0.0 },
-        animate: true,
-    })
-    v.button_box(key, text, .Fixed(w), .Fixed(34.0), style, move msg)
+fn cell_right(mut v: ui.View<Msg>, key: str, text: str, width: ui.Sizing, size: f32, ink: u32, face: u8) {
+    let style = v.style(ui.Style { text_align: .Some(.Right), ..font(size, ink, face) })
+    v.text_box(key, text, width, .Fixed(size + 6.0), style)
 }
 
-fn small_button(mut v: ui.View<Msg>, key: str, text: str, active: bool, move msg: Msg) {
-    let bg = if active { rgb(0x252530) } else { ui.Color.clear() }
-    let hover = if active { rgb(0x2d2d3a) } else { rgb(0x1d1d24) }
-    let border = if active { rgb(LINE_STRONG) } else { ui.Color.clear() }
-    let hborder = if active { rgb(0x4b4b5c) } else { rgb(LINE) }
-    let ink = if active { WHITE } else { SOFT }
-    let style = v.style(ui.Style {
-        corners: .Capsule,
-        bg: .Some(bg), hover_bg: .Some(hover),
-        border: .Some(border), hover_border: .Some(hborder), border_w: 1.0,
-        color: .Some(rgb(ink)), hover_color: .Some(rgb(WHITE)),
-        font: ui.Font.sized(12.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
-        pad: ui.Insets.xy(12.0, 0.0), text_align: .Some(.Center), text_trim: .Cap,
-        shadow_blur: if active { 6.0 } else { 0.0 },
-        shadow_dy: if active { 1.0 } else { 0.0 },
-        shadow_alpha: if active { 0.22 } else { 0.0 },
-        animate: true,
-    })
-    v.button_box(key, text, .Hug, .Fixed(28.0), style, move msg)
-}
+// --- Surfaces ---
 
-fn tray_style(mut v: ui.View<Msg>) -> ui.StyleId {
+fn card(mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style {
-        bg: .Some(rgb(TRACK_BG)), border: .Some(rgb(LINE)), border_w: 1.0,
-        corners: .Capsule,
+        bg: .Some(rgb(CARD)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 14.0, clip_children: true,
     })
 }
 
-fn segmented_tray(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let st = tray_style(mut v)
-    v.row(key, ui.Box { w: .Hug, style: st, align: .Center, gap: 2.0, pad: ui.Insets.all(3.0) }, body)
-}
-
-fn action_pill(mut v: ui.View<Msg>, key: str, text: str, primary: bool, move msg: Msg) {
-    let style = v.style(ui.Style {
-        corners: .Capsule,
-        bg: .Some(rgb(if primary { WHITE } else { PANEL_ALT })),
-        hover_bg: .Some(rgb(if primary { 0xe2e6ee } else { 0x262630 })),
-        pressed_bg: .Some(rgb(if primary { 0xcdd3de } else { 0x30303c })),
-        border: .Some(rgb(if primary { WHITE } else { LINE })),
-        hover_border: .Some(rgb(if primary { WHITE } else { LINE_STRONG })),
-        border_w: if primary { 0.0 } else { 1.0 },
-        color: .Some(rgb(if primary { RAIL } else { WHITE })),
-        font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD),
-        pad: ui.Insets.xy(14.0, 0.0), text_align: .Some(.Center), text_trim: .Cap,
-        shadow_blur: if primary { 10.0 } else { 0.0 },
-        shadow_dy: if primary { 2.0 } else { 0.0 },
-        shadow_alpha: if primary { 0.22 } else { 0.0 },
-        animate: true,
-    })
-    v.button_box(key, text, .Hug, .Fixed(32.0), style, move msg)
-}
-
-fn badge(mut v: ui.View<Msg>, key: str, text: str, ink: u32) {
-    let st = v.style(ui.Style {
-        bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(ink), 0.12)),
-        border: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(ink), 0.34)),
-        border_w: 1.0, corners: .Capsule,
-    })
-    v.row(key, ui.Box { w: .Hug, h: .Fixed(22.0), style: st, align: .Center, gap: 5.0, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
-        dot(mut v, "d", ink, 5.0)
-        let txt_st = v.style(ui.Style {
-            color: .Some(rgb(ink)), font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD), text_trim: .Cap
-        })
-        v.text("t", text, txt_st)
-    }
-}
-
-fn toggle_switch(mut v: ui.View<Msg>, key: str, enabled: bool, move msg: Msg) {
-    let track = v.style(ui.Style {
-        corners: .Capsule,
-        bg: .Some(if enabled { ui.Color.over_srgb(rgb(PANEL), rgb(MINT), 0.32) } else { rgb(TRACK_BG) }),
-        hover_bg: .Some(if enabled { ui.Color.over_srgb(rgb(PANEL), rgb(MINT), 0.42) } else { rgb(0x1b1b22) }),
-        border: .Some(if enabled { rgb(MINT) } else { rgb(LINE_STRONG) }),
-        border_w: 1.0,
-        animate: true,
-    })
-    let thumb = v.style(ui.Style {
-        corners: .Circle,
-        bg: .Some(rgb(if enabled { MINT } else { SOFT })),
-        shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.3,
-        animate: true,
-    })
-    v.row(key, ui.Box {
-        w: .Fixed(42.0), h: .Fixed(24.0), style: track, align: .Center,
-        justify: if enabled { .End } else { .Start }, pad: ui.Insets.xy(3.0, 0.0)
-    }) { mut v =>
-        v.on_click(move msg)
-        v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: thumb })
-    }
-}
-
-fn progress_bar(mut v: ui.View<Msg>, key: str, owned: i64, total: i64, ink: u32, w: f32, h: f32) {
-    let ratio: f32 = if total <= 0 { 0.0 } else {
-        std.num.clamp<f32>(owned.to_f32() / total.to_f32(), 0.0, 1.0)
-    }
-    let track = v.style(ui.Style {
-        bg: .Some(rgb(TRACK_BG)), border: .Some(rgb(LINE)), border_w: 1.0,
-        corners: .Capsule, clip_children: true,
-    })
-    let inner_w = std.num.max<f32>(0.0, w - 2.0)
-    let fill_w: f32 = if ratio <= 0.0 { 0.0 } else { std.num.max<f32>(h, inner_w * ratio) }
-    let fill = v.style(ui.Style {
-        bg: .Some(rgb(ink)), corners: .Capsule, animate: true,
-    })
-    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h + 2.0), style: track, align: .Center }) { mut v =>
-        if fill_w > 0.0 {
-            v.rect("fill", ui.Box { w: .Fixed(fill_w), h: .Fixed(h), style: fill })
-        }
-    }
-}
-
-fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
+fn card_link(mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style {
-        bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0,
-        radius: 15.0, corners: .Squircle,
-        shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.22,
-        clip_children: true
+        bg: .Some(rgb(CARD)), hover_bg: .Some(rgb(0x1a1a1c)), pressed_bg: .Some(rgb(INSET)),
+        border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG)), border_w: 1.0, radius: 14.0,
+        clip_children: true, animate: true,
     })
 }
 
-fn hero_card(mut v: ui.View<Msg>, interactive: bool) -> ui.StyleId {
-    v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: rgb(PANEL_TOP), to: rgb(PANEL), vertical: true, rim_alpha: 0.09 }),
-        hover_bg: if interactive { .Some(rgb(PANEL_ALT)) } else { .None },
-        border: .Some(rgb(LINE)),
-        hover_border: if interactive { .Some(rgb(LINE_STRONG)) } else { .None },
-        border_w: 1.0, radius: 15.0, corners: .Squircle,
-        shadow_blur: 16.0, shadow_dy: 5.0, shadow_alpha: 0.25,
-        clip_children: true, animate: interactive,
-    })
+fn inset(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(rgb(INSET)), radius: 10.0, clip_children: true })
 }
 
-fn panel_subtle(mut v: ui.View<Msg>) -> ui.StyleId {
+fn row_style(mut v: ui.View<Msg>, selected: bool) -> ui.StyleId {
     v.style(ui.Style {
-        bg: .Some(rgb(PANEL_ALT)), border: .Some(rgb(LINE)), border_w: 1.0,
-        radius: 11.0, corners: .Squircle, clip_children: true
+        bg: .Some(if selected { rgb(0x202022) } else { ui.Color.clear() }),
+        hover_bg: .Some(rgb(if selected { 0x242427 } else { 0x1b1b1d })),
     })
 }
 
@@ -287,73 +211,302 @@ fn rule_line(mut v: ui.View<Msg>, key: str) {
     v.rect(key, ui.Box { h: .Fixed(1.0), style: line })
 }
 
+fn rule_down(mut v: ui.View<Msg>, key: str) {
+    let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+}
+
 fn dot(mut v: ui.View<Msg>, key: str, ink: u32, size: f32) {
     let style = v.style(ui.Style { bg: .Some(rgb(ink)), corners: .Circle })
     v.rect(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style })
 }
 
 fn tint(guid: str) -> u32 {
-    let colors: [u32; 7] = [MINT, AMBER, 0xbea6fc, 0xff9fbe, SKY, GOLD, 0xadd990]
+    let colors: [u32; 7] = [0x4cc38a, 0xf08a5d, 0x9887ef, 0xe27aa8, 0x5b9cf5, 0xf0b44c, 0x3fb8b0]
     let id: u64 = 0
     for i in 0..guid.len() { id = (id * 31 + guid.byte(i).to_u64()) % 997 }
     colors[id % 7]
 }
 
-fn stat_card(mut v: ui.View<Msg>, key: str, glyph: Glyph, title: str, value: str, sub: str, ink: u32) {
-    let card = hero_card(mut v, false)
-    v.col(key, ui.Box { style: card, gap: 7.0, pad: ui.Insets.xy(18.0, 15.0) }) { mut v =>
-        v.row("cap", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            icon(mut v, "ic", glyph, ink)
-            cell(mut v, "t", title, .Fill, 12.0, SOFT, ui.FACE_MEDIUM)
-        }
-        cell(mut v, "val", value, .Fill, 22.0, WHITE, ui.FACE_MONO)
-        if !sub.is_empty() { cell(mut v, "sub", sub, .Fill, 11.5, SOFT, ui.FACE_MONO) }
+fn blend(ink: u32, over: u32, alpha: f32) -> ui.Color { ui.Color.over_srgb(rgb(over), rgb(ink), alpha) }
+
+// --- Small parts ---
+
+fn icon_tile(mut v: ui.View<Msg>, key: str, glyph: Glyph, ink: u32, size: f32) {
+    let st = v.style(ui.Style { bg: .Some(blend(ink, CARD, 0.16)), radius: size * 0.28 })
+    v.row(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
+        icon(mut v, "g", glyph, ink, size * 0.52)
     }
 }
 
-struct EmptyCardSpec {
-    key: str
-    title: str
-    subtitle: str
-    btnText: str = ""
-}
-
-fn empty_state_card(mut v: ui.View<Msg>, spec: EmptyCardSpec, move msg: Msg) {
-    let card = hero_card(mut v, false)
-    v.col(spec.key, ui.Box { style: card, align: .Center, justify: .Center, gap: 12.0, pad: ui.Insets.all(36.0) }) { mut v =>
-        label(mut v, "title", spec.title, 17.5, WHITE, ui.FACE_SEMIBOLD)
-        label(mut v, "sub", spec.subtitle, 13.0, SOFT, ui.FACE_REGULAR)
-        if !spec.btnText.is_empty() {
-            action_pill(mut v, "act", spec.btnText, true, move msg)
-        }
+fn plain_tile(mut v: ui.View<Msg>, key: str, glyph: Glyph, size: f32) {
+    let st = v.style(ui.Style { bg: .Some(rgb(INSET)), border: .Some(rgb(LINE)), border_w: 1.0, radius: size * 0.28 })
+    v.row(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
+        icon(mut v, "g", glyph, SOFT, size * 0.5)
     }
 }
 
-fn search_box(mut v: ui.View<Msg>, key: str, placeholder: str, value: str, w: f32, send: |move str| -> Msg, move clear_msg: Msg) {
-    let field = v.style(ui.Style {
-        bg: .Some(rgb(TRACK_BG)), corners: .Capsule,
-        border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG))
+fn keycap(mut v: ui.View<Msg>, key: str, text: str) {
+    let st = v.style(ui.Style { bg: .Some(rgb(INSET)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 5.0 })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(19.0), align: .Center, pad: ui.Insets.xy(5.0, 0.0) }) { mut v =>
+        label(mut v, "t", text, 10.5, MUTED, F_MED)
+    }
+}
+
+// Tinted capsule: identity or level, never the only carrier of meaning.
+fn pill(mut v: ui.View<Msg>, key: str, text: str, ink: u32) {
+    let st = v.style(ui.Style { bg: .Some(blend(ink, CARD, 0.15)), corners: .Capsule })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(22.0), align: .Center, pad: ui.Insets.xy(9.0, 0.0) }) { mut v =>
+        label(mut v, "t", text, 11.5, ink, F_MED)
+    }
+}
+
+// Neutral capsule with a coloured state glyph.
+fn status_pill(mut v: ui.View<Msg>, key: str, glyph: Glyph, text: str, ink: u32) {
+    let st = v.style(ui.Style { bg: .Some(rgb(INSET)), border: .Some(rgb(LINE)), border_w: 1.0, corners: .Capsule })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(24.0), align: .Center, gap: 5.0, pad: ui.Insets { left: 7.0, right: 10.0 } }) { mut v =>
+        icon(mut v, "g", glyph, ink, 13.0)
+        label(mut v, "t", text, 11.5, 0xd2d2d7, F_MED)
+    }
+}
+
+fn delta_pill(mut v: ui.View<Msg>, key: str, text: str, up: bool) {
+    let ink = if up { GREEN } else { RED }
+    let st = v.style(ui.Style { bg: .Some(blend(ink, CARD, 0.15)), corners: .Capsule })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(20.0), align: .Center, gap: 3.0, pad: ui.Insets { left: 6.0, right: 8.0 } }) { mut v =>
+        icon(mut v, "g", if up { .TrendUp } else { .TrendDown }, ink, 11.0)
+        label(mut v, "t", text, 11.0, ink, F_MED)
+    }
+}
+
+fn count_tag(mut v: ui.View<Msg>, key: str, text: str) {
+    let st = v.style(ui.Style { bg: .Some(rgb(INSET)), radius: 6.0 })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(20.0), align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+        label(mut v, "t", text, 11.5, SOFT, F_MED)
+    }
+}
+
+// --- Controls ---
+
+@derive(Copy, Eq)
+enum Tone { Primary, Plain, Ghost }
+
+fn button(mut v: ui.View<Msg>, key: str, glyph: Option<Glyph>, text: str, tone: Tone, move msg: Msg) {
+    let ink = if tone == .Primary { 0x111112 } else if tone == .Plain { WHITE } else { SOFT }
+    let st = v.style(ui.Style {
+        radius: 9.0, animate: true,
+        bg: .Some(match tone { .Primary => rgb(WHITE), .Plain => rgb(INSET), .Ghost => ui.Color.clear() }),
+        hover_bg: .Some(rgb(match tone { .Primary => 0xdededf, .Plain => RAISED, .Ghost => INSET })),
+        pressed_bg: .Some(rgb(match tone { .Primary => 0xc9c9cc, .Plain => 0x323236, .Ghost => RAISED })),
+        border: .Some(if tone == .Plain { rgb(0x2e2e31) } else { ui.Color.clear() }), border_w: if tone == .Plain { 1.0 } else { 0.0 },
     })
-    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
-        v.row("find", ui.Box { style: field, align: .Center, w: .Fixed(w), h: .Fixed(34.0), pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-            v.canvas_static("lens", ui.Size { w: 15.0, h: 15.0 }, magnifier)
-            let input = v.style(ui.Style {
-                color: .Some(rgb(WHITE)), bg: .Some(rgb(TRACK_BG)), font: ui.Font.sized(12.5, ui.FACE_REGULAR),
-                pad: ui.Insets.xy(7.0, 3.0), border_w: 0.0
-            })
-            v.field("input", placeholder, value, ui.FieldSpec { style: input, h: .Fixed(28.0) }, send)
+    let bare = text.is_empty()
+    v.row(key, ui.Box {
+        style: st, w: if bare { .Fixed(34.0) } else { .Hug }, h: .Fixed(34.0), align: .Center, justify: .Center, gap: 7.0,
+        pad: ui.Insets.xy(if bare { 0.0 } else { 12.0 }, 0.0),
+    }) { mut v =>
+        if glyph is .Some(g) { icon(mut v, "g", g, ink, 15.0) }
+        if !bare { label(mut v, "t", text, 13.0, ink, F_MED) }
+    }
+    v.on_click(move msg)
+}
+
+// Capsule filter with an optional count.
+fn chip(mut v: ui.View<Msg>, key: str, text: str, count: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        corners: .Capsule, animate: true, border_w: 1.0,
+        bg: .Some(if active { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if active { 0x303034 } else { INSET })),
+        border: .Some(rgb(if active { LINE_STRONG } else { LINE })), hover_border: .Some(rgb(LINE_STRONG)),
+    })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(30.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        label(mut v, "t", text, 12.5, if active { WHITE } else { SOFT }, F_MED)
+        if !count.is_empty() { label(mut v, "c", count, 12.0, if active { SOFT } else { MUTED }, F_TEXT) }
+    }
+    v.on_click(move msg)
+}
+
+// Underlined page tab; wrap a set in tab_bar.
+fn tab(mut v: ui.View<Msg>, key: str, glyph: Option<Glyph>, text: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 7.0, hover_bg: .Some(rgb(CARD)), animate: true })
+    let mark = v.style(ui.Style { bg: .Some(if active { rgb(WHITE) } else { ui.Color.clear() }), corners: .Capsule })
+    v.col(key, ui.Box { w: .Hug, h: .Fixed(40.0) }) { mut v =>
+        v.row("b", ui.Box { style: st, w: .Hug, h: .Fixed(34.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            if glyph is .Some(g) { icon(mut v, "g", g, if active { WHITE } else { MUTED }, 15.0) }
+            label(mut v, "t", text, 13.0, if active { WHITE } else { SOFT }, F_MED)
         }
-        if !value.is_empty() {
-            small_button(mut v, "clr", "×", false, move clear_msg)
-        }
+        v.space()
+        v.rect("u", ui.Box { h: .Fixed(2.0), style: mark })
+    }
+    v.on_click(move msg)
+}
+
+fn tab_bar(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box {}) { mut v =>
+        v.row("t", ui.Box { gap: 4.0 }, body)
+        rule_line(mut v, "l")
     }
 }
 
-fn input_field_style(mut v: ui.View<Msg>) -> ui.StyleId {
+fn segment(mut v: ui.View<Msg>, key: str, text: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        radius: 7.0, animate: true, text_align: .Some(.Center), text_trim: .Cap, pad: ui.Insets.xy(11.0, 0.0),
+        bg: .Some(if active { rgb(0x323236) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if active { 0x38383d } else { RAISED })),
+        color: .Some(rgb(if active { WHITE } else { SOFT })), hover_color: .Some(rgb(WHITE)), font: ui.Font.sized(12.5, F_MED),
+    })
+    v.button_box(key, text, .Hug, .Fixed(28.0), st, move msg)
+}
+
+fn segments(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = v.style(ui.Style { bg: .Some(rgb(INSET)), radius: 9.0 })
+    v.row(key, ui.Box { style: st, w: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(3.0) }, body)
+}
+
+fn toggle_switch(mut v: ui.View<Msg>, key: str, enabled: bool, move msg: Msg) {
+    let track = v.style(ui.Style {
+        corners: .Capsule, bg: .Some(rgb(if enabled { WHITE } else { 0x3a3a3e })),
+        hover_bg: .Some(rgb(if enabled { 0xdededf } else { 0x46464b })), animate: true,
+    })
+    let thumb = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(if enabled { 0x161617 } else { 0xc9c9cc })), animate: true })
+    v.row(key, ui.Box {
+        w: .Fixed(38.0), h: .Fixed(22.0), style: track, align: .Center,
+        justify: if enabled { .End } else { .Start }, pad: ui.Insets.xy(3.0, 0.0),
+    }) { mut v => v.rect("knob", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: thumb }) }
+    v.on_click(move msg)
+    v.describe_switch(enabled)
+}
+
+// The hint takes the text colour, so an empty field asks for the quiet one.
+fn field_style(mut v: ui.View<Msg>, value: str) -> ui.StyleId {
     v.style(ui.Style {
-        color: .Some(rgb(WHITE)), bg: .Some(rgb(TRACK_BG)),
-        border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG)),
-        radius: 10.0, corners: .Squircle,
-        font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.xy(12.0, 4.0)
+        color: .Some(rgb(if value.is_empty() { MUTED } else { WHITE })), caret_ink: .Some(rgb(WHITE)), bg: .Some(rgb(INSET)), border_w: 1.0, border: .Some(rgb(0x2e2e31)), hover_border: .Some(rgb(LINE_STRONG)),
+        radius: 9.0, font: ui.Font.sized(13.0, F_TEXT), pad: ui.Insets.xy(11.0, 4.0),
     })
 }
+
+struct SearchSpec {
+    hint: str
+    value: str
+    w: ui.Sizing = .Fixed(230.0)
+}
+
+fn search_box(mut v: ui.View<Msg>, key: str, spec: SearchSpec, send: |move str| -> Msg, move clear_msg: Msg) {
+    let shell = v.style(ui.Style {
+        bg: .Some(rgb(CARD)), radius: 9.0, border_w: 1.0, border: .Some(rgb(LINE)), hover_border: .Some(rgb(LINE_STRONG)),
+    })
+    v.row(key, ui.Box { style: shell, align: .Center, w: spec.w, h: .Fixed(34.0), gap: 4.0, pad: ui.Insets { left: 11.0, right: 6.0 } }) { mut v =>
+        icon(mut v, "lens", .Search, MUTED, 15.0)
+        let input = v.style(ui.Style {
+            color: .Some(rgb(if spec.value.is_empty() { MUTED } else { WHITE })), caret_ink: .Some(rgb(WHITE)), bg: .Some(rgb(CARD)), font: ui.Font.sized(13.0, F_TEXT), pad: ui.Insets.xy(5.0, 3.0),
+        })
+        v.field("input", spec.hint, spec.value, ui.FieldSpec { style: input, h: .Fixed(28.0) }, send)
+        if !spec.value.is_empty() {
+            let x = v.style(ui.Style { radius: 6.0, hover_bg: .Some(rgb(INSET)) })
+            v.row("clear", ui.Box { style: x, w: .Fixed(22.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v =>
+                icon(mut v, "g", .Close, SOFT, 13.0)
+            }
+            v.on_click(move clear_msg)
+        }
+    }
+}
+
+// --- Progress ---
+
+// Unfilled part: translucent, so it reads on every surface step (blending is linear, hence the low alpha).
+fn groove() -> ui.Color { ui.Color.from_rgb(0xffffff, 0.022) }
+
+fn bar(mut v: ui.View<Msg>, key: str, part: f32, ink: u32, w: f32, h: f32) {
+    let track = v.style(ui.Style { bg: .Some(groove()), corners: .Capsule, clip_children: true })
+    let fill = v.style(ui.Style { bg: .Some(rgb(ink)), corners: .Capsule, animate: true })
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: track }) { mut v =>
+        if part > 0.0 { v.rect("f", ui.Box { w: .Fixed(std.num.clamp<f32>(w * part, h, w)), h: .Fixed(h), style: fill }) }
+    }
+}
+
+// Discrete blocks: one per objective while they stay readable, otherwise ten tenths.
+fn block_bar(mut v: ui.View<Msg>, key: str, have: i64, total: i64, ink: u32, w: f32) {
+    let n = if total >= 1 && total <= 14 { total } else { 10 }
+    let on = if total <= 0 { 0 } else if n == total { have } else { (have * n + total - 1) / total }
+    let lit = v.style(ui.Style { bg: .Some(rgb(ink)), radius: 2.0, animate: true })
+    let off = v.style(ui.Style { bg: .Some(groove()), radius: 2.0 })
+    let each = (w - 3.0 * (n - 1).to_f32()) / n.to_f32()
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(8.0), gap: 3.0 }) { mut v =>
+        for i in 0..n.to_u64() {
+            v.row_ix(i, ui.Box { w: .Fixed(each), h: .Fixed(8.0), style: if i.to_i64() < on { lit } else { off } }) { mut v => v.spacer("s", .Fill, .Fixed(1.0)) }
+        }
+    }
+}
+
+// --- Composition ---
+
+// Page title, one grey line, then right-aligned actions.
+fn page_head(mut v: ui.View<Msg>, title: str, sub: str, actions: |mut ui.View<Msg>| -> ()) {
+    v.row("head", ui.Box { align: .Center, gap: 10.0, h: .Fixed(52.0) }) { mut v =>
+        v.col("t", ui.Box { gap: 3.0 }) { mut v =>
+            cell(mut v, "title", title, .Fill, 25.0, WHITE, F_HEAD)
+            v.describe_heading()
+            if !sub.is_empty() { cell(mut v, "sub", sub, .Fill, 13.0, MUTED, F_TEXT) }
+        }
+        actions(mut v)
+    }
+}
+
+fn card_title(mut v: ui.View<Msg>, title: str, note: str, actions: |mut ui.View<Msg>| -> ()) {
+    v.row("title", ui.Box { align: .Center, gap: 8.0, h: .Fixed(28.0) }) { mut v =>
+        label(mut v, "t", title, 14.0, WHITE, F_MED)
+        if !note.is_empty() { label(mut v, "n", note, 13.0, MUTED, F_TEXT) }
+        v.space()
+        actions(mut v)
+    }
+}
+
+fn no_action(mut _v: ui.View<Msg>) {}
+
+struct EmptySpec {
+    key: str
+    glyph: Glyph = .Database
+    title: str
+    text: str
+    action: str = ""
+}
+
+fn empty_state(mut v: ui.View<Msg>, spec: EmptySpec, move msg: Msg) {
+    let st = card(mut v)
+    v.col(spec.key, ui.Box { style: st, align: .Center, gap: 14.0, pad: ui.Insets.xy(28.0, 56.0) }) { mut v =>
+        plain_tile(mut v, "i", spec.glyph, 44.0)
+        v.col("t", ui.Box { w: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+            label(mut v, "title", spec.title, 16.0, WHITE, F_SEMI)
+            label(mut v, "text", spec.text, 13.0, SOFT, F_TEXT)
+        }
+        if !spec.action.is_empty() { button(mut v, "act", .None, spec.action, .Primary, move msg) }
+    }
+}
+
+fn empty_rows(mut v: ui.View<Msg>, text: str) {
+    v.col("empty", ui.Box { align: .Center, gap: 10.0, pad: ui.Insets.all(40.0) }) { mut v =>
+        icon(mut v, "g", .Search, FAINT, 20.0)
+        label(mut v, "m", text, 13.0, SOFT, F_TEXT)
+    }
+}
+
+// --- Tables: one rounded frame, a quiet header row and hairlines ---
+
+// Fills the page when its rows need the room, otherwise ends with the last one.
+// inner: height under the header row; 0 when the caller cannot tell.
+fn table(mut v: ui.View<Msg>, key: str, inner: f32, body: |mut ui.View<Msg>| -> ()) {
+    let st = card(mut v)
+    v.col(key, ui.Box { style: st, h: .Fill, max_h: if inner > 0.0 { inner + 41.0 } else { 0.0 } }, body)
+}
+
+// Rows of one height with a hairline between them; an empty list keeps room for its message.
+fn rows_height(count: u64, each: f32) -> f32 {
+    if count == 0 { 150.0 } else { count.to_f32() * (each + 1.0) - 1.0 }
+}
+
+fn table_head(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.row("hdr", ui.Box { align: .Center, h: .Fixed(38.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }, body)
+    rule_line(mut v, "hdr-line")
+}
+
+fn th(mut v: ui.View<Msg>, key: str, text: str, width: ui.Sizing) { cell(mut v, key, text, width, 12.0, MUTED, F_MED) }
+
+fn th_right(mut v: ui.View<Msg>, key: str, text: str, width: ui.Sizing) { cell_right(mut v, key, text, width, 12.0, MUTED, F_MED) }

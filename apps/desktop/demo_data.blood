@@ -1,0 +1,352 @@
+namespace wowthing
+
+// Fictional figures behind --demo and the first launch, before any import.
+// Every page shows them under a "Demo data" label, never next to real ones.
+
+priv fn demo_card(key: str, en: str, fr: str, owned: i64, total: i64, page: Page) -> UiDomainCard {
+    UiDomainCard {
+        key: key.clone(), titleEn: en.clone(), titleFr: fr.clone(), owned, total, targetPage: page,
+        targetKind: if key == "recipes" { "professions" } else { key.clone() },
+    }
+}
+
+fn demo_everything() -> UiEverythingData {
+    UiEverythingData {
+        loaded: true, locale: "frFR", tokenGold: 312480, mythicSeasonId: 16, mythicPeriodId: 1042,
+        activeWqs: 74, activeDelves: 4,
+        cards: [
+            demo_card("mounts", "Mounts", "Montures", 684, 1312, .Collections),
+            demo_card("pets", "Battle pets", "Mascottes", 1126, 1874, .Collections),
+            demo_card("toys", "Toys", "Jouets", 512, 1021, .Collections),
+            demo_card("heirlooms", "Heirlooms", "Héritages", 118, 135, .Collections),
+            demo_card("illusions", "Illusions", "Illusions", 41, 93, .Collections),
+            demo_card("sets", "Transmog sets", "Ensembles", 1688, 5039, .Collections),
+            demo_card("appearances", "Appearances", "Apparences", 28410, 46120, .Collections),
+            demo_card("decor", "Housing decor", "Décoration", 435, 2845, .Collections),
+            demo_card("recipes", "Recipes", "Recettes", 5120, 9804, .ProgressMeta),
+            demo_card("achievements", "Achievements", "Hauts faits", 4982, 11212, .ProgressMeta),
+            demo_card("journal", "Dungeon journal", "Journal de butin", 20840, 40797, .World),
+        ],
+    }
+}
+
+// The six sample characters and six more, so tables, funnel and rankings have something to rank.
+fn demo_library(now: i64) -> Library {
+    let out = sample(now)
+    let reset = now + 2 * 86400
+    for c in [
+        Character { guid: "Player-1-B1", name: "Maelis", location: "Silvermoon City", hearth: "Silvermoon City", guild: "After Hours", level: 90, copper: 1123360914, keystone: 14, seen: now - 1500, reset, played: 4120000 },
+        Character { guid: "Player-1-B2", name: "Orwen", location: "Zul'Aman", hearth: "Dornogal", guild: "Frostlight", level: 90, copper: 412055120, keystone: 7, seen: now - 40000, reset, played: 1970000 },
+        Character { guid: "Player-1-B3", name: "Tavrin", location: "Dornogal", hearth: "Dornogal", guild: "Night Shift", level: 90, copper: 268403377, seen: now - 60000, played: 910000 },
+        Character { guid: "Player-1-B4", name: "Isolde", location: "Harandar", hearth: "Orgrimmar", guild: "Night Shift", level: 90, copper: 190110045, seen: now - 9 * 86400, played: 1330000 },
+        Character { guid: "Player-1-B5", name: "Brannoc", location: "Eversong Woods", hearth: "Ironforge", guild: "Frostlight", level: 90, copper: 154872008, keystone: 4, seen: now - 30000, reset, played: 720000 },
+        Character { guid: "Player-1-B6", name: "Zephyra", location: "Hallowfall", hearth: "Valdrakken", level: 82, copper: 61740390, seen: now - 5 * 86400, played: 380000 },
+    ] { out.rows.push(c.clone()) }
+    move out
+}
+
+fn demo_home(s: State, range: i64) -> UiHomeData {
+    let out = UiHomeData { loaded: true, range, observations: 180 }
+    let total: i64 = 0
+    for c in s.library.rows { total += c.copper / 10000 }
+    // Walk back from today's total; larger steps stand for sales and purchases.
+    let steps: [i64; 12] = [3640, 1820, -1240, 6310, 2880, -4650, 1460, 10230, 2390, -1780, 4240, 1240]
+    let history = Vec.new<i64>()
+    for i in 0..(range * 2).to_u64() {
+        history.push(total)
+        total -= steps[(i * 5 + i / 7) % 12] * 30 / range
+    }
+    let n = history.len()
+    for i in 0..n {
+        let amount = history[n - 1 - i]
+        if i < range.to_u64() { out.before.push(amount) }
+        else {
+            out.gold.push(amount)
+            out.days.push(s.now - (n - 1 - i).to_i64() * 86400)
+        }
+    }
+    for (id, raids, dungeons, world) in [("A6", 2i64, 3i64, 2i64), ("B1", 2i64, 3i64, 1i64), ("30", 1i64, 2i64, 1i64), ("C2", 0i64, 2i64, 1i64), ("11", 1i64, 1i64, 0i64), ("B2", 0i64, 1i64, 2i64)] {
+        out.vaults.push(UiVaultRow { guid: "Player-1-$id", raids, dungeons, world })
+    }
+    move out
+}
+
+fn demo_meta() -> Map<str, RosterMeta> {
+    let meta = Map.new<str, RosterMeta>()
+    for (id, class, realm, side, ilvl, rating) in [
+        ("A6", 8i64, "Silvermoon", "Alliance", 668i64, 2840i64), ("30", 2i64, "Silvermoon", "Alliance", 662i64, 2510i64),
+        ("C2", 12i64, "Hyjal", "Horde", 655i64, 2120i64), ("E6", 1i64, "Archimonde", "Alliance", 618i64, 0i64),
+        ("11", 11i64, "Silvermoon", "Alliance", 649i64, 1890i64), ("F2", 6i64, "Ysondre", "Horde", 540i64, 0i64),
+        ("B1", 5i64, "Hyjal", "Horde", 671i64, 2985i64), ("B2", 3i64, "Silvermoon", "Alliance", 651i64, 1940i64),
+        ("B3", 10i64, "Hyjal", "Horde", 639i64, 0i64), ("B4", 8i64, "Ysondre", "Horde", 627i64, 0i64),
+        ("B5", 1i64, "Silvermoon", "Alliance", 636i64, 1210i64), ("B6", 13i64, "Hyjal", "Horde", 580i64, 0i64),
+    ] {
+        let guid = "Player-1-$id"
+        meta.insert(guid.clone(), RosterMeta { guid, classId: class, realmName: realm.clone(), faction: side.clone(), equippedIlvl: ilvl, mythicRating: rating })
+    }
+    move meta
+}
+
+fn demo_detail(s: State, guid: str) -> UiCharDetail {
+    let ilvl = match s.cache.meta.lookup(guid) { .Some(m) => m.equippedIlvl, .None => 600 }
+    let out = UiCharDetail { loadedGuid: guid.clone() }
+    let slots = ["HEAD", "NECK", "SHOULDER", "BACK", "CHEST", "WRIST", "HANDS", "WAIST", "LEGS", "FEET",
+        "FINGER_1", "FINGER_2", "TRINKET_1", "TRINKET_2", "MAIN_HAND"]
+    let names = ["Dawnwoven Hood", "Sunstrand Locket", "Dawnwoven Mantle", "Cloak of Quiet Tides", "Dawnwoven Robe",
+        "Lightbound Cuffs", "Dawnwoven Gloves", "Cord of the Spire", "Dawnwoven Leggings", "Treads of the Isles",
+        "Seal of the Wayfinder", "Band of Still Water", "Emberglass Prism", "Harbinger’s Hourglass", "Staff of Morning Light"]
+    for i in 0..slots.len() {
+        out.gear.push(UiGearRow {
+            slot: slots[i].clone(), itemId: 230000 + i.to_i64(), name: names[i].clone(),
+            ilvl: ilvl - 6 + (i * 5 % 13).to_i64(), quality: if i % 5 == 4 { 5 } else { 4 },
+        })
+    }
+    for v in demo_home(s, 7).vaults {
+        if v.guid != guid { continue }
+        for (kind, open, a, b, c) in [("raids", v.raids, 2i64, 4i64, 6i64), ("dungeons", v.dungeons, 1i64, 4i64, 8i64), ("world", v.world, 2i64, 4i64, 8i64)] {
+            let need = [a, b, c]
+            for t in 0..3u64 {
+                let done = t.to_i64() < open
+                out.vault.push(UiVaultSlot {
+                    category: kind.clone(), tier: t.to_i64() + 1, threshold: need[t],
+                    progress: if done { need[t] } else if t.to_i64() == open { need[t] / 2 } else { 0 },
+                    level: if done && kind == "dungeons" { 10 } else { 0 },
+                })
+            }
+        }
+    }
+    for (name, level, late) in [("Magisters' Terrace", 12i64, false), ("Pit of Saron", 11i64, false), ("Skyreach", 11i64, true), ("Windrunner Spire", 10i64, false)] {
+        out.runs.push(UiRunRow { name: name.clone(), level, late })
+    }
+    for (name, st, have, max) in [("Silvermoon Court", "Renown 14", 1800i64, 2500i64), ("Amani Tribe", "Renown 9", 700i64, 2500i64), ("The Singularity", "Renown 6", 2100i64, 2500i64)] {
+        out.reps.push(UiRepRow { name: name.clone(), standing: st.clone(), value: have, maxVal: max })
+    }
+    out.profs.push(UiProfSummaryRow { name: tr(s, "Tailoring", "Couture"), skill: 88, maxSkill: 100 })
+    out.profs.push(UiProfSummaryRow { name: tr(s, "Enchanting", "Enchantement"), skill: 64, maxSkill: 100 })
+    move out
+}
+
+fn demo_tasks(s: State) -> UiTasksData {
+    let now = s.cache.tasks
+    let resets = reset_schedule("eu", s.now)
+    let out = UiTasksData {
+        loaded: true, tab: now.tab, taskKey: now.taskKey.clone(), selectedSlug: "season", selectedCatName: tr(s, "Season 1", "Saison 1"),
+        dailyResetIn: number(resets, "secondsUntilDaily"), weeklyResetIn: number(resets, "secondsUntilWeekly"),
+    }
+    let jobs = [
+        tr(s, "Weekly event", "Événement hebdo"), tr(s, "Delver’s Bounty", "Prime d’exploration"),
+        tr(s, "World boss", "Boss mondial"), tr(s, "Special assignment", "Mission spéciale"), tr(s, "Profession quest", "Quête de métier"),
+    ]
+    let marks: [i64; 12] = [5, 4, 2, 0, 3, 1, 5, 3, 2, 0, 1, 1]
+    for i in 0..s.library.rows.len() {
+        let c = s.library.rows[i]
+        let done = marks[i % 12]
+        let row = UiTaskCharRow { name: c.name.clone(), level: c.level, completed: done, total: 5 }
+        for j in 0..jobs.len() {
+            let st = if j.to_i64() < done { "completed" } else if j.to_i64() == done { "inProgress" } else { "notStarted" }
+            if st == "inProgress" { row.inProgress += 1 }
+            row.chores.push(UiChoreCell { name: jobs[j].clone(), status: st.clone(), have: 1, need: 3 })
+        }
+        out.charRows.push(move row)
+        out.progressRows.push(UiProgressCharRow {
+            name: c.name.clone(), level: c.level, have: done * 7 + 2, total: 40,
+            summary: tr(s, "Campaign ${done + 3}/9  ·  Raid $done/8", "Campagne ${done + 3}/9  ·  Raid $done/8"),
+        })
+    }
+    out.progressCats = [
+        UiProgressCatItem { section: "Midnight", slug: "season", name: tr(s, "Season 1", "Saison 1"), groupCount: 6 },
+        UiProgressCatItem { section: "Midnight", slug: "campaign", name: tr(s, "Campaign", "Campagne"), groupCount: 4 },
+        UiProgressCatItem { section: "The War Within", slug: "renown", name: tr(s, "Renown", "Renom"), groupCount: 5 },
+    ]
+    move out
+}
+
+priv fn demo_trait(s: State, at: u64, axis: str) -> str {
+    let c = s.library.rows[at]
+    let m = match s.cache.meta.lookup(c.guid) { .Some(m) => m.clone(), .None => RosterMeta {} }
+    match axis {
+        "class" => wow_class_name(m.classId, s.french)
+        "realm" => m.realmName.clone()
+        "faction" => m.faction.clone()
+        "gender" => if at % 3 == 0 { tr(s, "Male", "Homme") } else { tr(s, "Female", "Femme") }
+        "race" => match at % 5 { 0 => tr(s, "Blood Elf", "Elfe de sang"), 1 => tr(s, "Human", "Humain"), 2 => tr(s, "Troll", "Troll"), 3 => tr(s, "Dwarf", "Nain"), _ => tr(s, "Night Elf", "Elfe de la nuit") }
+        _ => match at % 4 { 0 => tr(s, "Tailoring", "Couture"), 1 => tr(s, "Blacksmithing", "Forge"), 2 => tr(s, "Alchemy", "Alchimie"), _ => tr(s, "Enchanting", "Enchantement") }
+    }
+}
+
+fn demo_matrix(s: State) -> UiMatrixData {
+    let now = s.cache.matrix
+    let out = UiMatrixData { loaded: true, xAxis: now.xAxis.clone(), yAxis: now.yAxis.clone(), totalChars: s.library.rows.len().to_i64() }
+    let ys = Vec.new<str>()
+    for i in 0..s.library.rows.len() {
+        let x = demo_trait(s, i, out.xAxis)
+        let y = demo_trait(s, i, out.yAxis)
+        if !out.xLabels.contains(x) { out.xLabels.push(move x) }
+        if !ys.contains(y) { ys.push(move y) }
+    }
+    out.xLabels.sort()
+    ys.sort()
+    for y in ys {
+        let row = UiMatrixRow { yLabel: y.clone() }
+        for x in out.xLabels {
+            let n: i64 = 0
+            for i in 0..s.library.rows.len() { if demo_trait(s, i, out.xAxis) == x && demo_trait(s, i, out.yAxis) == y { n += 1 } }
+            row.counts.push(n)
+            row.total += n
+        }
+        out.rows.push(move row)
+    }
+    move out
+}
+
+fn demo_collections(s: State) -> UiCollectionsData {
+    let now = s.cache.collections
+    let out = UiCollectionsData {
+        loaded: true, kind: now.kind.clone(), filter: now.filter.clone(), search: now.search.clone(),
+        category: if now.category.is_empty() { "wrath" } else { now.category.clone() }, completionist: now.completionist,
+    }
+    for c in demo_everything().cards {
+        if c.key == out.kind { out.owned = c.owned; out.total = c.total; out.missing = c.total - c.owned }
+    }
+    if out.total == 0 { out.owned = 103; out.total = 662; out.missing = 559 }
+    out.categories = [
+        UiCatSummary { slug: "classic", name: "Classic", owned: 61, total: 74 },
+        UiCatSummary { slug: "bc", name: "The Burning Crusade", owned: 48, total: 69 },
+        UiCatSummary { slug: "wrath", name: "Wrath of the Lich King", owned: 77, total: 112 },
+        UiCatSummary { slug: "cata", name: "Cataclysm", owned: 39, total: 63 },
+        UiCatSummary { slug: "mop", name: "Mists of Pandaria", owned: 58, total: 98 },
+        UiCatSummary { slug: "legion", name: "Legion", owned: 84, total: 131 },
+        UiCatSummary { slug: "bfa", name: "Battle for Azeroth", owned: 92, total: 178 },
+        UiCatSummary { slug: "tww", name: "The War Within", owned: 101, total: 196 },
+    ]
+    let needle = out.search.trim().lower()
+    let id: i64 = 0
+    for (en, fr, group, have) in [
+        ("Invincible’s Reins", "Rênes d’Invincible", "Icecrown Citadel", false),
+        ("Mimiron’s Head", "Tête de Mimiron", "Ulduar", false),
+        ("Blue Proto-Drake", "Proto-drake bleu", "Utgarde Pinnacle", true),
+        ("Onyxian Drake", "Drake onyxien", "Onyxia’s Lair", false),
+        ("Azure Drake", "Drake azur", "The Eye of Eternity", true),
+        ("Green Proto-Drake", "Proto-drake vert", "The Oracles", true),
+        ("Grand Black War Mammoth", "Grand mammouth de guerre noir", "Vault of Archavon", false),
+        ("White Polar Bear", "Ours polaire blanc", "Brunnhildar", true),
+        ("Bronze Drake", "Drake de bronze", "Culling of Stratholme", true),
+        ("Raven Lord", "Seigneur corbeau", "Sethekk Halls", false),
+        ("Swift White Hawkstrider", "Faucon-pérégrin blanc rapide", "Magisters' Terrace", false),
+        ("Red Drake", "Drake rouge", "Wyrmrest Temple", true),
+    ] {
+        id += 1
+        let name = tr(s, en, fr)
+        if (out.filter == "missing" && have) || (out.filter == "owned" && !have) { continue }
+        if !needle.is_empty() && !name.lower().contains(needle) { continue }
+        out.entries.push(UiCollectionEntry { id, name: move name, group: group.clone(), status: if have { "owned" } else { "missing" } })
+    }
+    out.totalFiltered = out.entries.len()
+    move out
+}
+
+fn demo_world(s: State) -> UiWorldData {
+    let now = s.cache.world
+    let out = UiWorldData { loaded: true, tab: now.tab, filter: now.filter.clone(), search: now.search.clone(), owned: 20840, total: 40797 }
+    out.category = if now.category.is_empty() { "spire" } else { now.category.clone() }
+    if now.tab == .WorldQuests {
+        out.owned = 18
+        out.total = 74
+        out.delves = ["Earthcrawl Mines", "Fungal Folly", "The Sinkhole", "Kriegval’s Rest"]
+    } else {
+        out.categories = [
+            UiCatSummary { slug: "spire", name: "Windrunner Spire", owned: 41, total: 96 },
+            UiCatSummary { slug: "terrace", name: "Magisters' Terrace", owned: 58, total: 88 },
+            UiCatSummary { slug: "skyreach", name: "Skyreach", owned: 77, total: 81 },
+            UiCatSummary { slug: "saron", name: "Pit of Saron", owned: 64, total: 64 },
+        ]
+    }
+    for (name, sub, have, note) in [
+        ("Emberglass Prism", "Trinket", false, "639"), ("Cord of the Spire", "Waist", true, "636"),
+        ("Staff of Morning Light", "Staff", false, "642"), ("Seal of the Wayfinder", "Finger", false, "639"),
+        ("Treads of the Isles", "Feet", true, "636"), ("Cloak of Quiet Tides", "Back", false, "639"),
+    ] {
+        if now.filter == "missing" && have { continue }
+        if now.filter == "owned" && !have { continue }
+        out.entries.push(UiWorldEntry { name: name.clone(), sub: sub.clone(), status: if have { "owned" } else { "missing" }, extra: "ilvl $note" })
+    }
+    move out
+}
+
+fn demo_progress(s: State) -> UiMetaData {
+    let now = s.cache.metaPage
+    let out = UiMetaData {
+        loaded: true, tab: now.tab, profSlug: if now.profSlug.is_empty() { "tailoring" } else { now.profSlug.clone() }, profFilter: now.profFilter.clone(),
+        profKnown: 5120, profTotal: 9804, achCategory: if now.achCategory.is_empty() { "explore" } else { now.achCategory.clone() },
+        achFilter: now.achFilter.clone(), achEarned: 4982, achTotal: 11212, achPtsEarned: 28640, achPtsTotal: 62705,
+        profCats: [
+            UiCatSummary { slug: "alchemy", name: tr(s, "Alchemy", "Alchimie"), owned: 402, total: 611 },
+            UiCatSummary { slug: "blacksmithing", name: tr(s, "Blacksmithing", "Forge"), owned: 688, total: 1204 },
+            UiCatSummary { slug: "enchanting", name: tr(s, "Enchanting", "Enchantement"), owned: 512, total: 803 },
+            UiCatSummary { slug: "leatherworking", name: tr(s, "Leatherworking", "Travail du cuir"), owned: 391, total: 1312 },
+            UiCatSummary { slug: "tailoring", name: tr(s, "Tailoring", "Couture"), owned: 744, total: 1066 },
+        ],
+        traitTrees: [
+            UiTraitTreeRow { name: tr(s, "Threadworks", "Travail du fil"), character: "Elowen", spent: 62, maxPts: 100 },
+            UiTraitTreeRow { name: tr(s, "Quality fabrics", "Étoffes de qualité"), character: "Elowen", spent: 38, maxPts: 90 },
+            UiTraitTreeRow { name: tr(s, "Rod runes", "Runes de bâtonnet"), character: "Kaelor", spent: 24, maxPts: 80 },
+        ],
+        achCats: [
+            UiCatSummary { slug: "explore", name: tr(s, "Exploration", "Exploration"), owned: 311, total: 402 },
+            UiCatSummary { slug: "dungeons", name: tr(s, "Dungeons & raids", "Donjons & raids"), owned: 1204, total: 2650 },
+            UiCatSummary { slug: "collections", name: "Collections", owned: 402, total: 688 },
+            UiCatSummary { slug: "delves", name: tr(s, "Delves", "Gouffres"), owned: 88, total: 240 },
+        ],
+    }
+    for (en, fr, have) in [("Dawnwoven Mantle", "Mantelet tissé d’aube", false), ("Sunstrand Spool", "Bobine solaire", true), ("Dawnwoven Robe", "Robe tissée d’aube", false), ("Tideweave Bag", "Sac tisse-marée", true), ("Cord of Embers", "Cordon de braises", false)] {
+        if (now.profFilter == "missing" && have) || (now.profFilter == "known" && !have) { continue }
+        out.recipes.push(UiRecipeRow { name: tr(s, en, fr), expansion: "Midnight", status: if have { "known" } else { "missing" }, owners: if have { "Elowen" } else { "" } })
+    }
+    let id: i64 = 900
+    for (en, fr, sub_en, sub_fr, points, have) in [
+        ("Isle Wanderer", "Vagabond des îles", "Explore every shore of the new isles.", "Explorez tous les rivages des nouvelles îles.", 10i64, false),
+        ("Spire Climber", "Grimpeur de flèche", "Finish Windrunner Spire at any level.", "Terminez la flèche des Coursevent.", 10i64, true),
+        ("Keeper of Keys", "Gardien des clés", "Finish a level 12 keystone in time.", "Terminez une clé de niveau 12 dans les temps.", 25i64, false),
+        ("Patient Angler", "Pêcheur patient", "Catch 1,000 fish.", "Pêchez 1 000 poissons.", 5i64, true),
+    ] {
+        id += 1
+        if (now.achFilter == "missing" && have) || (now.achFilter == "earned" && !have) { continue }
+        out.achRows.push(UiAchRow { id, name: tr(s, en, fr), description: tr(s, sub_en, sub_fr), points, earned: have })
+    }
+    move out
+}
+
+fn demo_inventory(s: State) -> UiInventoryData {
+    let out = UiInventoryData { loaded: true, query: s.cache.inventory.query.clone(), totalItems: 1284, totalPositions: 3910 }
+    let needle = out.query.trim().lower()
+    for (id, en, fr, total, en_at, fr_at) in [
+        (210796i64, "Mycobloom", "Mycofleur", 1840i64, "Warband bank ×1,200  ·  Elowen ×640", "Banque de bataillon ×1 200  ·  Elowen ×640"),
+        (222776i64, "Feast of the Isles", "Festin des îles", 42i64, "Kaelor ×22  ·  Nyxara ×20", "Kaelor ×22  ·  Nyxara ×20"),
+        (211297i64, "Tempered Potion", "Potion tempérée", 180i64, "Warband bank ×120  ·  Elowen ×60", "Banque de bataillon ×120  ·  Elowen ×60"),
+        (224069i64, "Rune of the Tides", "Rune des marées", 12i64, "Elowen ×12", "Elowen ×12"),
+        (190456i64, "Artisan’s Token", "Jeton d’artisan", 640i64, "Sylvara ×400  ·  Rime ×240", "Sylvara ×400  ·  Rime ×240"),
+    ] {
+        let name = tr(s, en, fr)
+        if !needle.is_empty() && !name.lower().contains(needle) { continue }
+        out.rows.push(UiInvItemRow { itemId: id, name: move name, total, locations: tr(s, en_at, fr_at) })
+    }
+    move out
+}
+
+fn demo_auctions(s: State) -> UiAuctionsData {
+    let now = s.cache.auctions
+    let out = UiAuctionsData {
+        loaded: true, tab: now.tab, kind: now.kind.clone(), maxGoldText: now.maxGoldText.clone(), cachedMarkets: 3, totalMatches: 418,
+        countMounts: 14, countPets: 96, countToys: 31, countRecipes: 142, countAppearances: 118, countDecor: 17,
+    }
+    for (kind, en, fr, gold, realm, qty) in [
+        ("pets", "Lil’ Emberling", "P’tit braisillon", 1240i64, 1302i64, 3i64), ("mounts", "Reins of the Tideglider", "Rênes de glisse-marée", 184500i64, 1302i64, 1i64),
+        ("toys", "Pocket Lighthouse", "Phare de poche", 5600i64, 0i64, 2i64), ("recipes", "Plans: Sunforged Plate", "Plans : plate soléforgée", 9800i64, 1096i64, 1i64),
+        ("appearances", "Cloak of Quiet Tides", "Cape des marées calmes", 420i64, 1302i64, 5i64), ("decor", "Carved Moonwood Shelf", "Étagère en bois-de-lune", 2150i64, 0i64, 4i64),
+        ("pets", "Moss Turtle", "Tortue moussue", 310i64, 1096i64, 7i64),
+    ] {
+        if now.tab == .Missing && now.kind != "all" && now.kind != kind { continue }
+        out.rows.push(UiAuctionDealRow { kind: kind.clone(), name: tr(s, en, fr), gold, realmId: realm, qty, listings: qty })
+    }
+    move out
+}

@@ -53,13 +53,16 @@ priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuer
     if raw_sets is .List { items: sections } {
         for i in 0..sections.len() {
             let .List { items: cats } = sections.get(i) else { continue }
+            // Every expansion has its own "drops" or "quests": only the path tells them apart.
+            let parent = SetPath {}
             for j in 0..cats.len() {
                 let cat = cats.get(j)
                 if !cat.is_array() || cat.len() < 3 { continue }
-                let cname = row_str(cat, 0)
+                let cname = plain_set_name(row_str(cat, 0))
                 let cslug = row_str(cat, 1).lower()
+                let path = parent.enter(cname, cslug)
                 if hide_unavail && (is_unavailable_name(cname) || is_unavailable_name(cslug)) { continue }
-                if want != "summary" && want != "all" && !want.is_empty() && cslug != want && !cname.lower().contains(want) { continue }
+                if want != "summary" && want != "all" && !want.is_empty() && cslug != want && path != want && !cname.lower().contains(want) { continue }
                 let c_owned: i64 = 0
                 let c_missing: i64 = 0
                 let entries_out = std.buf.new<std.json.Value>()
@@ -103,6 +106,8 @@ priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuer
                 if c_owned + c_missing == 0 { continue }
                 let cobj = std.json.object()
                 cobj.push("slug", jtext(cslug))
+                cobj.push("path", jtext(path))
+                cobj.push("section", jtext(parent.name))
                 cobj.push("name", jtext(cname))
                 cobj.push("owned", jint(c_owned))
                 cobj.push("missing", jint(c_missing))
@@ -327,6 +332,28 @@ fn curated_collections_report(root: str, q: CuratedQuery, now: i64) -> std.json.
         "appearances" => eval_curated_appearances(st, q)?
         _ => fail .Invalid
     }
+}
+
+// Position in a list of sections whose first row names the section.
+struct SetPath { slug: str = "", name: str = "" }
+
+fn SetPath.enter(mut p: SetPath, name: str, slug: str) -> str {
+    if p.slug.is_empty() {
+        p.slug = slug.clone()
+        p.name = name.clone()
+        return slug.clone()
+    }
+    "${p.slug}/$slug"
+}
+
+// Catalog names carry ">" for a nested row and ":alliance:" style icon tags.
+fn plain_set_name(raw: str) -> str {
+    let name = if raw.starts_with(">") { raw[1..raw.len()].trim() } else { raw.trim() }
+    if name.starts_with(":") {
+        let parts = name.split(":")
+        if parts.len() >= 3 { return parts[parts.len() - 1].trim() }
+    }
+    move name
 }
 
 priv fn pct_summary(owned: i64, total: i64) -> std.json.Value {

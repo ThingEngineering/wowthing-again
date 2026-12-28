@@ -1,0 +1,441 @@
+namespace wowthing
+
+// Dashboard: headline figures, gold over time, the week and collections.
+
+// Categorical order validated for adjacent contrast on dark surfaces.
+priv fn slice_ink(i: u64) -> u32 {
+    let inks: [u32; 7] = [0x338ced, 0xe76624, 0x00a888, 0xd28e05, 0xe24d8b, 0x0aac23, 0x9887ef]
+    inks[std.num.min<u64>(i, 6)]
+}
+
+struct KpiSpec {
+    key: str
+    title: str
+    value: str
+    unit: str = ""
+    delta: str = ""
+    up: bool = true
+}
+
+priv fn kpi(mut v: ui.View<Msg>, spec: KpiSpec, move msg: Msg, visual: |mut ui.View<Msg>| -> ()) {
+    let st = card_link(mut v)
+    v.col(spec.key, ui.Box { style: st, h: .Fixed(112.0), pad: ui.Insets { left: 17.0, right: 15.0, top: 14.0, bottom: 14.0 } }) { mut v =>
+        v.row("top", ui.Box { align: .Center, gap: 8.0, h: .Fixed(22.0) }) { mut v =>
+            cell(mut v, "t", spec.title, .Fill, 13.0, SOFT, F_MED)
+            if !spec.delta.is_empty() { delta_pill(mut v, "d", spec.delta, spec.up) }
+        }
+        v.space()
+        v.row("low", ui.Box { align: .End, gap: 8.0 }) { mut v =>
+            v.row("num", ui.Box { w: .Hug, align: .Baseline, gap: 5.0 }) { mut v =>
+                label(mut v, "v", spec.value, 29.0, WHITE, F_DISP)
+                if !spec.unit.is_empty() { label(mut v, "u", spec.unit, 13.0, MUTED, F_TEXT) }
+            }
+            v.space()
+            visual(mut v)
+        }
+    }
+    v.on_click(move msg)
+}
+
+priv fn shown_rows(s: State) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for i in 0..s.library.rows.len() { if !char_hidden(s, s.library.rows[i]) { out.push(i) } }
+    move out
+}
+
+priv fn headline(s: State, mut v: ui.View<Msg>, w: f32) {
+    let rows = shown_rows(s)
+    let copper = s.library.warbank_copper
+    let levels = Vec.new<i64>()
+    let today = Vec.new<u64>()
+    for i in rows {
+        let c = s.library.rows[i]
+        copper += c.copper
+        let key = active_key(c, s.now)
+        if key > 0 { levels.push(key) }
+        if recent(c, s.now) { today.push(i) }
+    }
+    levels.sort_by { a, b => b.cmp(a) }
+    today.sort_by { a, b => s.library.rows[b].seen.cmp(s.library.rows[a].seen) }
+    let keyed = levels.len()
+    let best = Vec.new<i64>()
+    for i in 0..std.num.min<u64>(keyed, 9) { best.push(levels[i]) }
+    let home = s.cache.home
+    let open: i64 = 0
+    for row in home.vaults { open += row.raids + row.dungeons + row.world }
+    // Only characters at the top level can fill the vault.
+    let top: i64 = 1
+    for i in rows { top = std.num.max<i64>(top, s.library.rows[i].level) }
+    let ready: i64 = 0
+    for i in rows { if s.library.rows[i].level >= top { ready += 1 } }
+    let slots = std.num.max<i64>(ready * 9, open)
+    let gold = copper / 10000
+    let delta = ""
+    let up = true
+    if home.gold.len() > 1 {
+        let first = home.gold[0]
+        let change = home.gold[home.gold.len() - 1] - first
+        if first > 0 && change != 0 {
+            let tenths = std.num.min<i64>(9999, (if change < 0 { -change } else { change }) * 1000 / first)
+            up = change > 0
+            let sep = if s.french { "," } else { "." }
+            if tenths > 0 { delta = "${if up { "+" } else { "−" }}${tenths / 10}$sep${tenths % 10}${if s.french { " %" } else { "%" }}" }
+        }
+    }
+    let inner = (w - GAP * 3.0) / 4.0 - 32.0
+    let art = inner >= 180.0
+    let gold_label = if gold >= 10_000_000 { compact(s, gold) } else { grouped(s, gold) }
+    // The figure comes first: the sparkline only shows beside it when both fit.
+    let spark = !is_flat(home) && inner >= 112.0 + 16.5 * gold_label.len().to_f32()
+    v.row("kpis", ui.Box { gap: GAP }) { mut v =>
+        kpi(mut v, KpiSpec {
+            key: "gold", title: tr(s, "Total gold", "Or total"), value: move gold_label,
+            unit: tr(s, "g", "po"), delta: move delta, up,
+        }, .Order(.Gold)) { mut v =>
+            if spark { sparkline(mut v, "spark", home.gold, 74.0, 36.0, WHITE) }
+        }
+        kpi(mut v, KpiSpec {
+            key: "keys", title: tr(s, "Active keys", "Clés actives"), value: "$keyed", unit: tr(s, "of ${rows.len()}", "sur ${rows.len()}"),
+        }, .Filter(.Keys)) { mut v => if art { mini_bars(mut v, "bars", best, std.num.min<f32>(90.0, 14.0 * best.len().to_f32()), 38.0, ACCENT) } }
+        kpi(mut v, KpiSpec {
+            key: "vault", title: tr(s, "Great Vault slots", "Grande chambre forte"), value: "$open", unit: if slots > 0 { "/ $slots" } else { "" },
+        }, .GoPage(.Tasks)) { mut v => if art { ring_meter(mut v, "ring", ratio(open, slots), 38.0, 5.0, GREEN) } }
+        kpi(mut v, KpiSpec {
+            key: "today", title: tr(s, "Seen in 24 h", "Vus en 24 h"), value: "${today.len()}",
+        }, .Filter(.Recent)) { mut v => avatar_stack(s, mut v, "faces", today, 28.0) }
+    }
+}
+
+priv fn is_flat(home: UiHomeData) -> bool {
+    if home.gold.is_empty() { return true }
+    for x in home.gold { if x != home.gold[0] { return false } }
+    for x in home.before { if x != home.gold[0] { return false } }
+    true
+}
+
+priv fn day_text(s: State, ts: i64) -> str {
+    // Civil date from days since 1970-01-01 (proleptic Gregorian).
+    let z = ts / 86400 + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let fr = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+    let at = (month - 1).to_u64()
+    if s.french { "$day ${fr[at]}" } else { "${en[at]} $day" }
+}
+
+priv fn gold_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let home = s.cache.home
+    let st = card(mut v)
+    v.col("trend", ui.Box { style: st, w: .Fixed(w), h: .Fixed(326.0), gap: 6.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 10.0 } }) { mut v =>
+        card_title(mut v, tr(s, "Gold over time", "Évolution de l’or"), tr(s, "characters", "personnages")) { mut v =>
+            for days in [7i64, 30i64, 90i64] {
+                chip(mut v, "r-$days", tr(s, "${days}d", "$days j"), "", home.range == days, .SetHomeRange(days))
+            }
+        }
+        if is_flat(home) {
+            v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+                icon(mut v, "g", .TrendUp, FAINT, 22.0)
+                if home.gold.is_empty() {
+                    label(mut v, "t", tr(s, "The line starts with your first Collector import.", "La courbe démarre avec votre premier import Collector."), 13.0, SOFT, F_TEXT)
+                } else {
+                    label(mut v, "v", tr(s, "${grouped(s, home.gold[0])} g, unchanged so far", "${grouped(s, home.gold[0])} po, sans changement pour l’instant"), 14.0, WHITE, F_MED)
+                    label(mut v, "t", tr(s, "The line moves with each new Collector import.", "La courbe évoluera à chaque nouvel import Collector."), 13.0, SOFT, F_TEXT)
+                }
+            }
+            return
+        }
+        v.row("key", ui.Box { align: .Center, gap: 7.0, h: .Fixed(18.0) }) { mut v =>
+            v.canvas_static("k1", ui.Size { w: 16.0, h: 8.0 }) { mut c =>
+                c.line(pt(1.0, 4.0), pt(15.0, 4.0), ui.canvas.StrokeStyle { width: 2.0, ink: rgb(WHITE), caps: ui.CAP_ROUND })
+            }
+            label(mut v, "n1", tr(s, "Last ${home.range} days", "${home.range} derniers jours"), 12.0, SOFT, F_TEXT)
+            v.spacer("s", .Fixed(8.0), .Fixed(1.0))
+            v.canvas_static("k2", ui.Size { w: 16.0, h: 8.0 }) { mut c =>
+                for i in 0..3u64 { c.line(pt(1.0 + i.to_f32() * 5.5, 4.0), pt(4.0 + i.to_f32() * 5.5, 4.0), ui.canvas.StrokeStyle { width: 1.5, ink: rgb(0x7c7c84) }) }
+            }
+            label(mut v, "n2", tr(s, "Previous period", "Période précédente"), 12.0, SOFT, F_TEXT)
+        }
+        let ticks = Vec.new<str>()
+        let tips = Vec.new<str>()
+        let n = home.days.len()
+        for i in 0..5u64 { ticks.push(day_text(s, home.days[i * (n - 1) / 4])) }
+        for d in home.days { tips.push(day_text(s, d)) }
+        area_chart(s, mut v, "chart", AreaSpec { w: w - 38.0, h: 234.0, values: home.gold.clone(), before: home.before.clone(), ticks: move ticks, tips: move tips })
+    }
+}
+
+struct Holder { name: str, guid: str, gold: i64 }
+
+priv fn holders(s: State) -> Vec<Holder> {
+    let rows = shown_rows(s)
+    rows.sort_by { a, b => s.library.rows[b].copper.cmp(s.library.rows[a].copper) }
+    let out = Vec.new<Holder>()
+    let rest: i64 = 0
+    let bank = s.library.warbank_copper / 10000
+    let cap: u64 = if bank > 0 { 4 } else { 5 }
+    for i in rows {
+        let c = s.library.rows[i]
+        if c.copper < 10000 { continue }
+        if out.len() < cap { out.push(Holder { name: nick(c), guid: c.guid.clone(), gold: c.copper / 10000 }) }
+        else { rest += c.copper / 10000 }
+    }
+    if bank > 0 { out.push(Holder { name: tr(s, "Warband bank", "Banque de bataillon"), guid: "", gold: bank }) }
+    if rest > 0 { out.push(Holder { name: tr(s, "Others", "Autres"), guid: "", gold: rest }) }
+    move out
+}
+
+priv fn wealth_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let parts = holders(s)
+    let total: i64 = 0
+    let slices = Vec.new<Slice>()
+    for i in 0..parts.len() {
+        total += parts[i].gold
+        slices.push(Slice { value: parts[i].gold, ink: slice_ink(i) })
+    }
+    let st = card(mut v)
+    v.col("wealth", ui.Box { style: st, w: .Fixed(w), h: .Fixed(326.0), gap: 10.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 14.0 } }) { mut v =>
+        card_title(mut v, tr(s, "Who holds the gold", "Répartition de l’or"), "", no_action)
+        if parts.is_empty() {
+            empty_rows(mut v, tr(s, "No gold recorded yet.", "Aucun or relevé pour l’instant."))
+            return
+        }
+        let focus: i64 = -1
+        for i in 0..parts.len() {
+            if v.is_hovered(v.scope_id().child("legend").child("part").index(i)) { focus = i.to_i64() }
+        }
+        let at: u64 = if focus < 0 { 0 } else { focus.to_u64() }
+        let size: f32 = 164.0
+        v.row("ring", ui.Box { justify: .Center }) { mut v =>
+            v.stack("pie", ui.Box { w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+                donut(mut v, "arcs", slices, size, focus)
+                v.col("mid", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, gap: 2.0 }) { mut v =>
+                    let name = v.style(ui.Style { text_align: .Some(.Center), ..font(11.5, MUTED, F_TEXT) })
+                    v.text_box("n", parts[at].name, .Fixed(100.0), .Fixed(17.0), name)
+                    label(mut v, "v", compact(s, parts[at].gold), 21.0, WHITE, F_DISP)
+                    label(mut v, "p", "[${format_pct(s, parts[at].gold, total)}]", 11.5, MUTED, F_TEXT)
+                }
+            }
+        }
+        v.grid("legend", ui.Box { gap: 3.0 }, [ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0)]) { mut v =>
+            for i in 0..parts.len() {
+                let hover = v.style(ui.Style { radius: 6.0, hover_bg: .Some(rgb(INSET)) })
+                v.row_at("part", i, ui.Box { style: hover, align: .Center, gap: 7.0, h: .Fixed(24.0), pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                    dot(mut v, "d", slice_ink(i), 7.0)
+                    cell(mut v, "n", parts[i].name, .Fill, 12.0, SOFT, F_TEXT)
+                    label(mut v, "p", "${(parts[i].gold * 1000 / std.num.max<i64>(1, total) + 5) / 10}${if s.french { " %" } else { "%" }}", 12.0, WHITE, F_MED)
+                }
+                v.on_click(if parts[i].guid.is_empty() { .Idle } else { .OpenCharacter(parts[i].guid.clone()) })
+            }
+        }
+    }
+}
+
+priv fn week_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let rows = shown_rows(s)
+    let top: i64 = 1
+    for i in rows { top = std.num.max<i64>(top, s.library.rows[i].level) }
+    let start = next_weekly_reset(s.now, state_region(s), 0) - 604800
+    let opened = Set.new<str>()
+    for row in s.cache.home.vaults { if row.raids + row.dungeons + row.world > 0 { let _ = opened.insert(row.guid.clone()) } }
+    let counts: [i64; 5] = [0; 5]
+    for i in rows {
+        let c = s.library.rows[i]
+        counts[0] += 1
+        if c.level < top { continue }
+        counts[1] += 1
+        if c.seen < start { continue }
+        counts[2] += 1
+        if active_key(c, s.now) <= 0 { continue }
+        counts[3] += 1
+        if opened.contains(c.guid) { counts[4] += 1 }
+    }
+    let st = card(mut v)
+    v.col("week", ui.Box { style: st, w: .Fixed(w), h: .Fixed(298.0), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 16.0 } }) { mut v =>
+        card_title(mut v, tr(s, "This week’s funnel", "Entonnoir de la semaine"), tr(s, "from roster to open vault", "des personnages à la chambre forte"), no_action)
+        funnel(s, mut v, "funnel", [
+            Stage { name: tr(s, "Characters", "Personnages"), value: counts[0] },
+            Stage { name: tr(s, "Level $top", "Niveau $top"), value: counts[1] },
+            Stage { name: tr(s, "Played", "Joués"), value: counts[2] },
+            Stage { name: tr(s, "With a key", "Avec une clé"), value: counts[3] },
+            Stage { name: tr(s, "Vault open", "Chambre ouverte"), value: counts[4] },
+        ], w - 38.0, 212.0)
+    }
+}
+
+priv fn todo_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let t = s.cache.tasks
+    let order = Vec.new<u64>()
+    for i in 0..t.charRows.len() { order.push(i) }
+    order.sort_by { a, b => (t.charRows[a].completed * 1000 / std.num.max<i64>(1, t.charRows[a].total)).cmp(t.charRows[b].completed * 1000 / std.num.max<i64>(1, t.charRows[b].total)).reverse() }
+    let left: i64 = 0
+    for r in t.charRows { left += r.total - r.completed }
+    let st = card(mut v)
+    v.col("todo", ui.Box { style: st, w: .Fixed(w), h: .Fixed(298.0), pad: ui.Insets { top: 14.0 } }) { mut v =>
+        v.col("h", ui.Box { pad: ui.Insets { left: 18.0, right: 10.0, bottom: 8.0 } }) { mut v =>
+            card_title(mut v, tr(s, "Weekly tasks", "Tâches de la semaine"), if left > 0 { "[$left]" } else { "" }) { mut v =>
+                button(mut v, "all", .Some(.ArrowUpRight), "", .Ghost, .GoPage(.Tasks))
+            }
+        }
+        rule_line(mut v, "l")
+        if order.is_empty() {
+            empty_rows(mut v, tr(s, "No task tracked yet.", "Aucune tâche suivie."))
+            return
+        }
+        v.col("rows", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+            for k in 0..std.num.min<u64>(order.len(), 5) {
+                let r = t.charRows[order[k]]
+                let hover = v.style(ui.Style { radius: 9.0, hover_bg: .Some(rgb(INSET)) })
+                v.row_ix(k, ui.Box { style: hover, align: .Center, gap: 11.0, h: .Fixed(46.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                    avatar(s, mut v, "a", row_owner(s, r.name), 28.0)
+                    v.col("t", ui.Box { gap: 5.0 }) { mut v =>
+                        v.row("n", ui.Box { align: .Center }) { mut v =>
+                            cell(mut v, "n", r.name, .Fill, 13.0, WHITE, F_MED)
+                            label(mut v, "c", "${r.completed}/${r.total}", 12.0, SOFT, F_TEXT)
+                        }
+                        block_bar(mut v, "b", r.completed, r.total, level_ink(r.completed, r.total), w - 77.0)
+                    }
+                }
+                v.on_click(.GoPage(.Tasks))
+            }
+        }
+    }
+}
+
+fn domain_glyph(key: str) -> Glyph {
+    match key {
+        "mounts" => .Mount
+        "pets" => .Paw
+        "toys" => .Toy
+        "heirlooms" => .Crown
+        "illusions" => .Wand
+        "sets" => .Layers
+        "appearances" => .Shirt
+        "decor" => .House
+        "customizations" => .Palette
+        "recipes" => .Scroll
+        "achievements" => .Trophy
+        _ => .Book
+    }
+}
+
+priv fn domain_msg(c: UiDomainCard) -> Msg {
+    match c.targetPage {
+        .World => .SetWorldTab(.Journal)
+        .ProgressMeta => .SetMetaTab(if c.targetKind == "achievements" { .Achievements } else { .Professions })
+        _ => .SetColKind(c.targetKind.clone())
+    }
+}
+
+priv fn collections_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let ev = s.cache.everything
+    let have: i64 = 0
+    let total: i64 = 0
+    for c in ev.cards { have += c.owned; total += c.total }
+    let st = card(mut v)
+    let cols: u64 = if w >= 620.0 { 2 } else { 1 }
+    let half = (w - 2.0 - 16.0 - (cols - 1).to_f32() * 8.0) / cols.to_f32()
+    v.col("domains", ui.Box { style: st, w: .Fixed(w), pad: ui.Insets { top: 14.0, bottom: 8.0 }, gap: 6.0 }) { mut v =>
+        v.col("h", ui.Box { pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+            card_title(mut v, "Collections", if total > 0 { tr(s, "${format_pct(s, have, total)} overall", "${format_pct(s, have, total)} au total") } else { "" }, no_action)
+        }
+        if ev.cards.is_empty() {
+            v.col("none", ui.Box { align: .Center, gap: 12.0, pad: ui.Insets.all(34.0) }) { mut v =>
+                label(mut v, "t", if ev.pending { tr(s, "Counting your collections…", "Comptage de vos collections…") } else { ev.error.clone() }, 13.0, SOFT, F_TEXT)
+                if !ev.pending { button(mut v, "go", .None, tr(s, "Open data & sync", "Ouvrir Données & synchro"), .Plain, .Open) }
+            }
+            return
+        }
+        let i: u64 = 0
+        while i < ev.cards.len() {
+            v.row_at("pair", i, ui.Box { gap: 8.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                for k in i..std.num.min<u64>(i + cols, ev.cards.len()) {
+                    let c = ev.cards[k]
+                    let hover = v.style(ui.Style { radius: 10.0, hover_bg: .Some(rgb(INSET)) })
+                    v.row_at("card", k, ui.Box { style: hover, w: .Fixed(half), h: .Fixed(54.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                        plain_tile(mut v, "i", domain_glyph(c.key), 34.0)
+                        v.col("t", ui.Box { gap: 6.0 }) { mut v =>
+                            v.row("n", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                                cell(mut v, "n", tr(s, c.titleEn, c.titleFr), .Fill, 13.0, WHITE, F_MED)
+                                label(mut v, "c", "${grouped(s, c.owned)} / ${grouped(s, c.total)}", 12.0, MUTED, F_TEXT)
+                                cell_right(mut v, "p", format_pct(s, c.owned, c.total), .Fixed(50.0), 12.0, WHITE, F_MED)
+                            }
+                            bar(mut v, "b", ratio(c.owned, c.total), level_ink(c.owned, c.total), half - 66.0, 5.0)
+                        }
+                    }
+                    v.on_click(domain_msg(c))
+                }
+            }
+            i += cols
+        }
+    }
+}
+
+priv fn clock_row(s: State, mut v: ui.View<Msg>, key: str, name: str, left: i64, span: i64, blocks: i64, w: f32) {
+    v.col(key, ui.Box { gap: 7.0 }) { mut v =>
+        v.row("t", ui.Box { align: .Center }) { mut v =>
+            cell(mut v, "n", name, .Fill, 12.5, SOFT, F_TEXT)
+            label(mut v, "v", duration_short(s, left), 13.0, WHITE, F_MED)
+        }
+        block_bar(mut v, "b", std.num.clamp<i64>((span - left) * blocks / span, 0, blocks), blocks, 0xd6d6da, w)
+    }
+}
+
+priv fn world_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let ev = s.cache.everything
+    let st = card(mut v)
+    let area = state_region(s)
+    v.col("realm", ui.Box { style: st, w: .Fixed(w), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 18.0 } }) { mut v =>
+        card_title(mut v, tr(s, "Resets & world", "Remises à zéro & monde"), area.upper(), no_action)
+        let inner = w - 38.0
+        clock_row(s, mut v, "wk", tr(s, "Weekly reset", "Hebdomadaire"), next_weekly_reset(s.now, area, 0) - s.now, 604800, 7, inner)
+        clock_row(s, mut v, "dy", tr(s, "Daily reset", "Quotidienne"), next_daily_reset(s.now, area, 0) - s.now, 86400, 12, inner)
+        rule_line(mut v, "l")
+        v.col("facts", ui.Box { gap: 4.0 }) { mut v =>
+            world_fact(mut v, "tok", .Gold, tr(s, "WoW Token", "Jeton WoW"), if ev.tokenGold > 0 { tr(s, "${grouped(s, ev.tokenGold)} g", "${grouped(s, ev.tokenGold)} po") } else { "—" })
+            world_fact(mut v, "wq", .Map, tr(s, "World quests", "Expéditions"), if ev.activeWqs > 0 { "${ev.activeWqs}" } else { "—" })
+            world_fact(mut v, "dv", .Compass, tr(s, "Bountiful delves", "Gouffres abondants"), if ev.activeDelves > 0 { "${ev.activeDelves}" } else { "—" })
+        }
+        button(mut v, "go", .Some(.Globe), tr(s, "Browse world quests", "Voir les expéditions"), .Plain, .SetWorldTab(.WorldQuests))
+    }
+}
+
+priv fn world_fact(mut v: ui.View<Msg>, key: str, glyph: Glyph, name: str, value: str) {
+    v.row(key, ui.Box { align: .Center, gap: 9.0, h: .Fixed(28.0) }) { mut v =>
+        icon(mut v, "g", glyph, MUTED, 14.0)
+        cell(mut v, "n", name, .Fill, 12.5, SOFT, F_TEXT)
+        label(mut v, "v", value, 13.0, WHITE, F_MED)
+    }
+}
+
+fn draw_home_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    let side: f32 = if w >= 1000.0 { 344.0 } else { 296.0 }
+    let main = w - side - GAP
+    let area = state_region(s)
+    let left = duration_short(s, next_weekly_reset(s.now, area, 0) - s.now)
+    page_head(mut v, tr(s, "Dashboard", "Tableau de bord"), tr(s, "Weekly reset in $left", "Remise à zéro hebdomadaire dans $left")) { mut v =>
+        button(mut v, "sync", .Some(.Refresh), tr(s, "Sync everything", "Tout synchroniser"), .Plain, .TriggerSync(.All))
+    }
+    v.scroll("home", ui.Box { h: .Fill }) { mut v =>
+        v.col("grid", ui.Box { gap: GAP, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
+            headline(s, mut v, w)
+            v.row("r1", ui.Box { gap: GAP }) { mut v =>
+                gold_card(s, mut v, main)
+                wealth_card(s, mut v, side)
+            }
+            v.row("r2", ui.Box { gap: GAP }) { mut v =>
+                week_card(s, mut v, main)
+                todo_card(s, mut v, side)
+            }
+            v.row("r3", ui.Box { gap: GAP }) { mut v =>
+                collections_card(s, mut v, main)
+                world_card(s, mut v, side)
+            }
+        }
+    }
+}

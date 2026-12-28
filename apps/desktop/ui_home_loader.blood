@@ -1,0 +1,134 @@
+namespace wowthing
+
+// Dashboard figures: gold per day, Great Vault slots and the collection recount.
+
+// Character gold at the end of each day. Wallets are only recorded when the
+// Collector file changes, so an unseen day keeps the last known amount and the
+// days before a first record use that record: the line moves on real changes only.
+fn gold_series(marks: Vec<GoldMark>, now: i64, days: i64) -> UiHomeData {
+    let out = UiHomeData { range: days, observations: marks.len() }
+    if marks.is_empty() { return move out }
+    let held = Map.new<i64, i64>()
+    let total: i64 = 0
+    for m in marks {
+        if held.contains(m.who) { continue }
+        held.insert(m.who, m.copper)
+        total += m.copper
+    }
+    let at: u64 = 0
+    for i in 0..days * 2 {
+        let end = now - (days * 2 - 1 - i) * 86400
+        while at < marks.len() && marks[at].seen <= end {
+            let m = marks[at]
+            total += m.copper - (held.get(m.who) ?? 0)
+            held.insert(m.who, m.copper)
+            at += 1
+        }
+        if i < days { out.before.push(total / 10000) }
+        else { out.gold.push(total / 10000); out.days.push(end) }
+    }
+    move out
+}
+
+priv fn open_slots(vault: std.json.Value, kind: str) -> i64 {
+    let n: i64 = 0
+    if jget(jget(vault, kind), "tiers") is .List { items } {
+        for i in 0..items.len() {
+            if jget(items.get(i), "unlocked").as_bool() ?? false { n += 1 }
+        }
+    }
+    n
+}
+
+fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let range = s.cache.home.range
+    if s.demo { s.cache.home = demo_home(s, range); return }
+    let root = state_root(s)
+    let marks: Option<Vec<GoldMark>> = try gold_marks(root)
+    let home = gold_series(marks ?? Vec.new<GoldMark>(), s.now, range)
+    home.loaded = true
+    let doc: Option<std.json.Value> = try report(root, "vault", "", s.now)
+    if doc is .Some(d) && jget(d, "owners") is .List { items } {
+        for i in 0..items.len() {
+            let owner = items.get(i)
+            let vault = jget(jget(owner, "data"), "vaultV2")
+            if !vault.is_object() || (jget(vault, "expired").as_bool() ?? false) { continue }
+            home.vaults.push(UiVaultRow {
+                guid: field_text(owner, "owner"), raids: open_slots(vault, "raids"),
+                dungeons: open_slots(vault, "dungeons"), world: open_slots(vault, "world"),
+            })
+        }
+    }
+    s.cache.home = move home
+}
+
+// The recount walks the whole catalog, so its result is kept beside the data it
+// was made from and reused until one of those files changes.
+priv fn summary_stamp(s: State, root: str, area: str) -> str needs { std.sys.Fs } {
+    let parts = Vec.new<str>()
+    for path in ["roster.sqlite3", "catalog/active.json", "bnet/$area.json", "bnet/chars/$area", "settings.json"] {
+        let mark: i64 = match try std.sys.Fs.stat("$root/$path") { .Ok(st) => st.modified.ns, .Err(_) => 0 }
+        parts.push("$mark")
+    }
+    "3:$area:${std.text.join(parts, ":")}"
+}
+
+fn load_everything(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.demo { s.cache.everything = demo_everything(); return }
+    let area = state_region(s)
+    let out = UiEverythingData { loaded: true, area: area.clone() }
+    let root = state_root(s)
+    let file = "$root/summary-$area.json"
+    let stamp = summary_stamp(s, root, area)
+    let saved_text: Option<str> = try read_small_text(file, 1_048_576)
+    let saved = match saved_text { .Some(raw) => std.json.Value.parse(raw) ?? std.json.Value.Null, .None => std.json.Value.Null }
+    let doc = jget(saved, "summary").clone()
+    if field_text(saved, "stamp") != stamp {
+        if wait {
+            let fresh: Option<std.json.Value> = try everything_report(root, area, s.now)
+            match move fresh {
+                .Some(d) => {
+                    let keep = std.json.object()
+                    keep.push("stamp", jtext(stamp))
+                    keep.push("summary", d)
+                    std.sys.Fs.write(file, std.bytes.of_str(std.json.encode(keep.finish()))) catch {
+                        err => s.warning = tr(s, "Cannot save the collection count ($err).", "Impossible d’enregistrer le décompte des collections ($err).")
+                    }
+                    doc = move d
+                }
+                .None => doc = .Null
+            }
+        } else {
+            out.pending = true
+        }
+    }
+    if !doc.is_object() && !out.pending {
+        out.error = tr(s, "Sync the WoWthing catalog to count your collections.",
+            "Synchronisez le catalogue WoWthing pour compter vos collections.")
+    }
+    out.locale = field_text(doc, "locale")
+    let secs = jget(doc, "sections")
+    push_domain_card(mut out.cards, secs, "mounts", "Mounts", "Montures", .Collections, "mounts")
+    push_domain_card(mut out.cards, secs, "pets", "Battle pets", "Mascottes", .Collections, "pets")
+    push_domain_card(mut out.cards, secs, "toys", "Toys", "Jouets", .Collections, "toys")
+    push_domain_card(mut out.cards, secs, "heirlooms", "Heirlooms", "Héritages", .Collections, "heirlooms")
+    push_domain_card(mut out.cards, secs, "illusions", "Illusions", "Illusions", .Collections, "illusions")
+    push_domain_card(mut out.cards, secs, "sets", "Transmog sets", "Ensembles", .Collections, "sets")
+    push_domain_card(mut out.cards, secs, "appearances", "Appearances", "Apparences", .Collections, "appearances")
+    push_domain_card(mut out.cards, secs, "decor", "Housing decor", "Décoration", .Collections, "decor")
+    push_domain_card(mut out.cards, secs, "customizations", "Customizations", "Personnalisations", .Collections, "customizations")
+    push_domain_card(mut out.cards, secs, "recipes", "Recipes", "Recettes", .ProgressMeta, "professions")
+    push_domain_card(mut out.cards, secs, "achievements", "Achievements", "Hauts faits", .ProgressMeta, "achievements")
+    push_domain_card(mut out.cards, secs, "journal", "Dungeon journal", "Journal de butin", .World, "journal")
+
+    let w_opt: Option<std.json.Value> = try world_cache(root, area, false)
+    if w_opt is .Some(w) {
+        out.tokenGold = number(jget(w, "wowToken"), "priceGold")
+        out.mythicSeasonId = number(jget(w, "mythicSeason"), "id")
+        out.mythicPeriodId = number(jget(w, "mythicPeriod"), "id")
+        let dd = jget(w, "dynamicData")
+        out.activeWqs = number(dd, "worldQuestCount")
+        out.activeDelves = number(dd, "delveCount")
+    }
+    s.cache.everything = move out
+}

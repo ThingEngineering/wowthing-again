@@ -129,13 +129,17 @@ fn collection_report(root: str, q: CollectionQuery) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let c = active_catalog(root)?
     let folder = c.folder(root)
-    let collector = q.source == "--account"
-    let merged = q.source == "--merged"
+    // Without a synced Battle.net account, the merged view is the Collector scan alone.
+    let blended = q.source == "--merged"
+    let online: Option<std.json.Value> = if blended { try bnet_cache(root, q.value) } else { .None }
+    let merged = blended && online.is_some()
+    let collector = q.source == "--account" || (blended && !merged)
     let account = if q.source == "--site" {
         let topic = if q.kind == "all" { "all" } else if q.kind == "sets" { "appearances" } else { "collections" }
         jget(site_file(q.value, SiteQuery { topic: move topic })?, "account")
-    } else if q.source == "--bnet" || merged { jget(bnet_cache(root, q.value)?, "account") }
-    else if collector { scan_account(root, q.value, q.kind)? }
+    } else if online is .Some(cache) { jget(cache, "account") }
+    else if q.source == "--bnet" { jget(bnet_cache(root, q.value)?, "account") }
+    else if collector { scan_account(root, if blended { "" } else { q.value }, q.kind)? }
     else { fail .Invalid }
     let collector_acc: Option<std.json.Value> = if merged { try scan_account(root, "", q.kind) } else { .None }
     let catalog = if q.kind == "sets" || q.kind == "heirlooms" || q.kind == "all" { catalog_items(folder)? } else { Vec.new<ItemDef>() }

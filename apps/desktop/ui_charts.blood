@@ -1,0 +1,387 @@
+namespace wowthing
+
+// Dashboard charts drawn with Blood canvases. One canvas holds 256 strokes and
+// 128 triangles, so dense fills are split across stacked canvases.
+
+const TAU: f32 = 6.28318
+
+// Ordinal violet ramp, light to dark, for funnel stages and heat cells.
+fn ramp(step: u64) -> u32 {
+    let steps: [u32; 5] = [0xb9adf7, 0x9887ef, 0x7f6ddb, 0x6857c0, 0x5446a0]
+    steps[std.num.min<u64>(step, 4)]
+}
+
+fn compact(s: State, n: i64) -> str {
+    let mag = if n < 0 { -n } else { n }
+    let sep = if s.french { "," } else { "." }
+    let gap = if s.french { " " } else { "" }
+    if mag < 10_000 { return grouped(s, n) }
+    if mag < 1_000_000 { return "${n / 1000}${gap}k" }
+    let tenths = mag % 1_000_000 / 100_000
+    let whole = n / 1_000_000
+    if tenths == 0 { "$whole${gap}M" } else { "$whole$sep$tenths${gap}M" }
+}
+
+// Monotone cubic slopes, so a smoothed line never overshoots its data.
+priv fn slopes(ys: Vec<f32>, dx: f32) -> Vec<f32> {
+    let n = ys.len()
+    let out = Vec.new<f32>()
+    for i in 0..n {
+        if i == 0 || i + 1 == n { out.push(0.0); continue }
+        let a = (ys[i] - ys[i - 1]) / dx
+        let b = (ys[i + 1] - ys[i]) / dx
+        out.push(if a * b <= 0.0 { 0.0 } else { 2.0 * a * b / (a + b) })
+    }
+    move out
+}
+
+priv fn curve_at(ys: Vec<f32>, ms: Vec<f32>, dx: f32, x: f32) -> f32 {
+    let last = ys.len() - 1
+    if x <= 0.0 { return ys[0] }
+    let i = std.num.min<u64>((x / dx).to_u64(), last - 1)
+    let t = std.num.clamp<f32>((x - i.to_f32() * dx) / dx, 0.0, 1.0)
+    let t2 = t * t
+    let t3 = t2 * t
+    (2.0 * t3 - 3.0 * t2 + 1.0) * ys[i] + (t3 - 2.0 * t2 + t) * dx * ms[i]
+        + (3.0 * t2 - 2.0 * t3) * ys[i + 1] + (t3 - t2) * dx * ms[i + 1]
+}
+
+priv fn stroke_curve(mut c: ui.canvas.Ctx, ys: Vec<f32>, ms: Vec<f32>, dx: f32, pen: ui.canvas.StrokeStyle) {
+    for i in 1..ys.len() {
+        let x0 = (i - 1).to_f32() * dx
+        let x1 = i.to_f32() * dx
+        c.cubic_bezier(pt(x0, ys[i - 1]), pt(x0 + dx / 3.0, ys[i - 1] + ms[i - 1] * dx / 3.0),
+            pt(x1 - dx / 3.0, ys[i] - ms[i] * dx / 3.0), pt(x1, ys[i]), pen)
+    }
+}
+
+// Diagonal hatch under a curve, fading towards the baseline.
+priv fn hatch(mut c: ui.canvas.Ctx, ys: Vec<f32>, ms: Vec<f32>, dx: f32, h: f32, from: u64, count: u64) {
+    let width = dx * (ys.len() - 1).to_f32()
+    let step: f32 = 7.0
+    for i in from..from + count {
+        let x0 = i.to_f32() * step - h
+        if x0 > width { return }
+        // Walk up the 45 degree line until it leaves the plot or crosses the curve.
+        let rise: f32 = std.num.max<f32>(0.0, -x0)
+        let start = rise
+        while rise < h {
+            let x = x0 + rise
+            if x > width || h - rise < curve_at(ys, ms, dx, x) + 2.0 { break }
+            rise += 2.0
+        }
+        if rise - start < 3.0 { continue }
+        for part in 0..3u64 {
+            let a = start + (rise - start) * part.to_f32() / 3.0
+            let b = start + (rise - start) * (part + 1).to_f32() / 3.0
+            let depth = std.num.clamp<f32>((a + b) / 2.0 / h, 0.0, 1.0)
+            c.line(pt(x0 + a, h - a), pt(x0 + b, h - b),
+                ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(0xffffff, 0.02 + 0.24 * depth) })
+        }
+    }
+}
+
+// Dashes along a polyline. The desktop renderers ignore StrokeStyle.dash_period.
+priv fn dashed(mut c: ui.canvas.Ctx, ys: Vec<f32>, dx: f32, pen: ui.canvas.StrokeStyle) {
+    let wide = (ys.len() - 1).to_f32() * dx
+    let step = std.num.max<f32>(8.0, wide / 120.0)
+    let x: f32 = 0.0
+    while x < wide {
+        let end = std.num.min<f32>(x + step * 0.55, wide)
+        c.line(pt(x, chord_at(ys, dx, x)), pt(end, chord_at(ys, dx, end)), pen)
+        x += step
+    }
+}
+
+priv fn chord_at(ys: Vec<f32>, dx: f32, x: f32) -> f32 {
+    let i = std.num.min<u64>((x / dx).to_u64(), ys.len() - 2)
+    ys[i] + (ys[i + 1] - ys[i]) * std.num.clamp<f32>(x / dx - i.to_f32(), 0.0, 1.0)
+}
+
+struct AreaSpec {
+    w: f32
+    h: f32
+    values: Vec<i64>
+    before: Vec<i64> = []
+    ticks: Vec<str> = []
+    tips: Vec<str> = []
+}
+
+// Axis labels keep as many decimals as the step needs, so no two rows read alike.
+fn axis_text(s: State, n: i64, step: i64) -> str {
+    if n < 1_000_000 || step >= 1_000_000 || step < 1000 { return if step < 1000 { grouped(s, n) } else { compact(s, n) } }
+    let sep = if s.french { "," } else { "." }
+    let gap = if s.french { " " } else { "" }
+    let part = n % 1_000_000
+    let tail = if step >= 100_000 { "${part / 100_000}" }
+        else if step >= 10_000 { "${part / 100_000}${part / 10_000 % 10}" }
+        else { "${part / 100_000}${part / 10_000 % 10}${part / 1000 % 10}" }
+    "${n / 1_000_000}$sep$tail${gap}M"
+}
+
+priv fn nice_step(span: i64) -> i64 {
+    let raw = std.num.max<i64>(1, span / 4)
+    let mag: i64 = 1
+    while mag * 10 <= raw { mag *= 10 }
+    for m in [1i64, 2i64, 5i64] { if mag * m >= raw { return mag * m } }
+    mag * 10
+}
+
+// Solid current line with hatched area, dashed previous period, hover cursor.
+fn area_chart(s: State, mut v: ui.View<Msg>, key: str, spec: AreaSpec) {
+    let n = spec.values.len()
+    if n < 2 { return }
+    let lo = spec.values[0]
+    let hi = spec.values[0]
+    for x in spec.values { lo = std.num.min<i64>(lo, x); hi = std.num.max<i64>(hi, x) }
+    for x in spec.before { lo = std.num.min<i64>(lo, x); hi = std.num.max<i64>(hi, x) }
+    let base = if lo * 2 < hi { 0 } else { lo }
+    let step = nice_step(std.num.max<i64>(hi - base, hi / 50 + 1))
+    let floor = base / step * step
+    let rows = std.num.max<i64>(2, (hi - floor + step - 1) / step)
+    let axis_w: f32 = 52.0
+    let plot_w = spec.w - axis_w
+    let plot_h = spec.h - 34.0
+    let per = plot_h / (rows * step).to_f32()
+    let dx = plot_w / (n - 1).to_f32()
+    let ys = Vec.new<f32>()
+    for x in spec.values { ys.push(plot_h - (x - floor).to_f32() * per) }
+    let ms = slopes(ys, dx)
+    let old = Vec.new<f32>()
+    if spec.before.len() == n { for x in spec.before { old.push(plot_h - (x - floor).to_f32() * per) } }
+    let row_h = plot_h / rows.to_f32()
+
+    v.col(key, ui.Box { h: .Fixed(spec.h), pad: ui.Insets { top: 8.0 } }) { mut v =>
+        v.row("plot", ui.Box { h: .Fixed(plot_h) }) { mut v =>
+            v.stack("axis", ui.Box { w: .Fixed(axis_w), h: .Fixed(plot_h) }) { mut v =>
+                for i in 0..rows.to_u64() + 1 {
+                    let top = plot_h - row_h * i.to_f32() - 8.0
+                    v.col_ix(i, ui.Box { pad: ui.Insets { top: std.num.max<f32>(0.0, top), right: 12.0 } }) { mut v =>
+                        cell(mut v, "y", axis_text(s, floor + step * i.to_i64(), step), .Fill, 11.0, MUTED, F_TEXT)
+                    }
+                }
+            }
+            v.stack("area", ui.Box { w: .Fixed(plot_w), h: .Fixed(plot_h) }) { mut v =>
+                let size = ui.Size { w: plot_w, h: plot_h }
+                v.canvas_static("grid", size) { mut c =>
+                    for i in 0..rows.to_u64() + 1 {
+                        let y = plot_h - row_h * i.to_f32()
+                        c.line(pt(0.0, y), pt(plot_w, y), ui.canvas.StrokeStyle { width: 1.0, ink: rgb(LINE) })
+                    }
+                }
+                for k in 0..4u64 {
+                    v.canvas_static("hatch-$k", size) { mut c => hatch(mut c, ys, ms, dx, plot_h, k * 80, 80) }
+                }
+                v.canvas_static("lines", size) { mut c =>
+                    if old.len() == n {
+                        dashed(mut c, old, dx, ui.canvas.StrokeStyle { width: 1.5, ink: rgb(0x7c7c84) })
+                    }
+                    stroke_curve(mut c, ys, ms, dx, ui.canvas.StrokeStyle { width: 2.0, ink: rgb(WHITE), caps: ui.CAP_ROUND })
+                }
+                for i in 0..n {
+                    if !v.is_hovered(v.scope_id().child("hits").child("hit").index(i)) { continue }
+                    let x = i.to_f32() * dx
+                    v.canvas_static("cursor", size) { mut c =>
+                        c.line(pt(x, 0.0), pt(x, plot_h), ui.canvas.StrokeStyle { width: 1.0, ink: rgb(0x55555b) })
+                        c.line(pt(x, ys[i]), pt(x + 0.01, ys[i]), ui.canvas.StrokeStyle { width: 13.0, ink: rgb(CARD), caps: ui.CAP_ROUND })
+                        c.line(pt(x, ys[i]), pt(x + 0.01, ys[i]), ui.canvas.StrokeStyle { width: 8.0, ink: rgb(WHITE), caps: ui.CAP_ROUND })
+                    }
+                    let tip = v.style(ui.Style { bg: .Some(rgb(RAISED)), border: .Some(rgb(LINE_STRONG)), border_w: 1.0, radius: 9.0, blocks_input: false })
+                    let left = if x + 168.0 > plot_w { x - 164.0 } else { x + 12.0 }
+                    v.col("tip-at", ui.Box { pad: ui.Insets { left: std.num.max<f32>(0.0, left), top: 6.0 } }) { mut v =>
+                        v.col("tip", ui.Box { style: tip, w: .Fixed(152.0), gap: 4.0, pad: ui.Insets.xy(11.0, 9.0) }) { mut v =>
+                            if i < spec.tips.len() { cell(mut v, "d", spec.tips[i], .Fill, 11.0, SOFT, F_TEXT) }
+                            cell(mut v, "v", tr(s, "${grouped(s, spec.values[i])} g", "${grouped(s, spec.values[i])} po"), .Fill, 14.0, WHITE, F_SEMI)
+                            if old.len() == n {
+                                cell(mut v, "b", "${tr(s, "Before", "Avant")} ${grouped(s, spec.before[i])}", .Fill, 11.0, MUTED, F_TEXT)
+                            }
+                        }
+                    }
+                }
+                v.row("hits", ui.Box { w: .Fixed(plot_w), h: .Fixed(plot_h) }) { mut v =>
+                    for i in 0..n {
+                        v.row_at("hit", i, ui.Box { h: .Fill }) { mut v => v.spacer("s", .Fill, .Fill) }
+                        v.on_click(.Idle)
+                    }
+                }
+            }
+        }
+        v.row("x", ui.Box { justify: .SpaceBetween, h: .Fixed(26.0), align: .End, pad: ui.Insets { left: axis_w } }) { mut v =>
+            for i in 0..spec.ticks.len() {
+                let st = v.style(font(11.0, MUTED, F_TEXT))
+                v.text("t-$i", spec.ticks[i], st)
+            }
+        }
+    }
+}
+
+fn sparkline(mut v: ui.View<Msg>, key: str, values: Vec<i64>, w: f32, h: f32, ink: u32) {
+    let n = values.len()
+    if n < 2 { v.spacer(key, .Fixed(w), .Fixed(h)); return }
+    let lo = values[0]
+    let hi = values[0]
+    for x in values { lo = std.num.min<i64>(lo, x); hi = std.num.max<i64>(hi, x) }
+    let dx = (w - 4.0) / (n - 1).to_f32()
+    let ys = Vec.new<f32>()
+    for x in values {
+        ys.push(if hi == lo { h * 0.5 } else { h - 4.0 - (h - 8.0) * (x - lo).to_f32() / (hi - lo).to_f32() })
+    }
+    let ms = slopes(ys, dx)
+    v.canvas_static(key, ui.Size { w, h }) { mut c =>
+        let steps: u64 = 30
+        for i in 0..steps {
+            let x0 = (w - 4.0) * i.to_f32() / steps.to_f32()
+            let x1 = (w - 4.0) * (i + 1).to_f32() / steps.to_f32()
+            let y0 = curve_at(ys, ms, dx, x0)
+            let y1 = curve_at(ys, ms, dx, x1)
+            let shade = ui.Color.from_rgb(ink, 0.22)
+            let none = ui.Color.from_rgb(ink, 0.0)
+            c.tri(pt(x0, y0), pt(x1, y1), pt(x0, h), shade, shade, none, 0)
+            c.tri(pt(x1, y1), pt(x0, h), pt(x1, h), shade, none, none, 0)
+        }
+        stroke_curve(mut c, ys, ms, dx, ui.canvas.StrokeStyle { width: 1.8, ink: rgb(ink), caps: ui.CAP_ROUND })
+        c.line(pt(w - 4.0, ys[n - 1]), pt(w - 3.99, ys[n - 1]), ui.canvas.StrokeStyle { width: 6.0, ink: rgb(ink), caps: ui.CAP_ROUND })
+    }
+}
+
+fn mini_bars(mut v: ui.View<Msg>, key: str, values: Vec<i64>, w: f32, h: f32, ink: u32) {
+    let peak: i64 = 1
+    for x in values { peak = std.num.max<i64>(peak, x) }
+    v.canvas_static(key, ui.Size { w, h }) { mut c =>
+        if values.is_empty() { return }
+        let slot = w / values.len().to_f32()
+        let thick = std.num.min<f32>(8.0, slot * 0.62)
+        for i in 0..values.len() {
+            let x = slot * (i.to_f32() + 0.5)
+            let tall = std.num.max<f32>(1.0, (h - thick) * values[i].to_f32() / peak.to_f32())
+            let shade = ui.Color.over_srgb(rgb(CARD), rgb(ink), if values[i] == peak { 1.0 } else { 0.45 })
+            c.line(pt(x, h - thick * 0.5), pt(x, h - thick * 0.5 - tall + 1.0), ui.canvas.StrokeStyle {
+                width: thick, ink: if values[i] <= 0 { rgb(0x2d2d30) } else { shade }, caps: ui.CAP_ROUND
+            })
+        }
+    }
+}
+
+fn ring_meter(mut v: ui.View<Msg>, key: str, part: f32, size: f32, thick: f32, ink: u32) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let mid = pt(size * 0.5, size * 0.5)
+        let r = (size - thick) * 0.5
+        c.arc(mid, r, 0.0, TAU, ui.canvas.StrokeStyle { width: thick, ink: rgb(0x2a2a2d) })
+        if part > 0.0 {
+            c.arc(mid, r, -TAU * 0.25, -TAU * 0.25 + TAU * std.num.min<f32>(part, 0.9999),
+                ui.canvas.StrokeStyle { width: thick, ink: rgb(ink), caps: ui.CAP_ROUND })
+        }
+    }
+}
+
+@derive(Copy)
+struct Slice { value: i64, ink: u32 }
+
+// Separated arcs: a solid outer stroke carries the hue, a tinted inner band the mass.
+fn donut(mut v: ui.View<Msg>, key: str, slices: Vec<Slice>, size: f32, focus: i64) {
+    let total: i64 = 0
+    for x in slices { total += std.num.max<i64>(0, x.value) }
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        if total <= 0 { return }
+        let mid = pt(size * 0.5, size * 0.5)
+        let rim: f32 = 5.0
+        let band: f32 = 15.0
+        let r = (size - rim) * 0.5
+        let inner = r - rim * 0.5 - 4.0 - band * 0.5
+        let at = -TAU * 0.25
+        for i in 0..slices.len() {
+            let sweep = TAU * slices[i].value.to_f32() / total.to_f32()
+            let a0 = at
+            let a1 = at + sweep
+            at = a1
+            let trim = 5.0 / r
+            if sweep <= trim * 2.0 { continue }
+            c.arc(mid, r, a0 + trim, a1 - trim, ui.canvas.StrokeStyle { width: rim, ink: rgb(slices[i].ink), caps: ui.CAP_ROUND })
+            let cut = 3.0 / inner
+            let alpha: f32 = if focus == i.to_i64() { 0.42 } else { 0.20 }
+            c.arc(mid, inner, a0 + cut, a1 - cut, ui.canvas.StrokeStyle { width: band, ink: blend(slices[i].ink, CARD, alpha) })
+        }
+    }
+}
+
+struct Stage { name: str, value: i64 }
+
+priv fn eased(a: f32, b: f32, x: f32) -> f32 {
+    let t = std.num.clamp<f32>((x - 0.45) / 0.55, 0.0, 1.0)
+    a + (b - a) * t * t * (3.0 - 2.0 * t)
+}
+
+// Columns split by hairlines; a band narrows through them and pills give each drop.
+fn funnel(s: State, mut v: ui.View<Msg>, key: str, stages: Vec<Stage>, w: f32, h: f32) {
+    if stages.is_empty() { return }
+    let n = stages.len()
+    let col_w = w / n.to_f32()
+    let top = std.num.max<i64>(1, stages[0].value)
+    let band_h = h - 62.0
+    let halves = Vec.new<f32>()
+    for st in stages { halves.push(std.num.max<f32>(3.0, (band_h - 8.0) * 0.5 * st.value.to_f32() / top.to_f32())) }
+    v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.row("cols", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+            for i in 0..n {
+                v.col_ix(i, ui.Box { w: .Fixed(col_w), h: .Fill }) { mut v =>
+                    v.col("cap", ui.Box { h: .Fixed(62.0), gap: 4.0, pad: ui.Insets { left: if i == 0 { 0.0 } else { 14.0 }, right: 6.0 } }) { mut v =>
+                        cell(mut v, "n", stages[i].name, .Fill, 12.0, SOFT, F_TEXT)
+                        cell(mut v, "v", grouped(s, stages[i].value), .Fill, 20.0, WHITE, F_DISP)
+                    }
+                    v.canvas_static("band", ui.Size { w: col_w, h: band_h }) { mut c =>
+                        let a = halves[i]
+                        let b = halves[std.num.min<u64>(i + 1, n - 1)]
+                        let mid = band_h * 0.5
+                        let ink = rgb(ramp(i))
+                        let steps: u64 = 28
+                        // Hold this stage's height, then ease into the next one.
+                        for j in 0..steps {
+                            let x0 = j.to_f32() / steps.to_f32()
+                            let x1 = (j + 1).to_f32() / steps.to_f32()
+                            let h0 = eased(a, b, x0)
+                            let h1 = eased(a, b, x1)
+                            c.tri_solid(pt(x0 * col_w, mid - h0), pt(x1 * col_w, mid - h1), pt(x0 * col_w, mid + h0), ink, 0)
+                            c.tri_solid(pt(x1 * col_w, mid - h1), pt(x0 * col_w, mid + h0), pt(x1 * col_w, mid + h1), ink, 0)
+                        }
+                    }
+                }
+            }
+        }
+        for i in 1..n {
+            let line = v.style(ui.Style { bg: .Some(rgb(LINE_STRONG)) })
+            v.row_at("rule", i, ui.Box { h: .Fill, pad: ui.Insets { left: col_w * i.to_f32() } }) { mut v =>
+                v.rect("l", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+            }
+            let prior = stages[i - 1].value
+            if prior <= 0 { continue }
+            // Rounded, but a loss never reads as 100 %.
+            let kept = std.num.min<i64>((stages[i].value * 100 + prior / 2) / prior, if stages[i].value < prior { 99 } else { 100 })
+            let tag = v.style(ui.Style { bg: .Some(rgb(WHITE)), corners: .Capsule })
+            v.row_at("drop", i, ui.Box { pad: ui.Insets { left: col_w * i.to_f32() - 23.0, top: 62.0 + band_h * 0.5 - 11.0 } }) { mut v =>
+                v.row("p", ui.Box { style: tag, w: .Fixed(46.0), h: .Fixed(22.0), align: .Center, justify: .Center }) { mut v =>
+                    label(mut v, "t", if s.french { "$kept %" } else { "$kept%" }, 11.0, 0x161617, F_SEMI)
+                }
+            }
+        }
+    }
+}
+
+// One whole split into proportional parts, 2 pt apart.
+fn split_bar(mut v: ui.View<Msg>, key: str, slices: Vec<Slice>, w: f32, h: f32) {
+    let total: i64 = 0
+    let shown: u64 = 0
+    for x in slices { if x.value > 0 { total += x.value; shown += 1 } }
+    if total <= 0 {
+        bar(mut v, key, 0.0, MUTED, w, h)
+        return
+    }
+    let room = w - 2.0 * (shown - 1).to_f32()
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 2.0 }) { mut v =>
+        for i in 0..slices.len() {
+            if slices[i].value <= 0 { continue }
+            let st = v.style(ui.Style { bg: .Some(rgb(slices[i].ink)), radius: std.num.min<f32>(4.0, h * 0.5) })
+            let part = std.num.max<f32>(3.0, room * slices[i].value.to_f32() / total.to_f32())
+            v.row_ix(i, ui.Box { w: .Fixed(part), h: .Fixed(h), style: st }) { mut v => v.spacer("s", .Fixed(1.0), .Fixed(1.0)) }
+        }
+    }
+}

@@ -91,7 +91,9 @@ fn journal_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ViewQuery) 
                     let iid = number(inst, "id")
                     let iname = field_text(inst, "name")
                     let islug = field_text(inst, "slug").lower()
-                    if !tier_match && islug != want && "$iid" != want && !iname.lower().contains(want) { continue }
+                    // A season repeats dungeons of older tiers, so the tier is part of the path.
+                    let ipath = "$tslug/$islug"
+                    if !tier_match && islug != want && ipath != want && "$iid" != want && !iname.lower().contains(want) { continue }
                     let i_owned: i64 = 0
                     let i_missing: i64 = 0
                     let drops_out = std.buf.new<std.json.Value>()
@@ -142,6 +144,7 @@ fn journal_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ViewQuery) 
                     let iobj = std.json.object()
                     iobj.push("id", jint(iid))
                     iobj.push("slug", jtext(islug))
+                    iobj.push("path", jtext(ipath))
                     iobj.push("name", jtext(iname))
                     iobj.push("owned", jint(i_owned))
                     iobj.push("missing", jint(i_missing))
@@ -279,6 +282,35 @@ fn vendors_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     out.finish()
 }
 
+// Names of zone rewards that are neither items nor companions, read on first use.
+priv struct DropTitles {
+    names: Map<str, str> = Map.new<str, str>()
+    read: Map<str, bool> = Map.new<str, bool>()
+}
+
+priv fn DropTitles.load(mut t: DropTitles, folder: str, kind: str) needs { std.sys.Fs } {
+    if t.read.contains(kind) { return }
+    t.read.insert(kind.clone(), true)
+    let (part, field, column) = match kind {
+        "quest" => ("quest", "rawQuests", 6u64)
+        "achievement" => ("achievement", "achievementRaw", 11u64)
+        _ => ("static", "rawReputations", 9u64)
+    }
+    let rows: Option<std.json.Value> = try catalog_data(folder, part, field)
+    if rows is .Some(doc) && doc is .List { items } {
+        for i in 0..items.len() { t.names.insert("$kind/${row_num(items.get(i), 0)}", row_str(items.get(i), column)) }
+    }
+}
+
+priv fn DropTitles.find(mut t: DropTitles, folder: str, drop: std.json.Value) -> str needs { std.sys.Fs } {
+    let note = row_str(drop, 8)
+    if !note.is_empty() { return move note }
+    let kind = match row_num(drop, 1) { 3 | 13 | 101 => "quest", 8 => "achievement", 12 => "reputation", _ => "" }
+    if kind.is_empty() { return "#${row_num(drop, 0)}" }
+    t.load(folder, kind)
+    t.names.get("$kind/${row_num(drop, 0)}") ?? "#${row_num(drop, 0)}"
+}
+
 fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     if !valid_view_filter(q.filter) { fail .Invalid }
@@ -287,7 +319,8 @@ fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
     let items = items_opt ?? Vec.new<ItemDef>()
     let db = SourceLookup { items: items.clone() }
-    for key in ["mounts", "pets"] {
+    let titles = DropTitles {}
+    for key in ["currencies", "mounts", "pets"] {
         let r_opt: Option<std.json.Value> = try catalog_rows(st.folder, key)
         if r_opt is .Some(rows) { load_rewards(mut db, rows, key) }
     }
@@ -303,12 +336,14 @@ fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
     if expansions is .List { items: exps } {
         for i in 0..exps.len() {
             let .List { items: zlist } = exps.get(i) else { continue }
+            let parent = SetPath {}
             for j in 0..zlist.len() {
                 let z = zlist.get(j)
                 if !z.is_array() || z.len() < 6 { continue }
                 let zname = row_str(z, 0)
                 let zslug = row_str(z, 1).lower()
-                if want != "summary" && want != "all" && !want.is_empty() && zslug != want && !zname.lower().contains(want) { continue }
+                let zpath = parent.enter(zname, zslug)
+                if want != "summary" && want != "all" && !want.is_empty() && zslug != want && zpath != want && !zname.lower().contains(want) { continue }
                 let z_owned: i64 = 0
                 let z_missing: i64 = 0
                 let farms_out = std.buf.new<std.json.Value>()
@@ -333,7 +368,8 @@ fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
                                     let dobj = std.json.object()
                                     dobj.push("id", jint(did))
                                     dobj.push("rewardType", jint(code))
-                                    dobj.push("name", jtext(reward_name(db, code, did)))
+                                    let title = reward_name(db, code, did)
+                                    dobj.push("name", jtext(if title.is_empty() { titles.find(st.folder, drop) } else { title }))
                                     dobj.push("status", jtext(status))
                                     drops_out.push(dobj.finish())
                                     emitted += 1
@@ -355,6 +391,8 @@ fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
                 if summary_only && zones_out.len() >= q.limit { continue }
                 let zobj = std.json.object()
                 zobj.push("slug", jtext(zslug))
+                zobj.push("path", jtext(zpath))
+                zobj.push("section", jtext(parent.name))
                 zobj.push("name", jtext(zname))
                 zobj.push("map", element(z, 2))
                 zobj.push("owned", jint(z_owned))

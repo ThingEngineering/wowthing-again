@@ -142,15 +142,19 @@ jobs:
           Copy-Item docs -Recurse -Destination dist/docs
           Copy-Item examples -Recurse -Destination dist/examples
           Copy-Item "$env:RUNNER_TEMP\toolchain\LICENSE" dist/BLOOD-LICENSE.txt
+          Copy-Item assets/fonts/OFL.txt dist/INTER-LICENSE.txt
+          Copy-Item assets/LUCIDE-LICENSE.txt dist/
       - name: Build and verify Linux import and rendering
         if: runner.os == 'Linux'
         run: |
           mkdir dist
-          blood --frozen build --dev -o dist/wowthing
+          blood --frozen build -o dist/wowthing
           cp /usr/local/lib/libwgpu_native.so ../../LICENSE README.md "$RUNNER_TEMP"/toolchain/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/
           cp -r docs dist/
           cp -r examples dist/
           cp "$RUNNER_TEMP/toolchain/LICENSE" dist/BLOOD-LICENSE.txt
+          cp assets/fonts/OFL.txt dist/INTER-LICENSE.txt
+          cp assets/LUCIDE-LICENSE.txt dist/
           curl -fsSL https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/LICENSE.MIT -o dist/WGPU-LICENSE.txt
           patchelf --set-rpath '$ORIGIN' dist/wowthing
           dist/wowthing --import examples/collector.lua
@@ -194,10 +198,12 @@ jobs:
           dist/wowthing --collection pets owned --bnet eu | jq -e '.locale == "enUS" and .collections[0].results[0].copies == 2'
           dist/wowthing --demo --headless-render "$RUNNER_TEMP/dashboard.png" --frames 2
           test -s "$RUNNER_TEMP/dashboard.png"
-          dist/wowthing --page everything --headless-render "$RUNNER_TEMP/everything.png" --frames 2
-          test -s "$RUNNER_TEMP/everything.png"
-          dist/wowthing --page settings --headless-render "$RUNNER_TEMP/settings.png" --frames 2
-          test -s "$RUNNER_TEMP/settings.png"
+          for page in dashboard roster gear tasks sets matrix collections world vendors professions achievements inventory auctions settings sync search; do
+            dist/wowthing --page "$page" --headless-render "$RUNNER_TEMP/$page.png" --frames 2
+            test -s "$RUNNER_TEMP/$page.png"
+          done
+          dist/wowthing --page dashboard --size 900x600 --headless-render "$RUNNER_TEMP/small.png" --frames 2
+          test -s "$RUNNER_TEMP/small.png"
           tar -C dist -czf wowthing-linux-x64.tar.gz .
       - uses: actions/upload-artifact@v4
         with:

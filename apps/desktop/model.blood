@@ -17,6 +17,10 @@ struct State {
     search: str = ""
     section: Section = .All
     menu: bool = false
+    palette: bool = false
+    palette_query: str = ""
+    palette_at: u64 = 0
+    promo_closed: bool = false
     french: bool = false
     importing: bool = false
     path: str = ""
@@ -79,6 +83,14 @@ fn display_name(c: Character) -> str {
     if c.name.is_empty() { c.guid.clone() } else { c.name.clone() }
 }
 
+// Collector files hold GUIDs only; a name arrives with the Battle.net sync.
+fn call_name(raw: str) -> str {
+    let parts = raw.split("-")
+    if parts.len() == 3 && parts[0] == "Player" { "#${parts[2]}" } else { raw.clone() }
+}
+
+fn nick(c: Character) -> str { call_name(display_name(c)) }
+
 priv fn is_collector_region(s: str) -> bool {
     s == "1" || s == "2" || s == "3" || s == "4"
 }
@@ -123,9 +135,9 @@ fn duration_short(s: State, secs: i64) -> str {
     let d = secs / 86400
     let h = (secs % 86400) / 3600
     let m = (secs % 3600) / 60
-    if d > 0 { return tr(s, "${d}d ${h}h", "${d}j ${h}h") }
-    if h > 0 { return "${h}h ${m}m" }
-    "${m}m"
+    if d > 0 { return tr(s, "${d}d ${h}h", "${d} j ${h} h") }
+    if h > 0 { return tr(s, "${h}h ${m}m", "${h} h ${m} min") }
+    tr(s, "${m}m", "${m} min")
 }
 
 fn grouped(s: State, n: i64) -> str {

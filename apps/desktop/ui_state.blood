@@ -46,9 +46,13 @@ enum SyncAction {
 
 @derive(Eq)
 enum Msg {
-    // Existing core actions
-    Tick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
-    Search(str), Path(str), Choose(u64), Order(Sort),
+    // Core actions
+    Idle, Tick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
+    Search(str), Path(str), Choose(u64), Order(Sort), DismissNotice, ClosePromo,
+    // Dashboard
+    LoadSummary, SetHomeRange(i64), OpenCharacter(str),
+    // Command palette
+    OpenPalette, ClosePalette, PaletteQuery(str), PaletteMove(i64), PaletteRun(u64),
     // Navigation & character detail
     GoPage(Page),
     SetCharTab(CharTab),
@@ -159,14 +163,21 @@ struct UiProfSummaryRow {
     maxSkill: i64 = 0
 }
 
+struct UiRunRow {
+    name: str = ""
+    level: i64 = 0
+    late: bool = false
+}
+
 struct UiCharDetail {
     loadedGuid: str = ""
     gear: Vec<UiGearRow> = []
     vault: Vec<UiVaultSlot> = []
+    vaultExpired: bool = false
     reps: Vec<UiRepRow> = []
     lockouts: Vec<UiLockoutRow> = []
     profs: Vec<UiProfSummaryRow> = []
-    bestRuns: Vec<str> = []
+    runs: Vec<UiRunRow> = []
 }
 
 // --- Everything dashboard ---
@@ -184,6 +195,9 @@ struct UiDomainCard {
 
 struct UiEverythingData {
     loaded: bool = false
+    // A slow recount is due; the previous figures stay on screen until it ends.
+    pending: bool = false
+    queued: bool = false
     error: str = ""
     area: str = "eu"
     locale: str = ""
@@ -193,6 +207,26 @@ struct UiEverythingData {
     activeWqs: i64 = 0
     activeDelves: i64 = 0
     cards: Vec<UiDomainCard> = []
+}
+
+// --- Dashboard home ---
+
+struct UiVaultRow {
+    guid: str = ""
+    raids: i64 = 0
+    dungeons: i64 = 0
+    world: i64 = 0
+}
+
+struct UiHomeData {
+    loaded: bool = false
+    range: i64 = 30
+    // Character gold at the end of each day of the range, and of the range before it.
+    days: Vec<i64> = []
+    gold: Vec<i64> = []
+    before: Vec<i64> = []
+    observations: u64 = 0
+    vaults: Vec<UiVaultRow> = []
 }
 
 // --- Tasks & Progress Sets ---
@@ -266,6 +300,8 @@ struct UiMatrixData {
 
 struct UiCatSummary {
     slug: str = ""
+    // Heading the row sits under, such as an expansion.
+    section: str = ""
     name: str = ""
     owned: i64 = 0
     total: i64 = 0
@@ -465,6 +501,7 @@ struct UiCache {
     meta: Map<str, RosterMeta> = Map.new<str, RosterMeta>()
     charDetail: UiCharDetail = UiCharDetail {}
     everything: UiEverythingData = UiEverythingData {}
+    home: UiHomeData = UiHomeData {}
     tasks: UiTasksData = UiTasksData {}
     matrix: UiMatrixData = UiMatrixData {}
     collections: UiCollectionsData = UiCollectionsData {}

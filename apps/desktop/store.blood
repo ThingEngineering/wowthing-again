@@ -162,3 +162,21 @@ fn import_file(dir: str, path: str) -> (Library, i64) needs { std.sys.Fs, std.sy
     } catch { _ => fail .Storage }
     (move library, before)
 }
+
+@derive(sql.Row, Copy)
+struct GoldMark { seen: i64, copper: i64, who: i64 }
+
+// Every recorded wallet, oldest first; `who` numbers the characters.
+fn gold_marks(dir: str) -> Vec<GoldMark> needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let db = "$dir/roster.sqlite3"
+    if dir.is_empty() || !(std.sys.Fs.exists(db) ?? false) { fail .Empty }
+    try {
+        provide { sql.sqlite.Open(db, .{}) } {
+            schema()?
+            sql.query_as<GoldMark>("""
+                SELECT h.seen AS seen, h.copper AS copper, r.rowid AS who
+                FROM history h JOIN roster r ON r.guid = h.guid ORDER BY h.seen
+                """, [])?
+        }
+    } catch { _ => fail .Storage }
+}

@@ -1,136 +1,161 @@
 namespace wowthing
 
-// Economy pages: Global Inventory Search and Auction House (Missing Collectibles & Extra Pets).
+// Economy pages: shared inventory search and auction house finds.
 
 fn inv_query_msg(move v: str) -> Msg { .SetInvQuery(move v) }
 fn auc_gold_msg(move v: str) -> Msg { .SetAuctionMaxGold(move v) }
 
 fn draw_inventory_page(s: State, mut v: ui.View<Msg>, _w: f32) {
     let inv = s.cache.inventory
-    let top_card = panel(mut v)
-    v.row("inv-bar", ui.Box { style: top_card, align: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
-        search_box(mut v, "inv-find", tr(s, "Search item name or ID (empty = all)…", "Nom d’objet ou ID (vide = tout)…"),
-            inv.query, 320.0, inv_query_msg, .SetInvQuery(""))
-        action_pill(mut v, "inv-go", tr(s, "Search", "Rechercher"), true, .RunInvSearch)
-        v.space()
-        if inv.totalItems > 0 {
-            badge(mut v, "cnt", "${inv.totalItems} ${tr(s, "items", "objets")} · ${inv.totalPositions} ${tr(s, "slots", "emplacements")}", MINT)
-        }
-    }
-    if !inv.error.is_empty() {
-        empty_state_card(mut v, EmptyCardSpec {
-            key: "inv-empty", title: tr(s, "Warband Inventory", "Inventaire du bataillon"),
-            subtitle: inv.error.clone(), btnText: tr(s, "Open Sync & Sources", "Ouvrir Données & Sync")
-        }, .Open)
-        return
-    }
-    let card = panel(mut v)
-    v.col("inv-table", ui.Box { style: card, h: .Fill }) { mut v =>
-        let hbar = v.style(ui.Style { bg: .Some(rgb(HEADER_BAR)) })
-        v.row("hdr", ui.Box { style: hbar, align: .Center, h: .Fixed(35.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
-            cell(mut v, "n", tr(s, "ITEM", "OBJET"), .Fixed(260.0), 11.0, SOFT, ui.FACE_SEMIBOLD)
-            cell(mut v, "c", tr(s, "TOTAL", "TOTAL"), .Fixed(80.0), 11.0, SOFT, ui.FACE_SEMIBOLD)
-            cell(mut v, "l", tr(s, "LOCATIONS", "EMPLACEMENTS"), .Fill, 11.0, SOFT, ui.FACE_SEMIBOLD)
-        }
-        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
-            if inv.rows.is_empty() {
-                v.col("empty", ui.Box { align: .Center, pad: ui.Insets.all(28.0) }) { mut v =>
-                    label(mut v, "m", tr(s, "No matching items in bags, banks, or warbank.", "Aucun objet correspondant dans les sacs ou banques."), 13.5, SOFT, ui.FACE_MEDIUM)
-                }
-            }
-            for i in 0..inv.rows.len() {
-                let r = inv.rows[i]
-                v.row_ix(i, ui.Box { align: .Center, h: .Fixed(44.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
-                    v.col("id", ui.Box { w: .Fixed(260.0), gap: 1.0 }) { mut v =>
-                        cell(mut v, "nm", r.name, .Fill, 13.0, WHITE, ui.FACE_MEDIUM)
-                        label(mut v, "num", "#${r.itemId}", 10.5, MUTED, ui.FACE_MONO)
-                    }
-                    cell(mut v, "tot", "×${grouped(s, r.total)}", .Fixed(80.0), 13.0, GOLD, ui.FACE_MONO)
-                    cell(mut v, "loc", r.locations, .Fill, 12.0, SOFT, ui.FACE_REGULAR)
-                }
-                rule_line(mut v, "sep-$i")
-            }
-        }
+    page_head(mut v, tr(s, "Inventory", "Inventaire"), if inv.totalItems > 0 {
+        tr(s, "${grouped(s, inv.totalItems.to_i64())} items in ${grouped(s, inv.totalPositions.to_i64())} places", "${grouped(s, inv.totalItems.to_i64())} objets dans ${grouped(s, inv.totalPositions.to_i64())} emplacements")
+    } else { tr(s, "Bags, banks and warband bank", "Sacs, banques et banque de bataillon") }) { mut v =>
+        search_box(mut v, "find", SearchSpec { hint: tr(s, "Item name or ID", "Nom ou ID d’objet"), value: inv.query.clone(), w: .Fixed(280.0) }, inv_query_msg, .SetInvQuery(""))
+        button(mut v, "go", .None, tr(s, "Search", "Rechercher"), .Primary, .RunInvSearch)
     }
     v.key(.Enter, ui.Mods {}, .RunInvSearch)
-}
-
-fn draw_auctions_page(s: State, mut v: ui.View<Msg>, _w: f32) {
-    let auc = s.cache.auctions
-    // Top sub-tabs & gold cap filter
-    v.row("auc-tabs", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-        segmented_tray(mut v, "auc-t") { mut v =>
-            small_button(mut v, "at-m", tr(s, "Missing Collectibles", "Objets manquants"), auc.tab == .Missing, .SetAuctionTab(.Missing))
-            small_button(mut v, "at-e", tr(s, "Extra Pets to Sell", "Mascottes en double"), auc.tab == .ExtraPets, .SetAuctionTab(.ExtraPets))
-        }
-        v.space()
-        label(mut v, "glbl", if auc.tab == .Missing { tr(s, "Max gold:", "Or max :") } else { tr(s, "Min gold:", "Or min :") }, 12.0, SOFT, ui.FACE_MEDIUM)
-        let fstyle = input_field_style(mut v)
-        v.field("max-g", if auc.tab == .Missing { "e.g. 50000" } else { "100" }, auc.maxGoldText,
-            ui.FieldSpec { style: fstyle, w: .Fixed(110.0), h: .Fixed(32.0) }, auc_gold_msg)
-        action_pill(mut v, "apply", tr(s, "Apply", "Filtrer"), false, .ApplyAuctionFilter)
-    }
-
-    if auc.tab == .Missing && auc.error.is_empty() {
-        segmented_tray(mut v, "auc-kinds") { mut v =>
-            small_button(mut v, "ak-all", "${tr(s, "All", "Tout")} (${auc.totalMatches})", auc.kind == "all", .SetAuctionKind("all"))
-            small_button(mut v, "ak-mnt", "${tr(s, "Mounts", "Montures")} (${auc.countMounts})", auc.kind == "mounts", .SetAuctionKind("mounts"))
-            small_button(mut v, "ak-pet", "${tr(s, "Pets", "Mascottes")} (${auc.countPets})", auc.kind == "pets", .SetAuctionKind("pets"))
-            small_button(mut v, "ak-toy", "${tr(s, "Toys", "Jouets")} (${auc.countToys})", auc.kind == "toys", .SetAuctionKind("toys"))
-            small_button(mut v, "ak-rec", "${tr(s, "Recipes", "Recettes")} (${auc.countRecipes})", auc.kind == "recipes", .SetAuctionKind("recipes"))
-            small_button(mut v, "ak-app", "${tr(s, "Appearances", "Apparences")} (${auc.countAppearances})", auc.kind == "appearances", .SetAuctionKind("appearances"))
-            small_button(mut v, "ak-dec", "${tr(s, "Decor", "Déco")} (${auc.countDecor})", auc.kind == "decor", .SetAuctionKind("decor"))
-        }
-    }
-
-    if !auc.error.is_empty() {
-        empty_state_card(mut v, EmptyCardSpec {
-            key: "auc-empty", title: tr(s, "Auction House Scanner", "Scanner Hôtel des ventes"),
-            subtitle: auc.error.clone(), btnText: tr(s, "Sync Auctions", "Synchroniser l’HDV")
-        }, .Open)
+    if !inv.error.is_empty() {
+        need_data(s, mut v, .Bag, tr(s, "Nothing in stock yet", "Aucun stock pour l’instant"), inv.error)
         return
     }
-
-    let card = panel(mut v)
-    v.col("auc-table", ui.Box { style: card, h: .Fill }) { mut v =>
-        let hbar = v.style(ui.Style { bg: .Some(rgb(HEADER_BAR)) })
-        v.row("hdr", ui.Box { style: hbar, align: .Center, h: .Fixed(35.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
-            cell(mut v, "k", tr(s, "TYPE", "TYPE"), .Fixed(98.0), 11.0, SOFT, ui.FACE_SEMIBOLD)
-            cell(mut v, "n", tr(s, "NAME", "NOM"), .Fill, 11.0, SOFT, ui.FACE_SEMIBOLD)
-            cell(mut v, "p", tr(s, "LOWEST BUYOUT", "PRIX MIN."), .Fixed(130.0), 11.0, GOLD, ui.FACE_SEMIBOLD)
-            cell(mut v, "q", if auc.tab == .Missing { tr(s, "MARKET", "MARCHÉ") } else { tr(s, "EXTRAS", "DOUBLONS") }, .Fixed(110.0), 11.0, SOFT, ui.FACE_SEMIBOLD)
+    let peak: i64 = 1
+    for r in inv.rows { peak = std.num.max<i64>(peak, r.total) }
+    table(mut v, "stock", rows_height(inv.rows.len(), 48.0)) { mut v =>
+        table_head(mut v) { mut v =>
+            th(mut v, "n", tr(s, "Item", "Objet"), .Fixed(290.0))
+            th_right(mut v, "c", tr(s, "Quantity", "Quantité"), .Fixed(84.0))
+            v.spacer("b", .Fixed(78.0), .Fixed(1.0))
+            th(mut v, "l", tr(s, "Where", "Où"), .Fill)
         }
         v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
-            if auc.rows.is_empty() {
-                v.col("empty", ui.Box { align: .Center, pad: ui.Insets.all(28.0) }) { mut v =>
-                    label(mut v, "m", tr(s, "No auctions match your filter.", "Aucune enchère ne correspond à ce filtre."), 13.5, SOFT, ui.FACE_MEDIUM)
+            if inv.rows.is_empty() { empty_rows(mut v, tr(s, "No item matches this search.", "Aucun objet ne correspond à cette recherche.")) }
+            for i in 0..inv.rows.len() {
+                let r = inv.rows[i]
+                let st = row_style(mut v, false)
+                v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(48.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+                    v.row("id", ui.Box { w: .Fixed(290.0), align: .Center, gap: 11.0 }) { mut v =>
+                        plain_tile(mut v, "g", .Bag, 28.0)
+                        v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                            cell(mut v, "n", r.name, .Fill, 13.0, WHITE, F_MED)
+                            cell(mut v, "i", "${r.itemId}", .Fill, 11.5, MUTED, F_TEXT)
+                        }
+                    }
+                    cell_right(mut v, "c", grouped(s, r.total), .Fixed(84.0), 13.0, WHITE, F_MED)
+                    bar(mut v, "b", ratio(r.total, peak), 0x6d6d74, 78.0, 4.0)
+                    cell(mut v, "l", r.locations, .Fill, 12.5, SOFT, F_TEXT)
                 }
-            }
-            for i in 0..auc.rows.len() {
-                let r = auc.rows[i]
-                v.row_ix(i, ui.Box { align: .Center, h: .Fixed(42.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
-                    let k_ink = match r.kind {
-                        "mount" | "mounts" => MINT
-                        "pet" | "pets" => SKY
-                        "toy" | "toys" => LAVENDER
-                        "recipe" | "recipes" => AMBER
-                        _ => GOLD
-                    }
-                    v.row("kb", ui.Box { w: .Fixed(98.0), align: .Center }) { mut v =>
-                        badge(mut v, "b", r.kind, k_ink)
-                    }
-                    cell(mut v, "nm", r.name, .Fill, 13.0, WHITE, ui.FACE_MEDIUM)
-                    cell(mut v, "pr", "${grouped(s, r.gold)} g", .Fixed(130.0), 13.0, GOLD, ui.FACE_MONO)
-                    let m_txt = if auc.tab == .Missing {
-                        if r.realmId == 0 { tr(s, "Region", "Région") } else { "Realm #${r.realmId}" }
-                    } else {
-                        "×${r.qty} (${r.listings})"
-                    }
-                    cell(mut v, "mk", m_txt, .Fixed(110.0), 12.0, SOFT, ui.FACE_REGULAR)
-                }
-                rule_line(mut v, "sep-$i")
+                if i + 1 < inv.rows.len() { rule_line(mut v, "l$i") }
             }
         }
     }
+}
+
+priv fn deal_glyph(kind: str) -> Glyph {
+    match kind {
+        "mount" | "mounts" => .Mount
+        "pet" | "pets" => .Paw
+        "toy" | "toys" => .Toy
+        "recipe" | "recipes" => .Scroll
+        "decor" => .House
+        _ => .Shirt
+    }
+}
+
+priv fn deal_name(s: State, kind: str) -> str {
+    match kind {
+        "mount" | "mounts" => tr(s, "Mount", "Monture")
+        "pet" | "pets" => tr(s, "Pet", "Mascotte")
+        "toy" | "toys" => tr(s, "Toy", "Jouet")
+        "recipe" | "recipes" => tr(s, "Recipe", "Recette")
+        "decor" => tr(s, "Decor", "Décoration")
+        _ => tr(s, "Appearance", "Apparence")
+    }
+}
+
+fn draw_auctions_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    let auc = s.cache.auctions
+    let missing = auc.tab == .Missing
+    page_head(mut v, tr(s, "Auction house", "Hôtel des ventes"), if auc.cachedMarkets > 0 {
+        tr(s, "${auc.cachedMarkets} cached markets", "${auc.cachedMarkets} marchés en cache")
+    } else { "" }) { mut v =>
+        let st = field_style(mut v, auc.maxGoldText)
+        v.field("cap", if missing { tr(s, "Max gold", "Or max") } else { tr(s, "Min gold", "Or min") }, auc.maxGoldText, ui.FieldSpec { style: st, w: .Fixed(120.0), h: .Fixed(34.0) }, auc_gold_msg)
+        button(mut v, "apply", .Some(.Filter), tr(s, "Apply", "Appliquer"), .Plain, .ApplyAuctionFilter)
+        button(mut v, "sync", .Some(.Refresh), tr(s, "Update prices", "Actualiser les prix"), .Plain, .TriggerSync(.Auctions))
+    }
     v.key(.Enter, ui.Mods {}, .ApplyAuctionFilter)
+    tab_bar(mut v, "tabs") { mut v =>
+        tab(mut v, "miss", .Some(.Gem), tr(s, "Missing collectibles", "Objets manquants"), missing, .SetAuctionTab(.Missing))
+        tab(mut v, "pets", .Some(.Paw), tr(s, "Spare pets to sell", "Mascottes en double"), !missing, .SetAuctionTab(.ExtraPets))
+    }
+    if !auc.error.is_empty() {
+        need_data(s, mut v, .Gavel, tr(s, "No price recorded yet", "Aucun prix relevé"), auc.error)
+        return
+    }
+    if missing {
+        let kinds = [
+            ("recipes", tr(s, "Recipes", "Recettes"), auc.countRecipes), ("appearances", tr(s, "Appearances", "Apparences"), auc.countAppearances),
+            ("pets", tr(s, "Pets", "Mascottes"), auc.countPets), ("toys", tr(s, "Toys", "Jouets"), auc.countToys),
+            ("decor", tr(s, "Decor", "Décoration"), auc.countDecor), ("mounts", tr(s, "Mounts", "Montures"), auc.countMounts),
+        ]
+        let inks: [u32; 6] = [0x338ced, 0xe76624, 0x00a888, 0xd28e05, 0xe24d8b, 0x9887ef]
+        let slices = Vec.new<Slice>()
+        let sum: i64 = 0
+        for i in 0..kinds.len() {
+            let (_, _, n) = kinds[i]
+            sum += n
+            slices.push(Slice { value: n, ink: inks[i % 6] })
+        }
+        let st = card(mut v)
+        v.col("mix", ui.Box { style: st, gap: 13.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 15.0, bottom: 15.0 } }) { mut v =>
+            v.row("n", ui.Box { align: .Baseline, gap: 7.0 }) { mut v =>
+                label(mut v, "a", grouped(s, sum), 26.0, WHITE, F_DISP)
+                label(mut v, "b", tr(s, "missing items on sale right now", "objets manquants en vente"), 13.0, MUTED, F_TEXT)
+            }
+            split_bar(mut v, "bar", slices, w - 38.0, 9.0)
+            v.row("key", ui.Box { gap: 6.0 }) { mut v =>
+                chip(mut v, "k-all", tr(s, "All", "Tout"), "", auc.kind == "all", .SetAuctionKind("all"))
+                for i in 0..kinds.len() {
+                    let (key, name, n) = kinds[i]
+                    let lit = auc.kind == key
+                    let st = v.style(ui.Style {
+                        corners: .Capsule, animate: true, border_w: 1.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(INSET)),
+                        border: .Some(rgb(if lit { LINE_STRONG } else { LINE })), hover_border: .Some(rgb(LINE_STRONG)),
+                    })
+                    v.row("k-$key", ui.Box { style: st, w: .Hug, h: .Fixed(30.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
+                        dot(mut v, "d", inks[i % 6], 7.0)
+                        label(mut v, "t", name, 12.5, if lit { WHITE } else { SOFT }, F_MED)
+                        label(mut v, "c", "$n", 12.0, MUTED, F_TEXT)
+                    }
+                    v.on_click(.SetAuctionKind(key.clone()))
+                }
+            }
+        }
+    }
+    table(mut v, "deals", rows_height(auc.rows.len(), 46.0)) { mut v =>
+        table_head(mut v) { mut v =>
+            th(mut v, "n", tr(s, "Item", "Objet"), .Fill)
+            th(mut v, "k", "Type", .Fixed(110.0))
+            th_right(mut v, "m", if missing { tr(s, "Market", "Marché") } else { tr(s, "Spares", "Doublons") }, .Fixed(120.0))
+            th_right(mut v, "p", tr(s, "Lowest price", "Prix le plus bas"), .Fixed(130.0))
+        }
+        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+            if auc.rows.is_empty() { empty_rows(mut v, tr(s, "No auction matches this filter.", "Aucune enchère pour ce filtre.")) }
+            for i in 0..auc.rows.len() {
+                let r = auc.rows[i]
+                let st = row_style(mut v, false)
+                v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(46.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+                    v.row("n", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
+                        plain_tile(mut v, "g", deal_glyph(r.kind), 28.0)
+                        cell(mut v, "t", r.name, .Fill, 13.0, WHITE, F_MED)
+                    }
+                    cell(mut v, "k", deal_name(s, r.kind), .Fixed(110.0), 12.5, SOFT, F_TEXT)
+                    let market = if !missing { "×${r.qty}" } else if r.realmId == 0 { tr(s, "Whole region", "Toute la région") } else { tr(s, "Realm ${r.realmId}", "Royaume ${r.realmId}") }
+                    cell_right(mut v, "m", market, .Fixed(120.0), 12.5, SOFT, F_TEXT)
+                    cell_right(mut v, "p", tr(s, "${grouped(s, r.gold)} g", "${grouped(s, r.gold)} po"), .Fixed(130.0), 13.0, WHITE, F_MED)
+                }
+                if i + 1 < auc.rows.len() { rule_line(mut v, "l$i") }
+            }
+        }
+    }
 }

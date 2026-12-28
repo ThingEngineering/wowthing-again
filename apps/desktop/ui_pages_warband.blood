@@ -1,314 +1,248 @@
 namespace wowthing
 
-// Warband analytics pages: Everything dashboard, Tasks & Progress Sets, Character Matrix.
+// Warband pages: weekly tasks, progress sets and the character matrix.
 
-priv fn domain_jump_msg(card: UiDomainCard) -> Msg {
-    match card.targetPage {
-        .Collections => .SetColKind(card.targetKind.clone())
-        .World => .GoPage(.World)
-        .ProgressMeta => {
-            if card.targetKind == "achievements" { .SetMetaTab(.Achievements) }
-            else { .SetMetaTab(.Professions) }
+fn need_data(s: State, mut v: ui.View<Msg>, glyph: Glyph, title: str, text: str) {
+    empty_state(mut v, EmptySpec {
+        key: "need-data", glyph, title: title.clone(), text: text.clone(), action: tr(s, "Open data & sync", "Ouvrir Données & synchro"),
+    }, .Open)
+}
+
+fn row_owner(s: State, name: str) -> Character {
+    for c in s.library.rows { if nick(c) == name { return c.clone() } }
+    Character { name: name.clone(), guid: name.clone() }
+}
+
+// Avatar, name and level, as the first column of a table.
+fn who_cell(s: State, mut v: ui.View<Msg>, name: str, level: i64, width: ui.Sizing) {
+    v.row("who", ui.Box { w: width, align: .Center, gap: 10.0 }) { mut v =>
+        avatar(s, mut v, "a", row_owner(s, name), 28.0)
+        v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+            cell(mut v, "n", name, .Fill, 13.0, WHITE, F_MED)
+            cell(mut v, "l", tr(s, "Level $level", "Niveau $level"), .Fill, 11.5, MUTED, F_TEXT)
         }
-        _ => .GoPage(card.targetPage)
     }
 }
 
-fn draw_everything_page(s: State, mut v: ui.View<Msg>, w: f32) {
-    let ev = s.cache.everything
-    if !ev.error.is_empty() {
-        empty_state_card(mut v, EmptyCardSpec {
-            key: "ev-empty", title: tr(s, "Everything Dashboard", "Synthèse globale"),
-            subtitle: ev.error.clone(), btnText: tr(s, "Open Sync & Sources", "Ouvrir Données & Sync")
-        }, .Open)
+priv fn task_packs(s: State) -> Vec<(str, str)> {
+    [
+        ("midChores12_0", "Midnight 12.0"), ("midChores12_1", "Midnight 12.1"), ("midDelves", tr(s, "Delves", "Gouffres")),
+        ("midPrey", tr(s, "Prey", "Proie")), ("midProfessions", tr(s, "Professions", "Métiers")), ("twwChores11_2_0", "TWW 11.2"),
+        ("all", tr(s, "All", "Tout")),
+    ]
+}
+
+priv fn draw_chores(s: State, mut v: ui.View<Msg>, w: f32) {
+    let t = s.cache.tasks
+    v.row("packs", ui.Box { gap: 6.0 }) { mut v =>
+        for (key, name) in task_packs(s) { chip(mut v, "p-$key", name, "", t.taskKey == key, .SetTaskKey(key.clone())) }
+    }
+    if !t.error.is_empty() {
+        need_data(s, mut v, .Check, tr(s, "No task to show yet", "Aucune tâche à afficher"), t.error)
         return
     }
-    let grand_owned: i64 = 0
-    let grand_total: i64 = 0
-    for c in ev.cards {
-        grand_owned += c.owned
-        grand_total += c.total
-    }
-    // Top KPI row
-    v.row("ev-kpis", ui.Box { gap: 14.0 }) { mut v =>
-        stat_card(mut v, "kpi-all", .Sparkle, tr(s, "Overall completion", "Complétion globale"),
-            format_pct(grand_owned, grand_total),
-            "${grouped(s, grand_owned)} / ${grouped(s, grand_total)}", MINT)
-        let tok_val = if ev.tokenGold > 0 { "${grouped(s, ev.tokenGold)}g" } else { "—" }
-        stat_card(mut v, "kpi-tok", .Gold, tr(s, "WoW Token (${ev.area.upper()})", "Jeton WoW (${ev.area.upper()})"),
-            tok_val,
-            if ev.mythicSeasonId > 0 { "M+ S${ev.mythicSeasonId} · P${ev.mythicPeriodId}" } else { tr(s, "Sync world data", "Sync monde requise") },
-            GOLD)
-        let wq_val = if ev.activeWqs > 0 { "${ev.activeWqs} WQs" } else { "—" }
-        stat_card(mut v, "kpi-wq", .Book, tr(s, "Active World", "Monde actif"),
-            wq_val,
-            if ev.activeDelves > 0 { "${ev.activeDelves} ${tr(s, "delves", "gouffres")}" } else { "${s.library.rows.len()} ${tr(s, "characters", "personnages")}" },
-            LAVENDER)
-    }
-
-    // Domain completion cards grid
-    let cols: u64 = if w >= 980.0 { 3 } else if w >= 640.0 { 2 } else { 1 }
-    let inner_w = std.num.max<f32>(200.0, w - 40.0 - (cols - 1).to_f32() * 12.0)
-    let bar_w = std.num.clamp<f32>(inner_w / cols.to_f32() - 34.0, 120.0, 520.0)
-    v.scroll("ev-grid", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-        let i: u64 = 0
-        while i < ev.cards.len() {
-            v.row_at("ev-row", i, ui.Box { gap: 12.0 }) { mut v =>
-                for col in 0..cols {
-                    let idx = i + col
-                    if idx >= ev.cards.len() {
-                        v.spacer("sp-$col", .Fill, .Fixed(1.0))
-                        continue
-                    }
-                    let c = ev.cards[idx]
-                    let card_st = hero_card(mut v, true)
-                    let col_ink = pct_color(c.owned, c.total)
-                    v.col("card-${c.key}", ui.Box { style: card_st, gap: 10.0, pad: ui.Insets.all(16.0) }) { mut v =>
-                        v.on_click(domain_jump_msg(c))
-                        v.row("head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                            cell(mut v, "name", tr(s, c.titleEn, c.titleFr), .Fill, 14.5, WHITE, ui.FACE_SEMIBOLD)
-                            badge(mut v, "pct", format_pct(c.owned, c.total), col_ink)
-                        }
-                        progress_bar(mut v, "bar", c.owned, c.total, col_ink, bar_w, 6.0)
-                        v.row("foot", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                            label(mut v, "cnt", "${grouped(s, c.owned)} / ${grouped(s, c.total)}", 12.0, SOFT, ui.FACE_MONO)
-                            v.space()
-                            if !c.extra.is_empty() {
-                                label(mut v, "ext", c.extra, 11.5, GOLD, ui.FACE_MONO)
-                            } else {
-                                let rem = std.num.max<i64>(0, c.total - c.owned)
-                                label(mut v, "rem", "-${grouped(s, rem)}", 11.5, MUTED, ui.FACE_MONO)
-                            }
-                        }
+    let done: i64 = 0
+    let going: i64 = 0
+    let total: i64 = 0
+    for r in t.charRows { done += r.completed; going += r.inProgress; total += r.total }
+    let st = card(mut v)
+    v.row("sum", ui.Box { style: st, h: .Fixed(74.0), align: .Center, gap: 22.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        v.row("n", ui.Box { w: .Hug, align: .Baseline, gap: 6.0 }) { mut v =>
+            label(mut v, "a", "$done", 28.0, WHITE, F_DISP)
+            label(mut v, "b", tr(s, "of $total done", "sur $total faites"), 13.0, MUTED, F_TEXT)
+        }
+        let bar_w = std.num.clamp<f32>(w - 430.0, 160.0, 620.0)
+        v.col("b", ui.Box { w: .Fixed(bar_w), gap: 9.0 }) { mut v =>
+            split_bar(mut v, "split", [Slice { value: done, ink: GREEN }, Slice { value: going, ink: AMBER }, Slice { value: total - done - going, ink: 0x37373b }], bar_w, 8.0)
+            v.row("key", ui.Box { gap: 16.0 }) { mut v =>
+                for (key, name, n, ink) in [
+                    ("d", tr(s, "Done", "Terminées"), done, GREEN), ("g", tr(s, "In progress", "En cours"), going, AMBER),
+                    ("l", tr(s, "To do", "À faire"), total - done - going, 0x5a5a60u32),
+                ] {
+                    v.row("k-$key", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                        dot(mut v, "d", ink, 6.0)
+                        label(mut v, "t", "$name · $n", 12.0, SOFT, F_TEXT)
                     }
                 }
             }
-            i += cols
         }
     }
-}
-
-priv fn draw_chores_view(s: State, mut v: ui.View<Msg>) {
-    let t = s.cache.tasks
-    // Task pack selector pills
-    segmented_tray(mut v, "task-packs") { mut v =>
-        small_button(mut v, "p-m120", "Midnight 12.0", t.taskKey == "midChores12_0", .SetTaskKey("midChores12_0"))
-        small_button(mut v, "p-m121", "Midnight 12.1", t.taskKey == "midChores12_1", .SetTaskKey("midChores12_1"))
-        small_button(mut v, "p-delv", tr(s, "Delves", "Gouffres"), t.taskKey == "midDelves", .SetTaskKey("midDelves"))
-        small_button(mut v, "p-prey", tr(s, "Prey", "Proie"), t.taskKey == "midPrey", .SetTaskKey("midPrey"))
-        small_button(mut v, "p-prof", tr(s, "Professions", "Métiers"), t.taskKey == "midProfessions", .SetTaskKey("midProfessions"))
-        small_button(mut v, "p-tww", "TWW 11.2", t.taskKey == "twwChores11_2_0", .SetTaskKey("twwChores11_2_0"))
-        small_button(mut v, "p-all", tr(s, "All", "Tout"), t.taskKey == "all", .SetTaskKey("all"))
-    }
-    if !t.error.is_empty() {
-        empty_state_card(mut v, EmptyCardSpec {
-            key: "tk-empty", title: tr(s, "Weekly & Daily Tasks", "Corvées hebdomadaires"),
-            subtitle: t.error.clone(), btnText: tr(s, "Open Sync & Sources", "Ouvrir Données & Sync")
-        }, .Open)
-        return
-    }
-    let card = panel(mut v)
-    v.col("task-table", ui.Box { style: card, h: .Fill }) { mut v =>
-        let bar = v.style(ui.Style { bg: .Some(rgb(HEADER_BAR)) })
-        v.row("hdr", ui.Box { style: bar, align: .Center, h: .Fixed(34.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
-            cell(mut v, "ch", tr(s, "CHARACTER", "PERSONNAGE"), .Fixed(170.0), 11.0, SOFT, ui.FACE_SEMIBOLD)
-            cell(mut v, "pr", tr(s, "PROGRESS", "PROGRESSION"), .Fixed(130.0), 11.0, SOFT, ui.FACE_SEMIBOLD)
-            cell(mut v, "dt", tr(s, "CHORES", "OBJECTIFS"), .Fill, 11.0, SOFT, ui.FACE_SEMIBOLD)
+    let shown: u64 = if w >= 1080.0 { 5 } else if w >= 880.0 { 4 } else { 3 }
+    table(mut v, "chores", rows_height(t.charRows.len(), 54.0)) { mut v =>
+        table_head(mut v) { mut v =>
+            th(mut v, "c", tr(s, "Character", "Personnage"), .Fixed(170.0))
+            th(mut v, "p", tr(s, "Progress", "Avancement"), .Fixed(150.0))
+            th(mut v, "o", tr(s, "Objectives", "Objectifs"), .Fill)
         }
         v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
-            if t.charRows.is_empty() {
-                v.col("none", ui.Box { align: .Center, pad: ui.Insets.all(28.0) }) { mut v =>
-                    label(mut v, "m", tr(s, "No eligible characters for this task pack.", "Aucun personnage éligible pour ce pack."), 13.5, SOFT, ui.FACE_MEDIUM)
-                }
-            }
+            if t.charRows.is_empty() { empty_rows(mut v, tr(s, "No eligible character for this pack.", "Aucun personnage éligible pour ce lot.")) }
             for i in 0..t.charRows.len() {
-                let row = t.charRows[i]
-                let ink = pct_color(row.completed, row.total)
-                v.row_ix(i, ui.Box { align: .Center, h: .Fixed(50.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
-                    v.col("who", ui.Box { w: .Fixed(170.0), gap: 1.0 }) { mut v =>
-                        cell(mut v, "nm", row.name, .Fill, 13.5, WHITE, ui.FACE_SEMIBOLD)
-                        label(mut v, "lv", "${tr(s, "Level", "Niv.")} ${row.level}", 11.0, SOFT, ui.FACE_REGULAR)
-                    }
-                    v.col("prg", ui.Box { w: .Fixed(130.0), gap: 4.0 }) { mut v =>
-                        label(mut v, "cnt", "${row.completed} / ${row.total}", 12.0, ink, ui.FACE_MONO)
-                        progress_bar(mut v, "pb", row.completed, row.total, ink, 110.0, 5.0)
+                let r = t.charRows[i]
+                let st = row_style(mut v, false)
+                v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(54.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+                    who_cell(s, mut v, r.name, r.level, .Fixed(170.0))
+                    v.col("p", ui.Box { w: .Fixed(150.0), gap: 6.0 }) { mut v =>
+                        label(mut v, "c", "${r.completed}/${r.total}", 12.0, SOFT, F_MED)
+                        block_bar(mut v, "b", r.completed, r.total, level_ink(r.completed, r.total), 132.0)
                     }
                     v.row("chips", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                        let cap = std.num.min<u64>(row.chores.len(), 5)
-                        for j in 0..cap {
-                            let ch = row.chores[j]
-                            let lbl = if ch.status == "completed" { "✓ ${ch.name}" }
-                                else if ch.ready { "★ ${ch.name}" }
-                                else { ch.name.clone() }
-                            let c_ink = if ch.ready { GOLD } else { status_color(ch.status) }
-                            badge(mut v, "c-$j", lbl, c_ink)
+                        // Open objectives first: they are what is left to do.
+                        let order = Vec.new<u64>()
+                        for pass in ["ready", "inProgress", "notStarted", "completed", ""] {
+                            for j in 0..r.chores.len() {
+                                let c = r.chores[j]
+                                let kind = if c.ready { "ready" } else if c.status == "inProgress" || c.status == "completed" || c.status == "notStarted" { c.status.clone() } else { "" }
+                                if kind == pass { order.push(j) }
+                            }
                         }
+                        for k in 0..std.num.min<u64>(order.len(), shown) {
+                            let c = r.chores[order[k]]
+                            let glyph = if c.ready { Glyph.Gift } else { status_glyph(c.status) }
+                            status_pill(mut v, "c-$k", glyph, c.name, if c.ready { ACCENT } else { status_ink(c.status) })
+                        }
+                        if order.len() > shown { count_tag(mut v, "more", "+${order.len() - shown}") }
                     }
                 }
-                rule_line(mut v, "sep-$i")
+                if i + 1 < t.charRows.len() { rule_line(mut v, "l$i") }
             }
         }
     }
 }
 
-priv fn draw_progress_sets_view(s: State, mut v: ui.View<Msg>) {
+priv fn draw_sets(s: State, mut v: ui.View<Msg>, w: f32) {
     let t = s.cache.tasks
     if !t.error.is_empty() {
-        empty_state_card(mut v, EmptyCardSpec {
-            key: "ps-empty", title: tr(s, "Progress Sets", "Progression détaillée"),
-            subtitle: t.error.clone(), btnText: tr(s, "Open Sync & Sources", "Ouvrir Données & Sync")
-        }, .Open)
+        need_data(s, mut v, .Target, tr(s, "No progress set yet", "Aucun suivi disponible"), t.error)
         return
     }
-    v.row("ps-split", ui.Box { h: .Fill, gap: 14.0 }) { mut v =>
-        // Left category sidebar
-        let left_card = panel(mut v)
-        v.col("ps-cats", ui.Box { style: left_card, w: .Fixed(260.0), h: .Fill }) { mut v =>
-            let bar = v.style(ui.Style { bg: .Some(rgb(HEADER_BAR)) })
-            v.row("h", ui.Box { style: bar, align: .Center, h: .Fixed(36.0), pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
-                label(mut v, "t", "${tr(s, "Categories", "Catégories")} (${t.progressCats.len()})", 12.0, SOFT, ui.FACE_SEMIBOLD)
-            }
-            v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.all(6.0), gap: 2.0 }) { mut v =>
+    v.row("split", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+        let shell = card(mut v)
+        let tall: f32 = 56.0
+        for i in 0..t.progressCats.len() { tall += if i == 0 || t.progressCats[i].section != t.progressCats[i - 1].section { 86.0 } else { 56.0 } }
+        v.col("sets", ui.Box { style: shell, w: .Fixed(264.0), h: .Fill, max_h: tall }) { mut v =>
+            v.col("h", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v => card_title(mut v, tr(s, "Sets", "Suivis"), "${t.progressCats.len()}", no_action) }
+            v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 }, gap: 2.0 }) { mut v =>
                 for i in 0..t.progressCats.len() {
-                    let cat = t.progressCats[i]
-                    let active = cat.slug == t.selectedSlug
-                    let st = v.style(ui.Style {
-                        radius: 7.0, bg: .Some(rgb(if active { 0x262e2f } else { PANEL })),
-                        hover_bg: .Some(rgb(0x252529))
-                    })
-                    v.col_ix(i, ui.Box { style: st, pad: ui.Insets.xy(10.0, 7.0), gap: 1.0 }) { mut v =>
-                        v.on_click(.SetProgressSlug(cat.slug.clone()))
-                        cell(mut v, "n", cat.name, .Fill, 12.5, if active { MINT } else { WHITE }, ui.FACE_MEDIUM)
-                        cell(mut v, "s", "${cat.section} · ${cat.groupCount}", .Fill, 10.5, MUTED, ui.FACE_REGULAR)
+                    let c = t.progressCats[i]
+                    if !c.section.is_empty() && (i == 0 || c.section != t.progressCats[i - 1].section) { pane_heading(mut v, i, c.section) }
+                    let lit = c.slug == t.selectedSlug
+                    let st = v.style(ui.Style { radius: 9.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if lit { RAISED } else { INSET })) })
+                    v.col_ix(i, ui.Box { style: st, gap: 1.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                        cell(mut v, "n", c.name, .Fill, 13.0, if lit { WHITE } else { 0xd6d6da }, F_MED)
+                        cell(mut v, "s", plural(s, c.groupCount, "group", "groupe"), .Fill, 11.5, MUTED, F_TEXT)
                     }
+                    v.on_click(.SetProgressSlug(c.slug.clone()))
                 }
             }
         }
-        // Right character completion table
-        let right_card = panel(mut v)
-        v.col("ps-rows", ui.Box { style: right_card, h: .Fill }) { mut v =>
-            let bar = v.style(ui.Style { bg: .Some(rgb(HEADER_BAR)) })
-            v.row("h", ui.Box { style: bar, align: .Center, h: .Fixed(36.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
-                cell(mut v, "t", if t.selectedCatName.is_empty() { tr(s, "Progress", "Progression") } else { t.selectedCatName }, .Fill, 13.0, WHITE, ui.FACE_SEMIBOLD)
-                label(mut v, "c", "${t.progressRows.len()} ${tr(s, "chars", "persos")}", 12.0, SOFT, ui.FACE_MEDIUM)
+        table(mut v, "progress", rows_height(t.progressRows.len(), 54.0)) { mut v =>
+            table_head(mut v) { mut v =>
+                th(mut v, "c", if t.selectedCatName.is_empty() { tr(s, "Character", "Personnage") } else { t.selectedCatName }, .Fixed(170.0))
+                th(mut v, "p", tr(s, "Progress", "Avancement"), .Fixed(190.0))
+                th(mut v, "d", tr(s, "Detail", "Détail"), .Fill)
             }
-            v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+                if t.progressRows.is_empty() { empty_rows(mut v, tr(s, "Nothing recorded for this set.", "Rien de relevé pour ce suivi.")) }
                 for i in 0..t.progressRows.len() {
                     let r = t.progressRows[i]
-                    let ink = pct_color(r.have, r.total)
-                    v.row_ix(i, ui.Box { align: .Center, h: .Fixed(48.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
-                        cell(mut v, "nm", r.name, .Fixed(150.0), 13.5, WHITE, ui.FACE_SEMIBOLD)
-                        v.col("pb", ui.Box { w: .Fixed(120.0), gap: 4.0 }) { mut v =>
-                            label(mut v, "cnt", "${r.have} / ${r.total}", 11.5, ink, ui.FACE_SEMIBOLD)
-                            progress_bar(mut v, "bar", r.have, r.total, ink, 104.0, 5.0)
+                    let st = row_style(mut v, false)
+                    v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(54.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+                        who_cell(s, mut v, r.name, r.level, .Fixed(170.0))
+                        v.row("p", ui.Box { w: .Fixed(190.0), align: .Center, gap: 10.0 }) { mut v =>
+                            bar(mut v, "b", ratio(r.have, r.total), level_ink(r.have, r.total), 112.0, 5.0)
+                            label(mut v, "c", "${r.have}/${r.total}", 12.0, SOFT, F_MED)
                         }
-                        cell(mut v, "sum", r.summary, .Fill, 11.5, SOFT, ui.FACE_REGULAR)
+                        cell(mut v, "d", r.summary, .Fill, 12.0, MUTED, F_TEXT)
                     }
-                    rule_line(mut v, "sep-$i")
+                    if i + 1 < t.progressRows.len() { rule_line(mut v, "l$i") }
                 }
             }
         }
     }
+    let _ = w
 }
 
-fn draw_tasks_page(s: State, mut v: ui.View<Msg>, _w: f32) {
+fn draw_tasks_page(s: State, mut v: ui.View<Msg>, w: f32) {
     let t = s.cache.tasks
-    v.row("tk-bar", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-        segmented_tray(mut v, "tk-tabs") { mut v =>
-            small_button(mut v, "tab-chores", tr(s, "Weekly & Daily Chores", "Corvées hebdo & jour"), t.tab == .Chores, .SetTasksTab(.Chores))
-            small_button(mut v, "tab-prog", tr(s, "Progress Sets", "Ensembles de progression"), t.tab == .ProgressSets, .SetTasksTab(.ProgressSets))
-        }
-        v.space()
-        if t.dailyResetIn > 0 {
-            badge(mut v, "dr", "${tr(s, "Daily", "Jour")}: ${duration_short(s, t.dailyResetIn)}", SKY)
-        }
-        if t.weeklyResetIn > 0 {
-            badge(mut v, "wr", "${tr(s, "Weekly", "Hebdo")}: ${duration_short(s, t.weeklyResetIn)}", GOLD)
-        }
+    let sub = if t.weeklyResetIn > 0 {
+        tr(s, "Weekly reset in ${duration_short(s, t.weeklyResetIn)} · daily in ${duration_short(s, t.dailyResetIn)}",
+            "Remise à zéro hebdomadaire dans ${duration_short(s, t.weeklyResetIn)} · quotidienne dans ${duration_short(s, t.dailyResetIn)}")
+    } else { "" }
+    page_head(mut v, tr(s, "Tasks", "Tâches"), sub, no_action)
+    tab_bar(mut v, "tabs") { mut v =>
+        tab(mut v, "chores", .Some(.Check), tr(s, "Weekly tasks", "Tâches de la semaine"), t.tab == .Chores, .SetTasksTab(.Chores))
+        tab(mut v, "sets", .Some(.Target), tr(s, "Progress sets", "Suivis de progression"), t.tab == .ProgressSets, .SetTasksTab(.ProgressSets))
     }
-    if t.tab == .Chores { draw_chores_view(s, mut v) }
-    else { draw_progress_sets_view(s, mut v) }
+    if t.tab == .Chores { draw_chores(s, mut v, w) } else { draw_sets(s, mut v, w) }
 }
 
-priv fn axis_label(axis: str, french: bool) -> str {
-    if french {
-        return match axis {
-            "class" => "Classe"
-            "race" => "Race"
-            "realm" => "Royaume"
-            "faction" => "Faction"
-            "gender" => "Genre"
-            "profession" => "Métier"
-            "account" => "Compte"
-            _ => axis.clone()
-        }
-    }
+fn axis_label(s: State, axis: str) -> str {
     match axis {
-        "class" => "Class"
+        "class" => tr(s, "Class", "Classe")
         "race" => "Race"
-        "realm" => "Realm"
+        "realm" => tr(s, "Realm", "Royaume")
         "faction" => "Faction"
-        "gender" => "Gender"
-        "profession" => "Profession"
-        "account" => "Account"
+        "gender" => tr(s, "Gender", "Genre")
+        "profession" => tr(s, "Profession", "Métier")
+        "account" => tr(s, "Account", "Compte")
         _ => axis.clone()
     }
 }
 
-fn draw_matrix_page(s: State, mut v: ui.View<Msg>, _w: f32) {
+fn draw_matrix_page(s: State, mut v: ui.View<Msg>, w: f32) {
     let m = s.cache.matrix
     let axes = ["class", "race", "realm", "faction", "gender", "profession"]
-    let ctrl_card = panel(mut v)
-    v.col("mx-ctrl", ui.Box { style: ctrl_card, pad: ui.Insets.xy(16.0, 12.0), gap: 8.0 }) { mut v =>
-        v.row("x-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            cell(mut v, "xl", tr(s, "Columns (X):", "Colonnes (X) :"), .Fixed(104.0), 12.0, SOFT, ui.FACE_SEMIBOLD)
-            segmented_tray(mut v, "x-tr") { mut v =>
-                for ax in axes {
-                    small_button(mut v, "x-$ax", axis_label(ax, s.french), m.xAxis == ax, .SetMatrixX(ax.clone()))
-                }
-            }
-            v.space()
-            if m.totalChars > 0 { badge(mut v, "tot", "${m.totalChars} ${tr(s, "chars", "persos")}", MINT) }
+    page_head(mut v, tr(s, "Matrix", "Matrice"), if m.totalChars > 0 {
+        tr(s, "${m.totalChars} characters by ${axis_label(s, m.xAxis).lower()} and ${axis_label(s, m.yAxis).lower()}", "${m.totalChars} personnages par ${axis_label(s, m.xAxis).lower()} et ${axis_label(s, m.yAxis).lower()}")
+    } else { "" }, no_action)
+    v.col("axes", ui.Box { gap: 8.0 }) { mut v =>
+        v.row("x", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+            cell(mut v, "l", tr(s, "Columns", "Colonnes"), .Fixed(66.0), 12.5, MUTED, F_TEXT)
+            segments(mut v, "s") { mut v => for ax in axes { segment(mut v, "x-$ax", axis_label(s, ax), m.xAxis == ax, .SetMatrixX(ax.clone())) } }
         }
-        v.row("y-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-            cell(mut v, "yl", tr(s, "Rows (Y):", "Lignes (Y) :"), .Fixed(104.0), 12.0, SOFT, ui.FACE_SEMIBOLD)
-            segmented_tray(mut v, "y-tr") { mut v =>
-                for ax in axes {
-                    small_button(mut v, "y-$ax", axis_label(ax, s.french), m.yAxis == ax, .SetMatrixY(ax.clone()))
-                }
-            }
+        v.row("y", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+            cell(mut v, "l", tr(s, "Rows", "Lignes"), .Fixed(66.0), 12.5, MUTED, F_TEXT)
+            segments(mut v, "s") { mut v => for ax in axes { segment(mut v, "y-$ax", axis_label(s, ax), m.yAxis == ax, .SetMatrixY(ax.clone())) } }
         }
     }
     if !m.error.is_empty() {
-        empty_state_card(mut v, EmptyCardSpec {
-            key: "mx-empty", title: tr(s, "Character Matrix", "Matrice des personnages"),
-            subtitle: m.error.clone(), btnText: tr(s, "Open Sync & Sources", "Ouvrir Données & Sync")
-        }, .Open)
+        need_data(s, mut v, .Grid, tr(s, "No matrix yet", "Pas encore de matrice"), m.error)
         return
     }
-    let card = panel(mut v)
-    let max_cols = std.num.min<u64>(m.xLabels.len(), 12)
-    v.col("mx-table", ui.Box { style: card, h: .Fill }) { mut v =>
-        let bar = v.style(ui.Style { bg: .Some(rgb(HEADER_BAR)) })
-        v.row("hdr", ui.Box { style: bar, align: .Center, h: .Fixed(36.0), pad: ui.Insets.xy(14.0, 0.0), gap: 6.0 }) { mut v =>
-            cell(mut v, "corner", "${axis_label(m.yAxis, s.french)} \\ ${axis_label(m.xAxis, s.french)}", .Fixed(150.0), 11.0, SOFT, ui.FACE_SEMIBOLD)
-            for c in 0..max_cols {
-                cell(mut v, "xh-$c", m.xLabels[c], .Fill, 11.0, SOFT, ui.FACE_SEMIBOLD)
+    let peak: i64 = 1
+    for r in m.rows { for n in r.counts { peak = std.num.max<i64>(peak, n) } }
+    let name_w: f32 = 150.0
+    let fit = ((w - name_w - 34.0 - 70.0) / 62.0).to_u64()
+    let cols = std.num.min<u64>(m.xLabels.len(), std.num.max<u64>(fit, 3))
+    table(mut v, "grid", 42.0 * m.rows.len().to_f32() + (if m.xLabels.len() > cols { 38.0 } else { 16.0 })) { mut v =>
+        v.row("hdr", ui.Box { align: .Center, h: .Fixed(42.0), pad: ui.Insets.xy(16.0, 0.0), gap: 4.0 }) { mut v =>
+            th(mut v, "corner", axis_label(s, m.yAxis), .Fixed(name_w))
+            for c in 0..cols {
+                let st = v.style(ui.Style { text_align: .Some(.Center), ..font(11.5, MUTED, F_MED) })
+                v.text_box("h-$c", m.xLabels[c], .Fill, .Fixed(18.0), st)
             }
-            cell(mut v, "xtot", "TOTAL", .Fixed(60.0), 11.0, GOLD, ui.FACE_SEMIBOLD)
+            th_right(mut v, "sum", "Total", .Fixed(52.0))
         }
-        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
-            for r in 0..m.rows.len() {
-                let row = m.rows[r]
-                v.row_ix(r, ui.Box { align: .Center, h: .Fixed(40.0), pad: ui.Insets.xy(14.0, 0.0), gap: 6.0 }) { mut v =>
-                    cell(mut v, "yl", row.yLabel, .Fixed(150.0), 12.5, WHITE, ui.FACE_SEMIBOLD)
-                    for c in 0..max_cols {
-                        let cnt = if c < row.counts.len() { row.counts[c] } else { 0 }
-                        cell(mut v, "v-$c", if cnt > 0 { "$cnt" } else { "·" }, .Fill, 13.0, if cnt > 0 { MINT } else { MUTED }, ui.FACE_SEMIBOLD)
+        rule_line(mut v, "hl")
+        v.scroll("rows", ui.Box { h: .Fill, pad: ui.Insets.xy(16.0, 8.0), gap: 4.0 }) { mut v =>
+            for i in 0..m.rows.len() {
+                let r = m.rows[i]
+                v.row_ix(i, ui.Box { align: .Center, h: .Fixed(38.0), gap: 4.0 }) { mut v =>
+                    cell(mut v, "n", r.yLabel, .Fixed(name_w), 13.0, 0xe2e2e6, F_MED)
+                    for c in 0..cols {
+                        let n = if c < r.counts.len() { r.counts[c] } else { 0 }
+                        // Darker means fewer, on one hue; empty cells recede.
+                        let heat = if n <= 0 { rgb(0x1b1b1d) } else { blend(ACCENT, CARD, 0.20 + 0.65 * n.to_f32() / std.num.max<i64>(peak, 4).to_f32()) }
+                        let st = v.style(ui.Style { bg: .Some(heat), radius: 6.0 })
+                        v.row_at("c", c, ui.Box { style: st, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                            label(mut v, "n", if n > 0 { "$n" } else { "·" }, 13.0, if n > 0 { WHITE } else { FAINT }, F_MED)
+                        }
                     }
-                    cell(mut v, "rtot", "${row.total}", .Fixed(60.0), 13.0, GOLD, ui.FACE_SEMIBOLD)
+                    cell_right(mut v, "t", "${r.total}", .Fixed(52.0), 13.0, WHITE, F_MED)
                 }
-                rule_line(mut v, "sep-$r")
+            }
+            if m.xLabels.len() > cols {
+                label(mut v, "cut", tr(s, "${m.xLabels.len() - cols} more columns: widen the window.", "${m.xLabels.len() - cols} colonnes de plus : élargissez la fenêtre."), 12.0, MUTED, F_TEXT)
             }
         }
     }

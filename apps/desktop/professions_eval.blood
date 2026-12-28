@@ -32,7 +32,7 @@ priv struct TraitTreeStats {
     totalNodes: i64 = 0
 }
 
-priv fn clean_prof_name(raw: str) -> str {
+fn clean_prof_name(raw: str) -> str {
     let parts = raw.split("|")
     if !parts.is_empty() && !parts[0].is_empty() { parts[0].clone() } else { raw.clone() }
 }

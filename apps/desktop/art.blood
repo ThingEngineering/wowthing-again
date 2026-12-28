@@ -1,287 +1,59 @@
 namespace wowthing
 
-// Native vector artwork. All coordinates in the skyline use a 480 x 152 view box.
+// Vector icons and the brand mark, stroked by the Blood canvas.
 fn rgb(value: u32) -> ui.Color { ui.Color.from_rgb(value, 1.0) }
 
-priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
 
-priv fn stroke(mut c: ui.canvas.Ctx, x: f32, y: f32, x2: f32, y2: f32, width: f32, ink: ui.Color) {
-    c.line(pt(x, y), pt(x2, y2), ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
+fn trace_glyph(mut c: ui.canvas.Ctx, glyph: Glyph, size: f32, ink: ui.Color) {
+    let k = size / 2400.0
+    let pen = ui.canvas.StrokeStyle { width: std.num.max<f32>(1.15, size * 0.075), ink, caps: ui.CAP_ROUND }
+    let data = glyph_segments(glyph)
+    let at: [f32; 8] = [0.0; 8]
+    let op: u8 = 0
+    let n: u64 = 0
+    let value: i32 = 0
+    let sign: f32 = 1.0
+    let open = false
+    for i in 0..data.len() + 1 {
+        let b = if i < data.len() { data.byte(i) } else { 32u8 }
+        if b == 45u8 { sign = -1.0; continue }
+        if b >= 48u8 && b <= 57u8 {
+            value = value * 10 + (b - 48u8).to_i32()
+            open = true
+            continue
+        }
+        if b > 64u8 { op = b; n = 0; continue }
+        if !open || n >= 8 { continue }
+        at[n] = value.to_f32() * sign * k
+        n += 1
+        value = 0
+        sign = 1.0
+        open = false
+        if op == 76u8 && n == 4 {
+            c.line(pt(at[0], at[1]), pt(at[2], at[3]), pen)
+        } else if op == 67u8 && n == 8 {
+            c.cubic_bezier(pt(at[0], at[1]), pt(at[2], at[3]), pt(at[4], at[5]), pt(at[6], at[7]), pen)
+        } else if op == 79u8 && n == 3 {
+            c.arc(pt(at[0], at[1]), at[2], 0.0, 6.28318, pen)
+        }
+    }
 }
 
-priv fn star(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
-    stroke(mut c, x - r * 0.65, y, x + r * 0.65, y, 1.1, ink)
-    stroke(mut c, x, y - r, x, y + r, 1.1, ink)
+fn icon(mut v: ui.View<Msg>, key: str, glyph: Glyph, color: u32, size: f32) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c => trace_glyph(mut c, glyph, size, rgb(color)) }
 }
 
-fn compass(mut c: ui.canvas.Ctx) {
-    let light = rgb(0x9bffe1)
-    let shade = rgb(0x36bca9)
-    c.arc(pt(17.0, 17.0), 12.0, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 1.35, ink: shade })
+// Four-point compass star on a dark tile, drawn for a 30 pt box.
+fn brand_mark(mut c: ui.canvas.Ctx) {
+    let mid = pt(15.0, 15.0)
+    let bright = rgb(0xffffff)
+    let shade = rgb(0x9c9ca3)
     for i in 0..4u64 {
-        let a = i.to_f32() * 1.570796
-        let peak = pt(17.0 + 17.0 * std.f32.sin(a), 17.0 - 17.0 * std.f32.cos(a))
-        let base = pt(17.0 + 4.0 * std.f32.sin(a), 17.0 - 4.0 * std.f32.cos(a))
-        c.tri_solid(peak, base, base.rotate(pt(17.0, 17.0), 1.570796), light, 0)
-        c.tri_solid(peak, base, base.rotate(pt(17.0, 17.0), -1.570796), shade, 0)
-    }
-}
-
-fn magnifier(mut c: ui.canvas.Ctx) {
-    let ink = rgb(0x95a6ba)
-    c.arc(pt(6.5, 6.5), 4.8, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 1.6, ink })
-    stroke(mut c, 10.1, 10.1, 14.0, 14.0, 1.7, ink)
-}
-
-priv fn ridge(mut c: ui.canvas.Ctx, heights: [f32], ink: ui.Color, low: ui.Color) {
-    let step = 480.0 / (heights.len - 1).to_f32()
-    for i in 1..heights.len {
-        let right = i.to_f32() * step
-        let left = right - step
-        let a = pt(left, heights[i - 1])
-        let b = pt(right, heights[i])
-        c.tri(a, b, pt(left, 152.0), ink, ink, low, 0)
-        c.tri(pt(left, 152.0), b, pt(right, 152.0), low, ink, low, 0)
-    }
-}
-
-priv fn tower(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, ink: ui.Color) {
-    let a = pt(x - w, y)
-    let b = pt(x + w, y)
-    c.tri_solid(a, b, pt(x, y - w * 4.6), ink, 0)
-    c.tri_solid(a, b, pt(x - w, 121.0), ink, 0)
-    c.tri_solid(b, pt(x - w, 121.0), pt(x + w, 121.0), ink, 0)
-    stroke(mut c, x, y + 3.0, x, y + w, 1.4, rgb(0xfde5a4))
-}
-
-fn skyline(mut c: ui.canvas.Ctx) {
-    let edge = rgb(0x172b40)
-    let zenith = rgb(0x12425c)
-    let horizon = rgb(0x45bba9)
-    let top = pt(270.0, 0.0)
-    let bottom = pt(270.0, 152.0)
-    c.tri(pt(0.0, 0.0), top, bottom, edge, zenith, horizon, 0)
-    c.tri(pt(0.0, 0.0), pt(0.0, 152.0), bottom, edge, edge, horizon, 0)
-    c.tri(top, bottom, pt(480.0, 0.0), zenith, horizon, rgb(0x192748), 0)
-    c.tri(bottom, pt(480.0, 0.0), pt(480.0, 152.0), horizon, rgb(0x192748), rgb(0x3c7396), 0)
-    let moon = pt(281.0, 67.0)
-    for i in 0..28u64 {
-        let a = i.to_f32() * 0.22439948
-        let b = a + 0.22439948
-        c.tri_solid(moon, pt(moon.x + 39.0 * std.f32.cos(a), moon.y + 39.0 * std.f32.sin(a)),
-            pt(moon.x + 39.0 * std.f32.cos(b), moon.y + 39.0 * std.f32.sin(b)), rgb(0xbbf8df), 0)
-    }
-    for i in 0..2u64 {
-        c.arc(moon, 47.0 + i.to_f32() * 8.0, 3.5, 5.94, ui.canvas.StrokeStyle {
-            width: 0.8, ink: ui.Color.from_rgb(0xa6ffe1, 0.37)
-        })
-    }
-    for i in 0..42u64 {
-        let x = 25.0 + ((i * 181 + 37) % 440).to_f32()
-        let y = 8.0 + ((i * i * 19 + 79 * i) % 58).to_f32()
-        if x < 226.0 || x > 336.0 {
-            stroke(mut c, x, y, x + 0.4, y, 1.1, ui.Color.from_rgb(0xc8f8ff, 0.6))
-        }
-    }
-    star(mut c, 199.0, 31.0, 4.0, rgb(0xd0ffff))
-    star(mut c, 351.0, 19.0, 3.0, rgb(0xe4fffb))
-    star(mut c, 108.0, 47.0, 2.8, rgb(0xd0ffff))
-    star(mut c, 274.0, 12.0, 3.0, rgb(0xe4fffb))
-    ridge(mut c, [120.0, 106.0, 96.0, 63.0, 79.0, 58.0, 75.0, 85.0, 63.0, 79.0, 53.0, 90.0, 66.0],
-        rgb(0x47959e), rgb(0x325379))
-    ridge(mut c, [123.0, 106.0, 115.0, 96.0, 76.0, 108.0, 88.0, 101.0, 94.0, 86.0, 61.0, 72.0, 46.0],
-        rgb(0x26546f), rgb(0x163951))
-    let night = rgb(0x11283f)
-    tower(mut c, 355.0, 80.0, 4.0, night)
-    tower(mut c, 369.0, 66.0, 6.0, night)
-    tower(mut c, 383.0, 53.0, 8.0, night)
-    tower(mut c, 399.0, 72.0, 5.0, night)
-    tower(mut c, 411.0, 81.0, 4.0, night)
-    ridge(mut c, [135.0, 118.0, 114.0, 131.0, 116.0, 121.0, 140.0, 128.0, 112.0, 86.0, 79.0, 99.0, 78.0],
-        night, rgb(0x0c1e34))
-    for i in 0..8u64 {
-        let x = if i < 4 { 85.0 + 18.0 * i.to_f32() } else { 350.0 + 17.0 * i.to_f32() }
-        let y = if i < 4 { 109.0 } else { 68.0 }
-        let top_y = y - ((i * 31) % 30).to_f32()
-        for j in 0..5u64 {
-            let span = 4.0 + 2.0 * j.to_f32()
-            let h = top_y + 7.0 * j.to_f32()
-            stroke(mut c, x, h, x - span, h + 12.0, 3.0, night)
-            stroke(mut c, x, h, x + span, h + 12.0, 3.0, night)
-        }
-        stroke(mut c, x, top_y + 3.0, x, top_y + 43.0, 4.0, night)
-    }
-}
-
-@derive(Copy, Eq)
-enum Glyph {
-    People, Key, Time, Gold, Split, Upload, Refresh, Folder, Guild,
-    Sparkle, Check, Grid, Star, Book, Trophy, Bag, Tag, Cloud, Sliders
-}
-
-fn icon(mut v: ui.View<Msg>, key: str, glyph: Glyph, color: u32) {
-    v.canvas_static(key, ui.Size { w: 18.0, h: 18.0 }) { mut c =>
-        let ink = rgb(color)
-        let pen = ui.canvas.StrokeStyle { width: 1.4, ink, caps: ui.CAP_ROUND }
-        match glyph {
-            .People => {
-                c.arc(pt(6.7, 5.8), 3.0, 0.0, 6.28318, pen)
-                c.quad_bezier(pt(1.4, 15.4), pt(1.4, 10.9), pt(6.7, 10.9), pen)
-                c.quad_bezier(pt(6.7, 10.9), pt(12.0, 10.9), pt(12.0, 15.4), pen)
-                c.arc(pt(11.9, 5.8), 2.8, -1.32, 1.32, pen)
-                c.quad_bezier(pt(13.4, 11.1), pt(16.5, 11.7), pt(16.5, 15.4), pen)
-            }
-            .Key => {
-                c.arc(pt(12.0, 6.0), 4.1, 0.0, 6.28318, pen)
-                c.line(pt(9.0, 9.0), pt(2.0, 16.0), pen)
-                c.line(pt(2.0, 16.0), pt(2.0, 12.5), pen)
-                c.line(pt(5.3, 12.7), pt(5.3, 10.3), pen)
-            }
-            .Time => {
-                c.arc(pt(9.0, 9.0), 6.8, 0.0, 6.28318, pen)
-                c.line(pt(9.0, 5.0), pt(9.0, 9.2), pen)
-                c.line(pt(9.0, 9.2), pt(11.7, 11.3), pen)
-            }
-            .Gold => {
-                c.arc(pt(9.0, 9.0), 7.0, 0.0, 6.28318, pen)
-                c.line(pt(9.0, 5.0), pt(5.8, 9.0), pen)
-                c.line(pt(5.8, 9.0), pt(9.0, 13.0), pen)
-                c.line(pt(9.0, 13.0), pt(12.2, 9.0), pen)
-                c.line(pt(12.2, 9.0), pt(9.0, 5.0), pen)
-            }
-            .Split => {
-                c.line(pt(2.0, 3.0), pt(16.0, 3.0), pen)
-                c.line(pt(16.0, 3.0), pt(16.0, 15.0), pen)
-                c.line(pt(16.0, 15.0), pt(2.0, 15.0), pen)
-                c.line(pt(2.0, 15.0), pt(2.0, 3.0), pen)
-                c.line(pt(7.0, 3.0), pt(7.0, 15.0), pen)
-            }
-            .Upload => {
-                c.line(pt(2.0, 12.0), pt(2.0, 15.0), pen)
-                c.line(pt(2.0, 15.0), pt(16.0, 15.0), pen)
-                c.line(pt(16.0, 15.0), pt(16.0, 12.0), pen)
-                c.line(pt(9.0, 2.0), pt(9.0, 11.0), pen)
-                c.line(pt(5.0, 6.0), pt(9.0, 2.0), pen)
-                c.line(pt(9.0, 2.0), pt(13.0, 6.0), pen)
-            }
-            .Refresh => {
-                c.arc(pt(9.0, 9.0), 6.5, 0.1, 5.6, pen)
-                c.line(pt(14.1, 1.7), pt(14.1, 5.6), pen)
-                c.line(pt(14.1, 5.6), pt(10.3, 5.6), pen)
-            }
-            .Folder => {
-                c.line(pt(1.7, 3.0), pt(1.7, 14.8), pen)
-                c.line(pt(1.7, 14.8), pt(16.3, 14.8), pen)
-                c.line(pt(16.3, 14.8), pt(16.3, 5.4), pen)
-                c.line(pt(16.3, 5.4), pt(8.7, 5.4), pen)
-                c.line(pt(8.7, 5.4), pt(6.6, 3.0), pen)
-                c.line(pt(6.6, 3.0), pt(1.7, 3.0), pen)
-            }
-            .Guild => {
-                c.line(pt(2.8, 3.4), pt(9.0, 1.8), pen)
-                c.line(pt(9.0, 1.8), pt(15.2, 3.4), pen)
-                c.quad_bezier(pt(2.8, 3.4), pt(1.7, 13.0), pt(9.0, 16.2), pen)
-                c.quad_bezier(pt(15.2, 3.4), pt(16.3, 13.0), pt(9.0, 16.2), pen)
-                star(mut c, 9.0, 8.0, 2.8, ink)
-            }
-            .Sparkle => {
-                c.line(pt(9.0, 1.8), pt(10.9, 7.1), pen)
-                c.line(pt(10.9, 7.1), pt(16.2, 9.0), pen)
-                c.line(pt(16.2, 9.0), pt(10.9, 10.9), pen)
-                c.line(pt(10.9, 10.9), pt(9.0, 16.2), pen)
-                c.line(pt(9.0, 16.2), pt(7.1, 10.9), pen)
-                c.line(pt(7.1, 10.9), pt(1.8, 9.0), pen)
-                c.line(pt(1.8, 9.0), pt(7.1, 7.1), pen)
-                c.line(pt(7.1, 7.1), pt(9.0, 1.8), pen)
-            }
-            .Check => {
-                c.line(pt(2.4, 3.0), pt(15.6, 3.0), pen)
-                c.line(pt(15.6, 3.0), pt(15.6, 15.0), pen)
-                c.line(pt(15.6, 15.0), pt(2.4, 15.0), pen)
-                c.line(pt(2.4, 15.0), pt(2.4, 3.0), pen)
-                c.line(pt(5.4, 9.2), pt(7.8, 11.7), pen)
-                c.line(pt(7.8, 11.7), pt(12.8, 6.4), pen)
-            }
-            .Grid => {
-                c.line(pt(2.5, 2.5), pt(7.5, 2.5), pen)
-                c.line(pt(7.5, 2.5), pt(7.5, 7.5), pen)
-                c.line(pt(7.5, 7.5), pt(2.5, 7.5), pen)
-                c.line(pt(2.5, 7.5), pt(2.5, 2.5), pen)
-                c.line(pt(10.5, 2.5), pt(15.5, 2.5), pen)
-                c.line(pt(15.5, 2.5), pt(15.5, 7.5), pen)
-                c.line(pt(15.5, 7.5), pt(10.5, 7.5), pen)
-                c.line(pt(10.5, 7.5), pt(10.5, 2.5), pen)
-                c.line(pt(2.5, 10.5), pt(7.5, 10.5), pen)
-                c.line(pt(7.5, 10.5), pt(7.5, 15.5), pen)
-                c.line(pt(7.5, 15.5), pt(2.5, 15.5), pen)
-                c.line(pt(2.5, 15.5), pt(2.5, 10.5), pen)
-                c.line(pt(10.5, 10.5), pt(15.5, 10.5), pen)
-                c.line(pt(15.5, 10.5), pt(15.5, 15.5), pen)
-                c.line(pt(15.5, 15.5), pt(10.5, 15.5), pen)
-                c.line(pt(10.5, 15.5), pt(10.5, 10.5), pen)
-            }
-            .Star => {
-                c.line(pt(9.0, 2.0), pt(11.1, 6.7), pen)
-                c.line(pt(11.1, 6.7), pt(16.2, 7.3), pen)
-                c.line(pt(16.2, 7.3), pt(12.4, 10.8), pen)
-                c.line(pt(12.4, 10.8), pt(13.4, 15.8), pen)
-                c.line(pt(13.4, 15.8), pt(9.0, 13.2), pen)
-                c.line(pt(9.0, 13.2), pt(4.6, 15.8), pen)
-                c.line(pt(4.6, 15.8), pt(5.6, 10.8), pen)
-                c.line(pt(5.6, 10.8), pt(1.8, 7.3), pen)
-                c.line(pt(1.8, 7.3), pt(6.9, 6.7), pen)
-                c.line(pt(6.9, 6.7), pt(9.0, 2.0), pen)
-            }
-            .Book => {
-                c.line(pt(2.5, 3.0), pt(8.8, 3.0), pen)
-                c.line(pt(8.8, 3.0), pt(8.8, 15.0), pen)
-                c.line(pt(8.8, 15.0), pt(2.5, 15.0), pen)
-                c.line(pt(2.5, 15.0), pt(2.5, 3.0), pen)
-                c.line(pt(9.2, 3.0), pt(15.5, 3.0), pen)
-                c.line(pt(15.5, 3.0), pt(15.5, 15.0), pen)
-                c.line(pt(15.5, 15.0), pt(9.2, 15.0), pen)
-            }
-            .Trophy => {
-                c.line(pt(4.5, 3.0), pt(13.5, 3.0), pen)
-                c.line(pt(4.5, 3.0), pt(5.5, 9.2), pen)
-                c.line(pt(13.5, 3.0), pt(12.5, 9.2), pen)
-                c.line(pt(5.5, 9.2), pt(12.5, 9.2), pen)
-                c.line(pt(9.0, 9.2), pt(9.0, 14.5), pen)
-                c.line(pt(5.5, 14.8), pt(12.5, 14.8), pen)
-                c.line(pt(2.4, 4.2), pt(4.6, 4.2), pen)
-                c.line(pt(2.4, 4.2), pt(3.2, 7.6), pen)
-                c.line(pt(13.4, 4.2), pt(15.6, 4.2), pen)
-                c.line(pt(15.6, 4.2), pt(14.8, 7.6), pen)
-            }
-            .Bag => {
-                c.line(pt(3.2, 6.2), pt(14.8, 6.2), pen)
-                c.line(pt(14.8, 6.2), pt(15.6, 15.5), pen)
-                c.line(pt(15.6, 15.5), pt(2.4, 15.5), pen)
-                c.line(pt(2.4, 15.5), pt(3.2, 6.2), pen)
-                c.arc(pt(9.0, 6.0), 3.1, 3.14, 6.28318, pen)
-            }
-            .Tag => {
-                c.line(pt(2.5, 9.2), pt(9.2, 2.5), pen)
-                c.line(pt(9.2, 2.5), pt(15.5, 2.5), pen)
-                c.line(pt(15.5, 2.5), pt(15.5, 8.8), pen)
-                c.line(pt(15.5, 8.8), pt(8.8, 15.5), pen)
-                c.line(pt(8.8, 15.5), pt(2.5, 9.2), pen)
-                c.arc(pt(12.2, 5.8), 1.2, 0.0, 6.28318, pen)
-            }
-            .Cloud => {
-                c.arc(pt(7.2, 8.4), 3.6, 2.6, 6.1, pen)
-                c.arc(pt(11.4, 9.2), 2.8, 4.4, 1.5, pen)
-                c.line(pt(4.2, 12.0), pt(13.8, 12.0), pen)
-                c.line(pt(9.0, 12.0), pt(9.0, 15.8), pen)
-            }
-            .Sliders => {
-                c.line(pt(2.5, 4.8), pt(15.5, 4.8), pen)
-                c.arc(pt(6.2, 4.8), 1.7, 0.0, 6.28318, pen)
-                c.line(pt(2.5, 9.2), pt(15.5, 9.2), pen)
-                c.arc(pt(11.8, 9.2), 1.7, 0.0, 6.28318, pen)
-                c.line(pt(2.5, 13.6), pt(15.5, 13.6), pen)
-                c.arc(pt(7.8, 13.6), 1.7, 0.0, 6.28318, pen)
-            }
-        }
+        let turn = i.to_f32() * 1.570796
+        let peak = pt(15.0, 5.0).rotate(mid, turn)
+        let base = pt(17.3, 12.7).rotate(mid, turn)
+        c.tri_solid(peak, base, mid, bright, 0)
+        c.tri_solid(peak, pt(12.7, 12.7).rotate(mid, turn), mid, shade, 0)
     }
 }

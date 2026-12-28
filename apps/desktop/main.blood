@@ -12,6 +12,7 @@ priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.
     let previous = if s.library.rows.is_empty() { "" } else { s.library.rows[s.selected].guid.clone() }
     s.library = move library
     s.modified = modified
+    s.demo = false
     s.warning = ""
     s.selected = 0
     for i in 0..s.library.rows.len() {
@@ -128,13 +129,17 @@ priv fn execute_sync_action(mut s: State, act: SyncAction)
     if ok {
         s.sync_status = move msg_ok
         s.sync_error = ""
-        if !s.demo {
-            let lib_opt: Option<Library> = try restore(root)
-            if lib_opt is .Some(lib) && !lib.rows.is_empty() {
-                enrich_library(root, mut lib)
-                s.library = move lib
-            }
+        let lib_opt: Option<Library> = try restore(root)
+        if lib_opt is .Some(lib) && !lib.rows.is_empty() {
+            enrich_library(root, mut lib)
+            s.library = move lib
+            s.selected = 0
+        } else if s.demo {
+            // Real figures replace the sample; its characters must not sit beside them.
+            s.library = Library {}
+            s.visible = []
         }
+        s.demo = false
         load_roster_meta(mut s)
         invalidate_caches(mut s)
         filter_rows(mut s)
@@ -170,7 +175,7 @@ priv fn toggle_vec_str(mut xs: Vec<str>, val: str) {
 priv fn parse_page_arg(name: str) -> Option<Page> {
     match name.lower() {
         "roster" | "characters" => .Some(.Roster)
-        "everything" => .Some(.Everything)
+        "everything" | "dashboard" | "home" => .Some(.Everything)
         "tasks" | "progress" => .Some(.Tasks)
         "matrix" => .Some(.Matrix)
         "collections" => .Some(.Collections)
@@ -181,6 +186,39 @@ priv fn parse_page_arg(name: str) -> Option<Page> {
         "settings" => .Some(.Settings)
         _ => .None
     }
+}
+
+// Page names that also pick a tab, for --page.
+priv fn open_tab(mut s: State, name: str) -> bool {
+    match name {
+        "gear" | "keys" | "reputations" => {
+            s.page = .Roster
+            s.char_tab = match name { "gear" => .Gear, "keys" => .Mythic, _ => .Progress }
+        }
+        "sets" => { s.page = .Tasks; s.cache.tasks.tab = .ProgressSets }
+        "vendors" | "zones" | "world-quests" => {
+            s.page = .World
+            s.cache.world.tab = match name { "vendors" => .Vendors, "zones" => .Zones, _ => .WorldQuests }
+        }
+        "spare-pets" => { s.page = .Auctions; s.cache.auctions.tab = .ExtraPets }
+        _ => return false
+    }
+    true
+}
+
+// --size 1280x800, clamped to what the layout supports.
+priv fn window_size(args: Vec<str>) -> (f32, f32) {
+    for i in 0..args.len() {
+        if args[i] != "--size" || i + 1 >= args.len() { continue }
+        let parts = args[i + 1].split("x")
+        if parts.len() != 2 { continue }
+        let w: Option<i64> = try std.num.parse_i64(parts[0])
+        let h: Option<i64> = try std.num.parse_i64(parts[1])
+        if w is .Some(a) && h is .Some(b) {
+            return (std.num.clamp<i64>(a, 900, 3840).to_f32(), std.num.clamp<i64>(b, 600, 2160).to_f32())
+        }
+    }
+    (1440.0, 900.0)
 }
 
 priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Host } {
@@ -211,6 +249,39 @@ priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Hos
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, ui.desktop.Host } {
     match move msg {
+        .Idle => {}
+        .DismissNotice => { s.warning = ""; s.sync_status = ""; s.sync_error = "" }
+        .ClosePromo => s.promo_closed = true
+        .LoadSummary => load_everything(mut s, true)
+        .SetHomeRange(days) => { s.cache.home.range = days; load_home(mut s) }
+        .OpenCharacter(guid) => {
+            s.importing = false
+            s.palette = false
+            s.page = .Roster
+            s.section = .All
+            s.search = ""
+            filter_rows(mut s)
+            for i in 0..s.library.rows.len() { if s.library.rows[i].guid == guid { s.selected = i } }
+            ensure_page_loaded(mut s)
+        }
+        .OpenPalette => {
+            s.palette = true
+            s.palette_query = ""
+            s.palette_at = 0
+            cmds.focus(ui.key("frame").child("palette").child("sheet").child("q").child("input"))
+        }
+        .ClosePalette => s.palette = s.headless_lock
+        .PaletteQuery(text) => { s.palette_query = move text; s.palette_at = 0 }
+        .PaletteMove(step) => {
+            let n = palette_items(s).len().to_i64()
+            if n > 0 { s.palette_at = ((s.palette_at.to_i64() + step + n) % n).to_u64() }
+        }
+        .PaletteRun(at) => {
+            let items = palette_items(s)
+            if !s.palette || s.headless_lock || at >= items.len() { return move cmds }
+            s.palette = false
+            return on(mut s, items[at].msg.clone(), move cmds)
+        }
         .Tick => {
             let now = clock_seconds()
             if now / 60 != s.now / 60 { s.now = now; filter_rows(mut s) }
@@ -235,7 +306,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             match try sync_file(mut s, file) {
                 .Ok(_) => {
                     s.importing = false
-                    s.page = .Roster
+                    s.page = .Everything
                     s.search = ""
                     s.section = .All
                     filter_rows(mut s)
@@ -265,6 +336,15 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Search(text) => { s.search = move text; filter_rows(mut s) }
         .Clear => { s.search = ""; s.section = .All; filter_rows(mut s) }
         .Order(by) => {
+            if s.page != .Roster {
+                // From a dashboard figure: the whole warband, highest first.
+                s.page = .Roster
+                s.section = .All
+                s.search = ""
+                s.descending = by == .Name
+                s.sort = by
+                ensure_page_loaded(mut s)
+            }
             s.descending = if s.sort == by { !s.descending } else { by != .Name }
             s.sort = by
             filter_rows(mut s)
@@ -440,6 +520,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .TogglePinChar(guid) => { toggle_vec_str(mut s.settings.pinnedCharacters, guid); persist_settings(mut s) }
         .ResetSettings => { s.settings = LocalSettings {}; persist_settings(mut s) }
     }
+    if s.cache.everything.pending && !s.cache.everything.queued {
+        // Draw first, recount after: the page never waits for the catalog.
+        s.cache.everything.queued = true
+        cmds.after(std.time.millis(40), .LoadSummary)
+    }
     move cmds
 }
 
@@ -463,13 +548,19 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
             refresh(mut s, true)
         }
     }
-    if s.library.rows.is_empty() { s.library = sample(s.now) }
+    load_data_status(mut s)
+    let known = s.cache.status
+    if s.library.rows.is_empty() && !known.catalogPresent && known.bnetAccountChars == 0 { s.demo = true }
+    if s.demo { s.library = demo_library(s.now) }
+    s.page = .Everything
     // Optional --page PAGE flag (supports jumping directly to any section or headless rendering)
     let has_headless = args.contains("--headless-render")
     for i in 0..args.len() {
         if args[i] == "--page" && i + 1 < args.len() {
             let p = args[i + 1].lower()
             if p == "sync" { s.importing = true; s.headless_lock = has_headless }
+            else if p == "search" { s.palette = true; s.headless_lock = has_headless }
+            else if open_tab(mut s, p) { s.headless_lock = has_headless }
             else if parse_page_arg(p) is .Some(pg) {
                 s.page = pg
                 if p == "achievements" { s.cache.metaPage.tab = .Achievements }
@@ -478,9 +569,10 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
         }
     }
     load_roster_meta(mut s)
-    load_data_status(mut s)
+    if s.demo { load_data_status(mut s) }
     filter_rows(mut s)
     ensure_page_loaded(mut s)
+    if has_headless && s.cache.everything.pending { load_everything(mut s, true) }
     move s
 }
 
@@ -1338,7 +1430,7 @@ pub fn main() -> u8 {
             if args[0] == "--help" || args.len() < 2 || args.len() > 3 || !topics().contains(args[1]) {
                 let names = std.text.join(topics(), ", ")
                 std.sys.Stdio.eprintln("""
-                    wowthing [PATH] [--fr|--en] [--demo]
+                    wowthing [PATH] [--fr|--en] [--demo] [--page NAME] [--size WxH]
                     wowthing --import PATH
                     wowthing --report TOPIC [NAME|GUID|ACCOUNT]
                     wowthing --site PATH [TOPIC | matrix X Y] [--settings FILE]
@@ -1396,12 +1488,17 @@ pub fn main() -> u8 {
             return 0
         }
         let state = start(args)
+        let (width, height) = window_size(args)
         provide { ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
-            let win = ui.Window.open(1280.0, 800.0, "WoWthing Desktop", .Dark, .Standard {})
+            let win = ui.Window.open(width, height, "WoWthing Desktop", .Dark, .Standard {})
             if !win.is_open() { std.sys.Stdio.eprintln("Cannot open a native window."); return 2 }
             defer win.close()
-            let _ = win.set_min_size(820.0, 580.0)
-            let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
+            let _ = win.set_min_size(900.0, 600.0)
+            install_fonts(mut win, state_root(state)) catch {
+                std.Malformed { .. } => std.sys.Stdio.eprintln("The embedded fonts are damaged; using the system font.")
+                std.sys.IoError { .. } => std.sys.Stdio.eprintln("Cannot save the interface fonts in the data folder; using the system font.")
+            }
+            let scene = ui.Scene.open<Msg>(8192, width, height)
             ui.dispatch_with(mut scene, mut state, .Tick, draw, on)
             win.run_with(mut scene, mut state, 16, draw, on)
         }

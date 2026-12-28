@@ -1,6 +1,6 @@
 namespace wowthing
 
-// System pages: Unified Sync & Sources (Collector + Battle.net OAuth + One-Click Sync) and Settings.
+// Data sources and settings.
 
 fn path_msg(move str_value: str) -> Msg { .Path(move str_value) }
 fn bnet_id_msg(move v: str) -> Msg { .BnetIdInput(move v) }
@@ -8,269 +8,264 @@ fn bnet_secret_msg(move v: str) -> Msg { .BnetSecretInput(move v) }
 fn bnet_redirect_msg(move v: str) -> Msg { .BnetRedirectInput(move v) }
 fn bnet_cb_msg(move v: str) -> Msg { .BnetCallbackInput(move v) }
 
-priv fn health_tile(mut v: ui.View<Msg>, key: str, title: str, value: str, ok: bool) {
-    let st = panel_subtle(mut v)
-    v.col(key, ui.Box { style: st, gap: 4.0, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
-        v.row("top", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-            dot(mut v, "d", if ok { MINT } else { GOLD }, 7.0)
-            cell(mut v, "t", title, .Fill, 11.5, SOFT, ui.FACE_SEMIBOLD)
+struct SourceRow {
+    key: str
+    glyph: Glyph
+    name: str
+    detail: str
+    state: str
+    ok: bool
+    msg: Option<Msg> = .None
+}
+
+priv fn source_rows(s: State) -> Vec<SourceRow> {
+    let st = s.cache.status
+    let never = tr(s, "Not synced", "Non synchronisé")
+    [
+        SourceRow {
+            key: "lua", glyph: .Folder, name: "WoWthing Collector", ok: st.collectorPresent,
+            detail: tr(s, "Bags, gold, keys and quests from the addon", "Sacs, or, clés et quêtes relevés par l’addon"),
+            state: if st.collectorPresent { tr(s, "${st.collectorChars} characters", "${st.collectorChars} personnages") } else { tr(s, "Not imported", "Non importé") },
+        },
+        SourceRow {
+            key: "cat", glyph: .Book, name: tr(s, "Public catalog", "Catalogue public"), ok: st.catalogPresent && st.catalogFiles >= 10,
+            detail: tr(s, "Names, sets, vendors and achievements", "Noms, ensembles, marchands et hauts faits"),
+            state: if st.catalogPresent { "${st.catalogLocale} · ${st.catalogFiles}/10" } else { move never.clone() }, msg: .Some(.TriggerSync(.Catalog)),
+        },
+        SourceRow {
+            key: "acc", glyph: .Person, name: tr(s, "Battle.net account", "Compte Battle.net"), ok: st.bnetAccountChars > 0,
+            detail: tr(s, "Mounts, pets, toys and the character list", "Montures, mascottes, jouets et liste des personnages"),
+            state: if st.bnetAccountChars > 0 { tr(s, "${st.bnetAccountChars} characters", "${st.bnetAccountChars} personnages") } else { move never.clone() }, msg: .Some(.TriggerSync(.BnetAccount)),
+        },
+        SourceRow {
+            key: "chars", glyph: .People, name: tr(s, "Character profiles", "Fiches des personnages"), ok: st.bnetSyncedChars > 0,
+            detail: tr(s, "Gear, reputations, professions and raids", "Équipement, réputations, métiers et raids"),
+            state: if st.bnetSyncedChars > 0 { tr(s, "${st.bnetSyncedChars} complete", "${st.bnetSyncedChars} complètes") } else { move never.clone() }, msg: .Some(.TriggerSync(.BnetChars)),
+        },
+        SourceRow {
+            key: "world", glyph: .Globe, name: tr(s, "World and WoW Token", "Monde et jeton WoW"), ok: st.worldSynced,
+            detail: tr(s, "World quests, delves and token price", "Expéditions, gouffres et prix du jeton"),
+            state: if st.worldSynced && st.tokenGold > 0 { tr(s, "${grouped(s, st.tokenGold)} g", "${grouped(s, st.tokenGold)} po") } else if st.worldSynced { tr(s, "Synced", "Synchronisé") } else { move never.clone() },
+            msg: .Some(.TriggerSync(.World)),
+        },
+        SourceRow {
+            key: "auc", glyph: .Gavel, name: tr(s, "Auction house", "Hôtel des ventes"), ok: st.auctionMarkets > 0,
+            detail: tr(s, "Prices on your realms", "Prix relevés sur vos royaumes"),
+            state: if st.auctionMarkets > 0 { tr(s, "${st.auctionMarkets} markets · ${grouped(s, st.auctionItems)} items", "${st.auctionMarkets} marchés · ${grouped(s, st.auctionItems)} objets") } else { move never.clone() },
+            msg: .Some(.TriggerSync(.Auctions)),
+        },
+        SourceRow {
+            key: "med", glyph: .Image, name: "Portraits", ok: st.mediaFiles > 0,
+            detail: tr(s, "Character portraits kept on this computer", "Portraits gardés sur cet ordinateur"),
+            state: if st.mediaFiles > 0 { tr(s, "${st.mediaFiles} files", "${st.mediaFiles} fichiers") } else { move never.clone() }, msg: .Some(.TriggerSync(.Media)),
+        },
+    ]
+}
+
+priv fn section_card(mut v: ui.View<Msg>, key: str, title: str, text: str, body: |mut ui.View<Msg>| -> ()) {
+    let st = card(mut v)
+    v.col(key, ui.Box { style: st, gap: 14.0, pad: ui.Insets { left: 20.0, right: 20.0, top: 16.0, bottom: 20.0 } }) { mut v =>
+        v.col("h", ui.Box { gap: 3.0 }) { mut v =>
+            label(mut v, "t", title, 15.0, WHITE, F_SEMI)
+            if !text.is_empty() { label(mut v, "d", text, 13.0, MUTED, F_TEXT) }
         }
-        cell(mut v, "v", value, .Fill, 13.0, WHITE, ui.FACE_MEDIUM)
+        body(mut v)
     }
 }
 
-fn draw_sync_page(s: State, mut v: ui.View<Msg>, _w: f32) {
-    let st = s.cache.status
-    v.scroll("sync-scroll", ui.Box { h: .Fill, gap: 12.0 }) { mut v =>
-        // Status banner if active or completed
-        if s.sync_busy {
-            let bst = v.style(ui.Style {
-                bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(GOLD), 0.14)),
-                border: .Some(rgb(GOLD)), border_w: 1.0, radius: 9.0
-            })
-            v.row("busy-banner", ui.Box { style: bst, align: .Center, gap: 10.0, pad: ui.Insets.all(14.0) }) { mut v =>
-                dot(mut v, "d", GOLD, 9.0)
-                cell(mut v, "m", s.sync_status, .Fill, 13.5, GOLD, ui.FACE_SEMIBOLD)
-            }
-        } else if !s.sync_status.is_empty() {
-            let ost = v.style(ui.Style {
-                bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(MINT), 0.12)),
-                border: .Some(rgb(MINT)), border_w: 1.0, radius: 9.0
-            })
-            v.row("ok-banner", ui.Box { style: ost, align: .Center, gap: 10.0, pad: ui.Insets.all(12.0) }) { mut v =>
-                dot(mut v, "d", MINT, 8.0)
-                cell(mut v, "m", s.sync_status, .Fill, 13.0, MINT, ui.FACE_MEDIUM)
-            }
+priv fn sources_card(s: State, mut v: ui.View<Msg>, wide: bool) {
+    let rows = source_rows(s)
+    let ready: i64 = 0
+    for r in rows { if r.ok { ready += 1 } }
+    let st = card(mut v)
+    v.col("sources", ui.Box { style: st }) { mut v =>
+        v.row("h", ui.Box { align: .Center, h: .Fixed(58.0), gap: 14.0, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            label(mut v, "t", tr(s, "Sources", "Sources"), 15.0, WHITE, F_SEMI)
+            v.space()
+            label(mut v, "n", tr(s, "$ready of ${rows.len()} ready", "$ready sur ${rows.len()} prêtes"), 12.5, MUTED, F_TEXT)
+            block_bar(mut v, "b", ready, rows.len().to_i64(), if ready == rows.len().to_i64() { GREEN } else { BLUE }, 140.0)
         }
-        if !s.sync_error.is_empty() {
-            cell(mut v, "serr", s.sync_error, .Fill, 13.0, CORAL, ui.FACE_MEDIUM)
-        }
-
-        // 1. Live Data Health & One-Click Sync Bar
-        let health_card = panel(mut v)
-        v.col("health-card", ui.Box { style: health_card, pad: ui.Insets.all(15.0), gap: 10.0 }) { mut v =>
-            v.row("h", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                cell(mut v, "title", tr(s, "Local Data Health & Synchronization", "État des données locales & Synchronisation"), .Fill, 17.0, WHITE, ui.FACE_SEMIBOLD)
-                action_pill(mut v, "sync-all", tr(s, "Sync Everything", "Tout synchroniser"), true, .TriggerSync(.All))
-            }
-            v.row("tiles-1", ui.Box { gap: 10.0 }) { mut v =>
-                health_tile(mut v, "ht-col", "Collector Lua",
-                    if st.collectorPresent { "${st.collectorChars} ${tr(s, "characters", "personnages")}" } else { tr(s, "Not imported", "Non importé") },
-                    st.collectorPresent)
-                health_tile(mut v, "ht-cat", tr(s, "Public Catalog", "Catalogue public"),
-                    if st.catalogPresent { "${st.catalogLocale} · ${st.catalogFiles}/10" } else { tr(s, "Not synced", "Non synchronisé") },
-                    st.catalogPresent && st.catalogFiles >= 10)
-                health_tile(mut v, "ht-bn", "Battle.net OAuth",
-                    if st.bnetUserValid { tr(s, "Connected", "Connecté") }
-                    else if st.bnetClientConfigured { tr(s, "Client ready · Sign in", "Client prêt · Connexion") }
-                    else { tr(s, "Not configured", "Non configuré") },
-                    st.bnetUserValid)
-                health_tile(mut v, "ht-acc", tr(s, "B.net Profile", "Profil B.net"),
-                    if st.bnetAccountChars > 0 { "${st.bnetAccountChars} ${tr(s, "chars", "persos")} · ${st.bnetSyncedChars} ${tr(s, "deep", "complets")}" }
-                    else { tr(s, "Not synced", "Non synchronisé") },
-                    st.bnetAccountChars > 0)
-            }
-            v.row("tiles-2", ui.Box { gap: 10.0 }) { mut v =>
-                health_tile(mut v, "ht-wr", tr(s, "World & Token", "Monde & Jeton"),
-                    if st.worldSynced && st.tokenGold > 0 { "${grouped(s, st.tokenGold)}g" }
-                    else if st.worldSynced { tr(s, "Synced", "Synchronisé") }
-                    else { tr(s, "Not synced", "Non synchronisé") },
-                    st.worldSynced)
-                health_tile(mut v, "ht-auc", tr(s, "Auction House", "Hôtel des ventes"),
-                    if st.auctionMarkets > 0 { "${st.auctionMarkets} ${tr(s, "markets", "marchés")} · ${grouped(s, st.auctionItems)} ${tr(s, "items", "objets")}" }
-                    else { tr(s, "No cache", "Aucun cache") },
-                    st.auctionMarkets > 0)
-                health_tile(mut v, "ht-med", tr(s, "Portraits Cache", "Cache portraits"),
-                    "${st.mediaFiles} ${tr(s, "files", "fichiers")}", st.mediaFiles > 0)
-                health_tile(mut v, "ht-dir", tr(s, "Region / Locale", "Région / Langue"),
-                    "${s.settings.defaultRegion.upper()} · ${s.settings.locale}", true)
-            }
-            v.row("quick-sync", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                action_pill(mut v, "q-cat", tr(s, "Sync Catalog", "Sync Catalogue"), false, .TriggerSync(.Catalog))
-                action_pill(mut v, "q-acc", tr(s, "Sync B.net Account", "Sync Compte B.net"), false, .TriggerSync(.BnetAccount))
-                action_pill(mut v, "q-ch", tr(s, "Sync Characters", "Sync Personnages"), false, .TriggerSync(.BnetChars))
-                action_pill(mut v, "q-wr", tr(s, "Sync World", "Sync Monde"), false, .TriggerSync(.World))
-                action_pill(mut v, "q-auc", tr(s, "Sync Auctions", "Sync Enchères"), false, .TriggerSync(.Auctions))
-                action_pill(mut v, "q-med", tr(s, "Sync Portraits", "Sync Portraits"), false, .TriggerSync(.Media))
-            }
-        }
-
-        // 2. Collector Lua File Importer
-        let col_card = panel(mut v)
-        v.col("setup", ui.Box { style: col_card, pad: ui.Insets.all(15.0), gap: 9.0 }) { mut v =>
-            label(mut v, "title", tr(s, "WoWthing Collector Addon (.lua)", "Addon WoWthing Collector (.lua)"), 16.5, WHITE, ui.FACE_SEMIBOLD)
-            label(mut v, "instructions", tr(s, "Log out of WoW with the WoWthing Collector addon enabled, then choose its saved file.",
-                "Déconnectez-vous de WoW avec l’addon actif, puis sélectionnez le fichier sauvegardé."), 13.0, SOFT, ui.FACE_REGULAR)
-            label(mut v, "hint", "_retail_ / WTF / Account / <account> / SavedVariables / WoWthing_Collector.lua", 12.0, MINT, ui.FACE_MONO)
-            v.row("file", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                let input = input_field_style(mut v)
-                v.field("path", tr(s, "Paste a file path", "Coller le chemin du fichier"), s.path, ui.FieldSpec { style: input, h: .Fixed(38.0) }, path_msg)
-                button(mut v, "browse", tr(s, "Browse…", "Parcourir…"), 104.0, false, .Browse)
-                button(mut v, "confirm", tr(s, "Import", "Importer"), 116.0, true, .Import)
-            }
-            if !s.form_error.is_empty() {
-                label(mut v, "error", s.form_error, 13.0, CORAL, ui.FACE_MEDIUM)
-            }
-        }
-
-        // 3. Battle.net OAuth & API Credentials
-        let bn_card = panel(mut v)
-        v.col("bnet-card", ui.Box { style: bn_card, pad: ui.Insets.all(15.0), gap: 9.0 }) { mut v =>
-            v.row("bh", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                cell(mut v, "t", tr(s, "Battle.net API & OAuth Connection", "Connexion API & OAuth Battle.net"), .Fill, 16.5, WHITE, ui.FACE_SEMIBOLD)
-                if st.bnetUserValid {
-                    badge(mut v, "b-ok", tr(s, "Signed in", "Connecté"), MINT)
-                } else if st.bnetClientConfigured {
-                    badge(mut v, "b-cfg", tr(s, "Client configured", "Client configuré"), SKY)
+        for i in 0..rows.len() {
+            let r = rows[i]
+            rule_line(mut v, "l$i")
+            let hover = row_style(mut v, false)
+            v.row_ix(i, ui.Box { style: hover, align: .Center, h: .Fixed(58.0), gap: 14.0, pad: ui.Insets { left: 20.0, right: 14.0 } }) { mut v =>
+                plain_tile(mut v, "g", r.glyph, 34.0)
+                v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+                    cell(mut v, "n", r.name, .Fill, 13.5, WHITE, F_MED)
+                    cell(mut v, "d", r.detail, .Fill, 12.0, MUTED, F_TEXT)
                 }
-            }
-            label(mut v, "binfo", tr(s, "Create a client on develop.battle.net and add http://127.0.0.1:49173/oauth/callback to its Redirect URLs. Credentials stay strictly on this computer.",
-                "Créez un client sur develop.battle.net et ajoutez http://127.0.0.1:49173/oauth/callback dans ses Redirect URLs. Vos clés restent uniquement sur cet ordinateur."), 12.5, SOFT, ui.FACE_REGULAR)
-            let fstyle = input_field_style(mut v)
-            v.row("cred-row", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                v.col("cid-c", ui.Box { gap: 4.0 }) { mut v =>
-                    label(mut v, "l", "Client ID", 11.5, SOFT, ui.FACE_MEDIUM)
-                    v.field("cid", tr(s, "Battle.net Client ID", "Client ID Battle.net"), s.bnet_id_input,
-                        ui.FieldSpec { style: fstyle, h: .Fixed(36.0) }, bnet_id_msg)
-                }
-                v.col("csec-c", ui.Box { gap: 4.0 }) { mut v =>
-                    label(mut v, "l", tr(s, "Client Secret (cleared on save)", "Client Secret (effacé après enregistrement)"), 11.5, SOFT, ui.FACE_MEDIUM)
-                    v.field("csec", tr(s, "Paste Client Secret…", "Coller le Client Secret…"), s.bnet_secret_input,
-                        ui.FieldSpec { style: fstyle, h: .Fixed(36.0) }, bnet_secret_msg)
-                }
-            }
-            v.row("redir-row", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                v.field("redir", "http://127.0.0.1:49173/oauth/callback", s.bnet_redirect_input,
-                    ui.FieldSpec { style: fstyle, h: .Fixed(36.0) }, bnet_redirect_msg)
-                action_pill(mut v, "save-cred", tr(s, "Save & Verify", "Enregistrer & vérifier"), false, .BnetSaveConfig)
-            }
-            rule_line(mut v, "bn-sep")
-            v.row("oauth-btns", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                action_pill(mut v, "oa-auto", tr(s, "Sign in with Battle.net", "Se connecter avec Battle.net"), true, .TriggerSync(.BnetLoginAuto))
-                action_pill(mut v, "oa-man", tr(s, "Browser login (manual paste)", "Connexion navigateur (URL manuelle)"), false, .BnetStartManual)
-                if st.bnetUserValid || st.bnetClientConfigured {
-                    action_pill(mut v, "oa-out", tr(s, "Sign out", "Déconnexion"), false, .BnetLogout)
-                }
-            }
-            if !s.bnet_auth_url.is_empty() || st.bnetPendingLogin {
-                let mst = panel_subtle(mut v)
-                v.col("manual-box", ui.Box { style: mst, pad: ui.Insets.all(14.0), gap: 8.0 }) { mut v =>
-                    label(mut v, "ml", tr(s, "Authorize in your browser, then paste the redirected localhost URL below:",
-                        "Autorisez dans votre navigateur, puis collez ci-dessous l’URL localhost de redirection :"), 12.0, GOLD, ui.FACE_MEDIUM)
-                    v.row("cb-row", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                        v.field("cb", "http://127.0.0.1:49173/oauth/callback?code=…", s.bnet_callback_input,
-                            ui.FieldSpec { style: fstyle, h: .Fixed(36.0) }, bnet_cb_msg)
-                        action_pill(mut v, "cb-ok", tr(s, "Complete Sign-in", "Valider la connexion"), true, .BnetCompleteManual)
+                status_pill(mut v, "s", if r.ok { .Done } else { .Todo }, r.state, if r.ok { GREEN } else { MUTED })
+                v.row("a", ui.Box { w: .Fixed(if wide { 126.0 } else { 34.0 }), justify: .End }) { mut v =>
+                    if r.msg is .Some(m) {
+                        button(mut v, "go", .Some(.Refresh), if wide { tr(s, "Update", "Actualiser") } else { "" }, .Plain, m.clone())
+                    } else {
+                        button(mut v, "go", .Some(.Folder), if wide { tr(s, "Choose", "Choisir") } else { "" }, .Plain, .Browse)
                     }
                 }
             }
         }
     }
-    v.key(.Escape, ui.Mods {}, .Cancel)
 }
 
-priv fn setting_toggle_row(mut v: ui.View<Msg>, key: str, title: str, desc: str, enabled: bool, setting_key: str) {
-    v.row(key, ui.Box { align: .Center, gap: 12.0, pad: ui.Insets.xy(0.0, 7.0) }) { mut v =>
-        v.col("txt", ui.Box { gap: 2.0 }) { mut v =>
-            cell(mut v, "t", title, .Fill, 13.5, WHITE, ui.FACE_MEDIUM)
-            cell(mut v, "d", desc, .Fill, 11.5, SOFT, ui.FACE_REGULAR)
-        }
-        toggle_switch(mut v, "btn", enabled, .ToggleSettingBool(setting_key.clone()))
+priv fn login_state(s: State) -> (Glyph, str, u32) {
+    let st = s.cache.status
+    if st.bnetUserValid { return (.Done, tr(s, "Signed in", "Connecté"), GREEN) }
+    if st.bnetClientConfigured { return (.Hourglass, tr(s, "Client saved, sign-in needed", "Client enregistré, connexion requise"), AMBER) }
+    (.Todo, tr(s, "Not set up", "Non configuré"), MUTED)
+}
+
+fn draw_sync_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    let st = s.cache.status
+    page_head(mut v, page_title(s), tr(s, "Everything stays on this computer", "Tout reste sur cet ordinateur")) { mut v =>
+        button(mut v, "sync-all", .Some(.Refresh), tr(s, "Sync everything", "Tout synchroniser"), .Primary, .TriggerSync(.All))
     }
+    v.scroll("sync-scroll", ui.Box { h: .Fill, gap: GAP, pad: ui.Insets { bottom: 20.0 } }) { mut v =>
+        section_card(mut v, "setup", tr(s, "Import the addon file", "Importer le fichier de l’addon"),
+            tr(s, "Log out of WoW with WoWthing Collector enabled, then choose the file it saved.", "Déconnectez-vous de WoW avec WoWthing Collector actif, puis choisissez le fichier enregistré.")) { mut v =>
+            v.row("file", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                let input = field_style(mut v, s.path)
+                v.field("path", "_retail_/WTF/Account/…/SavedVariables/WoWthing_Collector.lua", s.path, ui.FieldSpec { style: input, h: .Fixed(34.0) }, path_msg)
+                button(mut v, "browse", .Some(.Folder), tr(s, "Browse", "Parcourir"), .Plain, .Browse)
+                button(mut v, "confirm", .Some(.Upload), tr(s, "Import", "Importer"), .Primary, .Import)
+            }
+            if !s.form_error.is_empty() {
+                v.row("err", ui.Box { align: .Center, gap: 7.0 }) { mut v =>
+                    icon(mut v, "g", .Alert, RED, 15.0)
+                    label(mut v, "error", s.form_error, 13.0, RED, F_MED)
+                }
+            }
+        }
+        sources_card(s, mut v, w >= 820.0)
+        section_card(mut v, "bnet", tr(s, "Battle.net connection", "Connexion Battle.net"),
+            tr(s, "Create a client on develop.battle.net and add the redirect address below to it. Your keys never leave this computer.",
+                "Créez un client sur develop.battle.net et ajoutez-y l’adresse de redirection ci-dessous. Vos clés ne quittent pas cet ordinateur.")) { mut v =>
+            let (glyph, text, ink) = login_state(s)
+            v.row("state", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                status_pill(mut v, "p", glyph, text, ink)
+                if st.bnetUserValid && st.bnetUserExpiresIn > 0 { label(mut v, "e", tr(s, "expires in ${duration_short(s, st.bnetUserExpiresIn)}", "expire dans ${duration_short(s, st.bnetUserExpiresIn)}"), 12.5, MUTED, F_TEXT) }
+            }
+            let id_style = field_style(mut v, s.bnet_id_input)
+            // Typed secrets are not drawn: the text takes the colour of its field.
+            let typed = s.bnet_secret_input.len()
+            let hidden = v.style(ui.Style {
+                color: .Some(rgb(if typed == 0 { MUTED } else { INSET })), caret_ink: .Some(rgb(WHITE)), bg: .Some(rgb(INSET)), border_w: 1.0,
+                border: .Some(rgb(0x2e2e31)), hover_border: .Some(rgb(LINE_STRONG)), radius: 9.0, font: ui.Font.sized(13.0, F_TEXT), pad: ui.Insets.xy(11.0, 4.0),
+            })
+            v.row("cred", ui.Box { gap: 12.0 }) { mut v =>
+                v.col("id", ui.Box { gap: 6.0 }) { mut v =>
+                    label(mut v, "l", "Client ID", 12.5, SOFT, F_MED)
+                    v.field("cid", tr(s, "Paste the client ID", "Coller le Client ID"), s.bnet_id_input, ui.FieldSpec { style: id_style, h: .Fixed(34.0) }, bnet_id_msg)
+                }
+                v.col("sec", ui.Box { gap: 6.0 }) { mut v =>
+                    label(mut v, "l", if typed > 0 { tr(s, "Client secret · $typed characters, hidden", "Client Secret · $typed caractères, masqués") } else { tr(s, "Client secret, cleared once saved", "Client Secret, effacé après enregistrement") }, 12.5, SOFT, F_MED)
+                    v.field("csec", tr(s, "Paste the client secret", "Coller le Client Secret"), s.bnet_secret_input, ui.FieldSpec { style: hidden, h: .Fixed(34.0) }, bnet_secret_msg)
+                }
+            }
+            v.col("redirect", ui.Box { gap: 6.0 }) { mut v =>
+                label(mut v, "l", tr(s, "Redirect address", "Adresse de redirection"), 12.5, SOFT, F_MED)
+                v.row("r", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                    let input = field_style(mut v, s.bnet_redirect_input)
+                    v.field("redir", "http://127.0.0.1:49173/oauth/callback", s.bnet_redirect_input, ui.FieldSpec { style: input, h: .Fixed(34.0) }, bnet_redirect_msg)
+                    button(mut v, "save", .Some(.Tick), tr(s, "Save and check", "Enregistrer et vérifier"), .Plain, .BnetSaveConfig)
+                }
+            }
+            v.row("login", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                button(mut v, "auto", .Some(.Plug), tr(s, "Sign in with Battle.net", "Se connecter avec Battle.net"), .Primary, .TriggerSync(.BnetLoginAuto))
+                button(mut v, "man", .Some(.Link), tr(s, "Sign in by pasting the address", "Se connecter en collant l’adresse"), .Ghost, .BnetStartManual)
+                v.space()
+                if st.bnetUserValid || st.bnetClientConfigured { button(mut v, "out", .Some(.SignOut), tr(s, "Sign out", "Se déconnecter"), .Ghost, .BnetLogout) }
+            }
+            if !s.bnet_auth_url.is_empty() || st.bnetPendingLogin {
+                let box = inset(mut v)
+                v.col("manual", ui.Box { style: box, pad: ui.Insets.all(14.0), gap: 10.0 }) { mut v =>
+                    label(mut v, "l", tr(s, "Approve in your browser, then paste the 127.0.0.1 address it lands on.", "Autorisez dans votre navigateur, puis collez l’adresse 127.0.0.1 obtenue."), 13.0, SOFT, F_TEXT)
+                    v.row("r", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                        let input = field_style(mut v, s.bnet_callback_input)
+                        v.field("cb", "http://127.0.0.1:49173/oauth/callback?code=…", s.bnet_callback_input, ui.FieldSpec { style: input, h: .Fixed(34.0) }, bnet_cb_msg)
+                        button(mut v, "ok", .None, tr(s, "Finish sign-in", "Valider la connexion"), .Primary, .BnetCompleteManual)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn setting_row(mut v: ui.View<Msg>, key: str, title: str, text: str, control: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { align: .Center, gap: 16.0, h: .Fixed(58.0) }) { mut v =>
+        v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+            cell(mut v, "n", title, .Fill, 13.5, WHITE, F_MED)
+            if !text.is_empty() { cell(mut v, "d", text, .Fill, 12.0, MUTED, F_TEXT) }
+        }
+        control(mut v)
+    }
+}
+
+fn character_label(s: State, key: str) -> str {
+    for c in s.library.rows { if c.guid == key { return nick(c) } }
+    key.clone()
 }
 
 fn draw_settings_page(s: State, mut v: ui.View<Msg>, _w: f32) {
     let cfg = s.settings
-    v.scroll("set-scroll", ui.Box { h: .Fill, gap: 16.0 }) { mut v =>
-        // 1. Region & Language
-        let lang_card = panel(mut v)
-        v.col("lang-card", ui.Box { style: lang_card, pad: ui.Insets.all(20.0), gap: 14.0 }) { mut v =>
-            label(mut v, "h", tr(s, "Language, Region & Catalog", "Langue, Région & Catalogue"), 16.0, WHITE, ui.FACE_SEMIBOLD)
-            v.row("ui-lang", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                cell(mut v, "l", tr(s, "Interface language", "Langue de l’interface"), .Fixed(190.0), 13.0, SOFT, ui.FACE_MEDIUM)
-                segmented_tray(mut v, "lg-t") { mut v =>
-                    small_button(mut v, "l-fr", "Français", s.french, .Language)
-                    small_button(mut v, "l-en", "English", !s.french, .Language)
-                }
-            }
-            v.row("reg-row", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
-                cell(mut v, "l", tr(s, "Default region", "Région par défaut"), .Fixed(190.0), 13.0, SOFT, ui.FACE_MEDIUM)
-                segmented_tray(mut v, "rg-t") { mut v =>
-                    for reg in ["eu", "us", "kr", "tw"] {
-                        small_button(mut v, "r-$reg", reg.upper(), cfg.defaultRegion == reg, .SetSettingRegion(reg.clone()))
+    page_head(mut v, page_title(s), tr(s, "Saved on this computer", "Enregistrés sur cet ordinateur")) { mut v =>
+        button(mut v, "rst", .Some(.Refresh), tr(s, "Reset to defaults", "Réinitialiser"), .Plain, .ResetSettings)
+    }
+    v.scroll("set-scroll", ui.Box { h: .Fill, gap: GAP, pad: ui.Insets { bottom: 20.0 } }) { mut v =>
+        section_card(mut v, "lang", tr(s, "Language and region", "Langue et région"), "") { mut v =>
+            v.col("rows", ui.Box {}) { mut v =>
+                setting_row(mut v, "ui", tr(s, "Interface language", "Langue de l’interface"), "") { mut v =>
+                    segments(mut v, "s") { mut v =>
+                        segment(mut v, "l-fr", "Français", s.french, if s.french { .Idle } else { .Language })
+                        segment(mut v, "l-en", "English", !s.french, if s.french { .Language } else { .Idle })
                     }
                 }
-            }
-            v.row("loc-row", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                cell(mut v, "l", tr(s, "Catalog locale", "Langue du catalogue"), .Fixed(190.0), 13.0, SOFT, ui.FACE_MEDIUM)
-                segmented_tray(mut v, "lc-t") { mut v =>
-                    for loc in ["frFR", "enUS", "deDE", "esES", "itIT", "ptBR", "ruRU"] {
-                        small_button(mut v, "c-$loc", loc, cfg.locale == loc, .SetSettingLocale(loc.clone()))
+                rule_line(mut v, "r1")
+                setting_row(mut v, "region", tr(s, "Default region", "Région par défaut"), "") { mut v =>
+                    segments(mut v, "s") { mut v => for reg in ["eu", "us", "kr", "tw"] { segment(mut v, "r-$reg", reg.upper(), cfg.defaultRegion == reg, .SetSettingRegion(reg.clone())) } }
+                }
+                rule_line(mut v, "r2")
+                setting_row(mut v, "locale", tr(s, "Catalog language", "Langue du catalogue"), "") { mut v =>
+                    segments(mut v, "s") { mut v =>
+                        for loc in ["frFR", "enUS", "deDE", "esES", "itIT", "ptBR", "ruRU"] { segment(mut v, "c-$loc", loc, cfg.locale == loc, .SetSettingLocale(loc.clone())) }
                     }
                 }
             }
         }
-
-        // 2. Display & Collection Preferences
-        let pref_card = panel(mut v)
-        v.col("pref-card", ui.Box { style: pref_card, pad: ui.Insets.all(20.0), gap: 8.0 }) { mut v =>
-            label(mut v, "h", tr(s, "Display, Collections & Sync Preferences", "Affichage, Collections & Préférences de sync"), 16.0, WHITE, ui.FACE_SEMIBOLD)
-            setting_toggle_row(mut v, "st-cc", tr(s, "Use WoW class colors", "Couleurs de classe WoW"),
-                tr(s, "Color character names and avatars by their WoW class.", "Colore les noms et avatars selon la classe WoW."),
-                cfg.useClassColors, "useClassColors")
-            rule_line(mut v, "r1")
-            setting_toggle_row(mut v, "st-comp", tr(s, "Completionist mode", "Mode complétionniste"),
-                tr(s, "Track every individual item source instead of unique appearances.", "Suit chaque source d’objet individuellement plutôt que par apparence unique."),
-                cfg.completionistMode, "completionistMode")
-            rule_line(mut v, "r2")
-            setting_toggle_row(mut v, "st-unav", tr(s, "Hide unavailable collections", "Masquer les objets indisponibles"),
-                tr(s, "Exclude retired or promotional items from completion totals.", "Exclut les objets retirés ou promotionnels des totaux."),
-                cfg.hideUnavailableCollections, "hideUnavailableCollections")
-            rule_line(mut v, "r3")
-            setting_toggle_row(mut v, "st-comm", tr(s, "Sync regional commodities", "Synchroniser les marchandises régionales"),
-                tr(s, "Include regional commodity prices during Auction House sync.", "Inclut les prix régionaux des marchandises lors de la synchro HDV."),
-                cfg.syncCommodities, "syncCommodities")
-            rule_line(mut v, "r4")
-            setting_toggle_row(mut v, "st-med", tr(s, "Download character portraits", "Télécharger les portraits des personnages"),
-                tr(s, "Cache Battle.net render portraits locally during Sync All.", "Met en cache les portraits Battle.net localement pendant Tout synchroniser."),
-                cfg.syncMedia, "syncMedia")
-            rule_line(mut v, "r5")
-            v.row("minlvl", ui.Box { align: .Center, gap: 8.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
-                cell(mut v, "l", tr(s, "Min level for deep Battle.net character sync", "Niveau min. pour la synchro complète Battle.net"), .Fill, 13.0, WHITE, ui.FACE_MEDIUM)
-                for lvl in [10i64, 50i64, 60i64, 70i64, 80i64] {
-                    small_button(mut v, "ml-$lvl", "Lv $lvl+", cfg.minCharSyncLevel == lvl, .SetSettingMinLevel(lvl))
+        section_card(mut v, "prefs", tr(s, "Display and sync", "Affichage et synchro"), "") { mut v =>
+            let options = [
+                ("useClassColors", cfg.useClassColors, tr(s, "WoW class colours", "Couleurs de classe WoW"), tr(s, "Tint avatars with the class colour.", "Teinte les avatars avec la couleur de la classe.")),
+                ("completionistMode", cfg.completionistMode, tr(s, "Completionist mode", "Mode complétionniste"), tr(s, "Count every item source, not just unique appearances.", "Compte chaque source d’objet, pas seulement les apparences uniques.")),
+                ("hideUnavailableCollections", cfg.hideUnavailableCollections, tr(s, "Hide unavailable items", "Masquer les objets indisponibles"), tr(s, "Leave retired and promotional items out of the totals.", "Exclut des totaux les objets retirés ou promotionnels.")),
+                ("syncCommodities", cfg.syncCommodities, tr(s, "Regional commodities", "Marchandises régionales"), tr(s, "Fetch region-wide prices with the auction house.", "Récupère aussi les prix régionaux avec l’hôtel des ventes.")),
+                ("syncMedia", cfg.syncMedia, tr(s, "Character portraits", "Portraits des personnages"), tr(s, "Download portraits when syncing everything.", "Télécharge les portraits lors de la synchro complète.")),
+            ]
+            v.col("rows", ui.Box {}) { mut v =>
+                for (key, on, title, text) in options {
+                    setting_row(mut v, "o-$key", title, text) { mut v => toggle_switch(mut v, "sw", on, .ToggleSettingBool(key.clone())) }
+                    rule_line(mut v, "l-$key")
+                }
+                setting_row(mut v, "minlvl", tr(s, "Minimum level to sync", "Niveau minimum à synchroniser"), tr(s, "Lower characters keep only their basic profile.", "En dessous, seule la fiche de base est gardée.")) { mut v =>
+                    segments(mut v, "s") { mut v => for lvl in [10i64, 50i64, 60i64, 70i64, 80i64] { segment(mut v, "ml-$lvl", "$lvl+", cfg.minCharSyncLevel == lvl, .SetSettingMinLevel(lvl)) } }
                 }
             }
         }
-
-        // 3. Hidden & Pinned Characters + Reset
-        let ch_card = panel(mut v)
-        v.col("ch-card", ui.Box { style: ch_card, pad: ui.Insets.all(20.0), gap: 12.0 }) { mut v =>
-            v.row("h", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
-                cell(mut v, "t", tr(s, "Hidden & Pinned Characters", "Personnages masqués & épinglés"), .Fill, 16.0, WHITE, ui.FACE_SEMIBOLD)
-                action_pill(mut v, "rst", tr(s, "Reset Defaults", "Réinitialiser"), false, .ResetSettings)
-            }
-            if cfg.hiddenCharacters.is_empty() && cfg.pinnedCharacters.is_empty() {
-                label(mut v, "empty", tr(s, "Use Pin or Hide inside a character’s detail drawer on the Roster page.",
-                    "Utilisez Épingler ou Masquer dans la fiche d’un personnage sur la page Personnages."), 12.5, SOFT, ui.FACE_REGULAR)
-            }
+        section_card(mut v, "chars", tr(s, "Pinned and hidden characters", "Personnages épinglés et masqués"), if cfg.hiddenCharacters.is_empty() && cfg.pinnedCharacters.is_empty() {
+            tr(s, "Pin or hide a character from its sheet on the Characters page.", "Épinglez ou masquez un personnage depuis sa fiche, page Personnages.")
+        } else { tr(s, "Select a name to remove it from the list.", "Sélectionnez un nom pour le retirer de la liste.") }) { mut v =>
             if !cfg.pinnedCharacters.is_empty() {
                 v.row("pins", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                    label(mut v, "l", tr(s, "Pinned:", "Épinglés :"), 12.0, MINT, ui.FACE_SEMIBOLD)
-                    for p in cfg.pinnedCharacters {
-                        small_button(mut v, "unpin-$p", "$p ×", true, .TogglePinChar(p.clone()))
-                    }
+                    icon(mut v, "g", .Pin, MUTED, 15.0)
+                    for p in cfg.pinnedCharacters { chip(mut v, "unpin-$p", character_label(s, p), "×", false, .TogglePinChar(p.clone())) }
                 }
             }
             if !cfg.hiddenCharacters.is_empty() {
                 v.row("hids", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
-                    label(mut v, "l", tr(s, "Hidden:", "Masqués :"), 12.0, CORAL, ui.FACE_SEMIBOLD)
-                    for h in cfg.hiddenCharacters {
-                        small_button(mut v, "unhide-$h", "$h ×", false, .ToggleHideChar(h.clone()))
-                    }
+                    icon(mut v, "g", .Hide, MUTED, 15.0)
+                    for h in cfg.hiddenCharacters { chip(mut v, "unhide-$h", character_label(s, h), "×", false, .ToggleHideChar(h.clone())) }
                 }
             }
-            cell(mut v, "path", "${tr(s, "Settings file:", "Fichier de réglages :")} ${s.cache.status.dataDir}/settings.json", .Fill, 11.5, MUTED, ui.FACE_MONO)
         }
+        cell(mut v, "path", "${s.cache.status.dataDir}/settings.json", .Fill, 12.0, FAINT, F_TEXT)
     }
 }

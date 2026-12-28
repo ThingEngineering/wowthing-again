@@ -745,6 +745,7 @@ fn list_progress_categories(root: str) -> std.json.Value needs { std.sys.Fs } fa
     let sets = catalog_data(c.folder(root), "manual", "progressSets")?
     let list = std.buf.new<std.json.Value>()
     let section = ""
+    let section_name = ""
     if sets is .List { items: chunks } {
         for i in 0..chunks.len() {
             if chunks.get(i) is .List { items: cats } {
@@ -754,10 +755,12 @@ fn list_progress_categories(root: str) -> std.json.Value needs { std.sys.Fs } fa
                     let groups = jget(cat, "groups")
                     if groups.len() == 0 {
                         section = field_text(cat, "slug")
+                        section_name = field_text(cat, "name")
                         continue
                     }
                     let row = std.json.object()
                     row.push("section", jtext(section))
+                    row.push("sectionName", jtext(section_name))
                     row.push("slug", jget(cat, "slug"))
                     row.push("name", jget(cat, "name"))
                     row.push("minimumLevel", jint(number(cat, "minimumLevel")))

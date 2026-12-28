@@ -1,0 +1,145 @@
+namespace wowthing
+
+// A Collector file and a catalog, with no Battle.net account behind them.
+priv fn write_collector_only_fixture(root: str) needs { std.sys.Fs } fails { std.sys.IoError, ImportError } {
+    let cat = "$root/catalog/v1-1"
+    std.sys.Fs.make_dir_all(cat)?
+    std.sys.write_text("$root/catalog/active.json", r#"{"locale":"frFR","generation":1}"#)?
+    std.sys.write_text("$cat/static.json", r#"{
+        "rawRealms":[[1621,3,1302,"Archimonde","archimonde","frFR","Archimonde"]],
+        "rawMounts":[[10,0,100,"Destrier",[]],[11,0,101,"Griffon",[]],[12,0,102,"Loup",[]]],
+        "rawPets":[[47,0,0,1,200,300,"Chaton",[]]],
+        "rawToys":[[301,0,1000,"Tambour"]],
+        "heirlooms":[],"illusions":{},"rawTransmogSets":[],
+        "rawReputations":[[2507,0,0,0,0,0,0,0,false,"Expédition",[],[]]],
+        "characterClasses":{},"characterRaces":{},"rawCampaigns":[],"rawQuestLines":[]
+    }"#)?
+    let raw_item = r#"{
+        "rawItems":[[100,0,0,0,0,2,0,0,11,266,0,0,[],[85,4]],[1,1,0,0,0,2,0,0,11,266,0,0,[],[90,0]]],
+        "names":["Heaume","Tunique"],
+        "classIdSubclassIdInventoryTypes":[[4,4,1],[4,4,5]]
+    }"#
+    std.sys.write_text("$cat/item.json", raw_item)?
+    write_item_index(cat, raw_item)?
+    std.sys.write_text("$cat/manual.json", r#"{
+        "progressSets":[
+            [{"slug":"midnight","name":"Midnight","groups":[]},{"slug":"travel","name":":horde: Travel","groups":[{"name":"A"}]}],
+            [{"slug":"legion","name":"Legion","groups":[]},{"slug":"travel","name":"Travel","groups":[{"name":"B"},{"name":"C"}]}]
+        ],
+        "rawMountSets":[
+            [["Midnight","midnight",[["Events",[[10]]]]],[">Drops","drops",[["Zone",[[11]]]]]],
+            [["Legion","legion",[]],[">Drops","drops",[["Zone",[[12]]]]]]
+        ],
+        "rawZoneMapSets":[[["Dragonflight","dragonflight","",0,[],[]],["Azure Span","azure-span","",0,[],[
+            [0,0,0,0,"Chest","0,0",0,[[84260,102,0,0,[],[],0,0,"Materials bag"],[2507,12,0,0]]]
+        ]]]]
+    }"#)?
+    std.sys.write_text("$root/collector.lua", """
+        WWTCSaved = {
+            chars = {
+                ["Player-1302-0AF1"] = {
+                    lastSeen = 1798450500, level = 90, copper = 200000, weeklyReset = 1798603199,
+                    vaultV2 = {
+                        t1 = { tiers = { { progress = 4, threshold = 1, level = 12 }, { progress = 4, threshold = 4, level = 10 }, { progress = 4, threshold = 8 } } },
+                        t3 = { tiers = { { progress = 2, threshold = 2, level = 16 } } }
+                    },
+                    mythicPlusV2 = { seasons = {
+                        [17] = { { mapId = 503, affixScores = { { level = 20, overTime = false } } } },
+                        [18] = {
+                            { mapId = 588, affixScores = { { level = 10, overTime = false }, { level = 12, overTime = true } } },
+                            { mapId = 503, affixScores = { { level = 14, overTime = false } } }
+                        }
+                    } },
+                    equipmentV2 = { s5 = "1:1:0:0:266:2:0::::0:0", s1 = "1:100:0:0:271:4:0::::0:0" },
+                    items = { b0 = { s1 = "3:100:0:0:1:1:0:::", s2 = "4:100:0:0:1:1:0:::" }, b6 = { s1 = "5:100:0:0:1:1:0:::" } },
+                    scanTimes = { vault = 1798450500, bags = 1798450500 }
+                }
+            }
+        }
+        """)?
+}
+
+test "names, labels and percentages stay readable without Battle.net data" {
+    assert call_name("Player-1302-0AF1") == "#0AF1" && call_name("Élise") == "Élise"
+    assert nick(Character { guid: "Player-7-00FF" }) == "#00FF" && nick(Character { guid: "Player-7-00FF", name: "Rime" }) == "Rime"
+    assert plain_set_name(">Drops") == "Drops" && plain_set_name(":alliance: Night Elf") == "Night Elf" && plain_set_name("[12.1] Story") == "[12.1] Story"
+    let s = State { french: true }
+    let seen = Vec.new<str>()
+    for i in 0..5i64 { seen.push(axis_text(s, 1_420_000 + i * 5000, 5000)) }
+    assert seen[0] == "1,420 M" && seen[1] == "1,425 M" && seen[4] == "1,440 M"
+    assert axis_text(s, 1_500_000, 100_000) == "1,5 M" && axis_text(s, 450_000, 50_000) == "450 k"
+    assert plural(s, 1, "group", "groupe") == "1 groupe" && plural(s, 3, "group", "groupe") == "3 groupes"
+}
+
+test "rows that share a slug across expansions open their own entries" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-paths-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_collector_only_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let now: i64 = 1798450600
+
+        let sum = curated_collections_report(root, CuratedQuery { area: "eu", kind: "mounts", target: "summary", filter: "summary" }, now)?
+        assert at_path(sum, "categories/1/path") == jtext("midnight/drops") && at_path(sum, "categories/2/path") == jtext("legion/drops")
+        assert at_path(sum, "categories/1/name") == jtext("Drops") && at_path(sum, "categories/2/section") == jtext("Legion")
+        let one = curated_collections_report(root, CuratedQuery { area: "eu", kind: "mounts", target: "legion/drops", filter: "all" }, now)?
+        assert jget(one, "categories").len() == 1 && at_path(one, "categories/0/entries/0/id") == jint(12)
+        // The bare slug still opens every one of them.
+        assert jget(curated_collections_report(root, CuratedQuery { area: "eu", kind: "mounts", target: "drops", filter: "all" }, now)?, "categories").len() == 2
+
+        let s = State { library: sample(now), now, data_root: root.clone(), page: .Collections }
+        s.cache.collections.kind = "mounts"
+        s.cache.collections.filter = "all"
+        load_collections_page(mut s)
+        assert s.cache.collections.categories.len() == 3 && s.cache.collections.entries.len() == 1
+        assert s.cache.collections.categories[2].section == "Legion" && s.cache.collections.categories[2].slug == "legion/drops"
+
+        s.cache.tasks.tab = .ProgressSets
+        load_tasks_page(mut s)
+        let sets = s.cache.tasks.progressCats
+        assert sets.len() == 2 && sets[0].slug == "midnight/travel" && sets[1].slug == "legion/travel"
+        assert sets[0].name == "Travel" && sets[1].section == "Legion" && sets[1].groupCount == 2
+
+        s.cache.world.tab = .Zones
+        s.cache.world.filter = "all"
+        load_world_page(mut s)
+        assert !s.cache.world.entries.is_empty()
+        for e in s.cache.world.entries { assert !e.name.is_empty() }
+    }
+}
+
+test "a Collector file alone fills the vault, keys, gear, stock and collections" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-solo-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_collector_only_fixture(root)?
+        let (lib, _) = import_file(root, "$root/collector.lua")?
+        let s = State { library: move lib, now: 1798450600, data_root: root.clone(), french: true }
+
+        load_home(mut s)
+        assert s.cache.home.vaults.len() == 1
+        assert s.cache.home.vaults[0].dungeons == 2 && s.cache.home.vaults[0].raids == 1 && s.cache.home.vaults[0].world == 0
+
+        load_char_detail(mut s, "Player-1302-0AF1")
+        let d = s.cache.charDetail
+        assert d.gear.len() == 2 && d.gear[0].slot == "HEAD" && d.gear[1].slot == "CHEST"
+        assert d.vault.len() == 4 && !d.vaultExpired
+        // Latest season only, best level first; an overtime best is marked late.
+        assert d.runs.len() == 2 && d.runs[0].level == 14 && !d.runs[0].late
+        assert d.runs[1].level == 12 && d.runs[1].late
+
+        load_inventory_page(mut s)
+        assert s.cache.inventory.rows[0].total == 13
+        assert s.cache.inventory.rows[0].locations == "#0AF1 (sacs ×7)  ·  #0AF1 (banque ×5)  ·  #0AF1 (équipé ×1)"
+
+        let solo = collection_report(root, CollectionQuery { source: "--merged", value: "eu" })?
+        assert field_text(solo, "source") == "WoWthing Collector"
+        assert number(at_path(solo, "collections/0"), "total") == 3
+        load_everything(mut s, true)
+        let kinds = Vec.new<str>()
+        for c in s.cache.everything.cards { kinds.push(c.key.clone()) }
+        assert kinds.contains("mounts") && kinds.contains("pets") && kinds.contains("toys")
+    }
+}
