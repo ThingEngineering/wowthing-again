@@ -1,0 +1,95 @@
+namespace wowthing
+
+// Names behind the numbers of the regional world data. World quests come by map
+// and the catalog names zones by area, so this table ties one to the other.
+fn map_area(map_id: i64) -> i64 {
+    match map_id {
+        14 => 45
+        62 => 148
+        627 => 7502
+        630 => 7334
+        634 => 7541
+        641 => 7558
+        646 => 7543
+        650 => 7503
+        680 => 7637
+        790 => 7578
+        830 => 8574
+        862 => 8499
+        863 => 8500
+        864 => 8501
+        882 => 8701
+        885 => 8899
+        895 => 8567
+        896 => 8721
+        942 => 9042
+        1161 => 8717
+        1355 => 10052
+        1462 => 10290
+        1525 => 10413
+        1527 => 5034
+        1530 => 5840
+        1533 => 10534
+        1536 => 11462
+        1543 => 11400
+        1565 => 11510
+        1961 => 13570
+        1970 => 13536
+        2022 => 13644
+        2023 => 13645
+        2024 => 13646
+        2025 => 13647
+        2133 => 14022
+        2151 => 13769
+        2200 => 14529
+        2213 => 14753
+        2214 => 14795
+        2215 => 14838
+        2216 => 14753
+        2248 => 14717
+        2255 => 14752
+        2256 => 14752
+        2346 => 15347
+        2369 => 10416
+        2371 => 15336
+        2393 => 15969
+        2395 => 15968
+        2405 => 16648
+        2413 => 15355
+        2437 => 3805
+        2444 => 16423
+        2472 => 13672
+        2509 => 16535
+        2512 => 16365
+        _ => 0
+    }
+}
+
+// Zones the catalog does not name yet.
+fn map_fallback(map_id: i64) -> str {
+    match map_id {
+        1165 => "Dazar’alor"
+        2599 => "Val"
+        2600 => "Naigtal"
+        _ => ""
+    }
+}
+
+// Delves of the season by point of interest, in English and French.
+fn delve_title(poi: i64) -> (str, str) {
+    match poi {
+        8426 => ("Collegiate Calamity", "Calamité universitaire")
+        8428 => ("Parhelion Plaza", "Place Parhélion")
+        8430 => ("Sunkiller Sanctum", "Sanctum des Tue-Soleil")
+        8432 => ("Shadowguard Point", "Halte de l’Ombre-Garde")
+        8434 => ("The Grudge Pit", "Fosse de la Rancœur")
+        8436 => ("The Gulf of Memory", "Golfe du Souvenir")
+        8438 => ("The Shadow Enclave", "Enclave ombreuse")
+        8440 => ("The Darkway", "La Sombrevoie")
+        8442 => ("Twilight Crypts", "Cryptes du Crépuscule")
+        8444 => ("Atal’Aman", "Atal’Aman")
+        8760 => ("Gnarldor Isle", "Île Torsadine")
+        8763 => ("The Ring of Glory", "Arène de la Gloire")
+        _ => ("", "")
+    }
+}

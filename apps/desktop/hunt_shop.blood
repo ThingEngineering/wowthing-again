@@ -152,7 +152,7 @@ priv struct Deal {
     place: str = ""
 }
 
-priv struct Ledger {
+struct Ledger {
     names: Map<str, str> = Map.new<str, str>()
     mountOf: Map<i64, i64> = Map.new<i64, i64>()
     petOf: Map<i64, i64> = Map.new<i64, i64>()
@@ -160,6 +160,8 @@ priv struct Ledger {
     ensemble: Map<i64, i64> = Map.new<i64, i64>()
     sets: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
     illusionOf: Map<i64, i64> = Map.new<i64, i64>()
+    // Hidden quest an item completes, for the ones that open an option for good.
+    unlockOf: Map<i64, i64> = Map.new<i64, i64>()
     canon: Map<i64, i64> = Map.new<i64, i64>()
     factions: Map<i64, FactionDef> = Map.new<i64, FactionDef>()
     // Holdings per cost, one entry per character.
@@ -168,7 +170,7 @@ priv struct Ledger {
     seen: Map<str, u64> = Map.new<str, u64>()
 }
 
-priv struct FactionDef {
+struct FactionDef {
     name: str
     renown: i64 = 0
     shared: bool = false
@@ -176,7 +178,7 @@ priv struct FactionDef {
     marks: Vec<i64> = []
 }
 
-priv fn learn(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
+fn learn(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
     let folder = w.st.folder
     for kind in ["mounts", "pets"] {
         let rows: Option<std.json.Value> = try catalog_rows(folder, kind)
@@ -206,9 +208,12 @@ priv fn learn(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
             }
         }
     }
-    read_teachers(mut book.ensemble, folder, "teachesTransmog")
-    read_teachers(mut book.illusionOf, folder, "teachesIllusion")
-    read_teachers(mut book.canon, folder, "appearanceMap")
+    let file: Option<std.json.Value> = try catalog_files(folder, "item")
+    let lessons = file ?? std.json.Value.Null
+    read_teachers(mut book.ensemble, jget(lessons, "teachesTransmog"))
+    read_teachers(mut book.illusionOf, jget(lessons, "teachesIllusion"))
+    read_teachers(mut book.canon, jget(lessons, "appearanceMap"))
+    read_teachers(mut book.unlockOf, jget(lessons, "completesQuest"))
     let wanted = Set.new<i64>()
     for item in book.ensemble.keys_view() { let _ = wanted.insert(book.ensemble.get(item) ?? 0) }
     let sets: Option<std.json.Value> = try catalog_data(folder, "static", "rawTransmogSets")
@@ -231,9 +236,8 @@ priv fn learn(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
 }
 
 // Plain map of numbers, or the first entry of a list of them.
-priv fn read_teachers(mut into: Map<i64, i64>, folder: str, field: str) needs { std.sys.Fs } {
-    let rows: Option<std.json.Value> = try catalog_data(folder, "item", field)
-    if rows is .Some(doc) && doc is .Object { keys, values } {
+priv fn read_teachers(mut into: Map<i64, i64>, doc: std.json.Value) {
+    if doc is .Object { keys, values } {
         for i in 0..keys.len() {
             let target = values.get(i).as_i64() ?? row_num(values.get(i), 0)
             if target > 0 { into.insert(literal(keys.get(i)), target) }
@@ -292,7 +296,7 @@ fn map_title(path: str) -> str {
 }
 
 // Kind and identity of a reward; an item is what it teaches.
-priv fn identify(book: Ledger, w: HuntWorld, code: i64, id: i64) -> (str, i64) {
+fn identify(book: Ledger, w: HuntWorld, code: i64, id: i64) -> (str, i64) {
     match code {
         1 => ("pets", id)
         2 => ("mounts", id)
@@ -319,7 +323,7 @@ priv fn identify(book: Ledger, w: HuntWorld, code: i64, id: i64) -> (str, i64) {
 }
 
 // Owned, missing or unknown, plus how many appearances the reward adds.
-priv fn reward_state(book: Ledger, w: HuntWorld, kind: str, id: i64, looks: Vec<i64>) -> (str, i64) {
+fn reward_state(book: Ledger, w: HuntWorld, kind: str, id: i64, looks: Vec<i64>) -> (str, i64) {
     match kind {
         "pets" => (owned_state(w.st.pets, id), 0)
         "mounts" => (owned_state(w.st.mounts, id), 0)

@@ -256,7 +256,7 @@ priv fn week_card(s: State, mut v: ui.View<Msg>, w: f32) {
         if opened.contains(c.guid) { counts[4] += 1 }
     }
     let st = card(mut v)
-    v.col("week", ui.Box { style: st, w: .Fixed(w), h: .Fixed(324.0), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 16.0 } }) { mut v =>
+    v.col("week", ui.Box { style: st, w: .Fixed(w), h: .Fixed(world_height(s)), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 16.0 } }) { mut v =>
         card_title(mut v, tr(s, "This week’s funnel", "Entonnoir de la semaine"), tr(s, "from roster to open vault", "des personnages à la chambre forte"), no_action)
         funnel(s, mut v, "funnel", [
             Stage { name: tr(s, "Characters", "Personnages"), value: counts[0] },
@@ -264,7 +264,7 @@ priv fn week_card(s: State, mut v: ui.View<Msg>, w: f32) {
             Stage { name: tr(s, "Played", "Joués"), value: counts[2] },
             Stage { name: tr(s, "With a key", "Avec une clé"), value: counts[3] },
             Stage { name: tr(s, "Vault open", "Chambre ouverte"), value: counts[4] },
-        ], w - 38.0, 212.0)
+        ], w - 38.0, world_height(s) - 112.0)
     }
 }
 
@@ -386,11 +386,18 @@ priv fn clock_row(s: State, mut v: ui.View<Msg>, key: str, name: str, left: i64,
     }
 }
 
+// Both cards of the row grow when an event adds a line.
+priv fn world_height(s: State) -> f32 {
+    let tall: f32 = 324.0
+    for e in s.cache.everything.events { if e.endsAt > s.now { tall += 32.0 } }
+    tall
+}
+
 priv fn world_card(s: State, mut v: ui.View<Msg>, w: f32) {
     let ev = s.cache.everything
     let st = card(mut v)
     let area = state_region(s)
-    v.col("realm", ui.Box { style: st, w: .Fixed(w), h: .Fixed(324.0), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 18.0 } }) { mut v =>
+    v.col("realm", ui.Box { style: st, w: .Fixed(w), h: .Fixed(world_height(s)), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 18.0 } }) { mut v =>
         card_title(mut v, tr(s, "Resets & world", "Remises à zéro & monde"), area.upper(), no_action)
         let inner = w - 38.0
         clock_row(s, mut v, "wk", tr(s, "Weekly reset", "Hebdomadaire"), next_weekly_reset(s.now, area, 0) - s.now, 604800, 7, inner)
@@ -400,6 +407,11 @@ priv fn world_card(s: State, mut v: ui.View<Msg>, w: f32) {
             world_fact(mut v, "tok", .Gold, tr(s, "WoW Token", "Jeton WoW"), if ev.tokenGold > 0 { tr(s, "${grouped(s, ev.tokenGold)} g", "${grouped(s, ev.tokenGold)} po") } else { "—" })
             world_fact(mut v, "wq", .Map, tr(s, "World quests", "Expéditions"), if ev.activeWqs > 0 { "${ev.activeWqs}" } else { "—" })
             world_fact(mut v, "dv", .Compass, tr(s, "Bountiful delves", "Gouffres abondants"), if ev.activeDelves > 0 { "${ev.activeDelves}" } else { "—" })
+            for i in 0..ev.events.len() {
+                let e = ev.events[i]
+                if e.endsAt <= s.now { continue }
+                world_fact(mut v, "ev$i", .Swords, event_title(s, e.key), duration_short(s, e.endsAt - s.now))
+            }
         }
         button(mut v, "go", .Some(.Globe), tr(s, "Browse world quests", "Voir les expéditions"), .Plain, .SetWorldTab(.WorldQuests))
     }

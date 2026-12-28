@@ -1,0 +1,151 @@
+namespace wowthing
+
+// The analytics fixture plus a Maw assault, zone names and categories by expansion.
+priv fn write_event_fixture(root: str) needs { std.sys.Fs } fails { std.sys.IoError, ImportError } {
+    write_analytics_fixture(root)?
+    let cat = "$root/catalog/v1-1"
+    std.sys.write_text("$cat/quest.json", r#"{
+        "areaNames":{"11400":"Antre","15968":"Bois des Chants éternels"},
+        "rawQuests":[[63823,0,0,0,60,60,"Assaut des Faë nocturnes"],[95001,0,0,0,80,90,"Expédition de test"],[95002,0,0,0,80,90,"Expédition finie"]]
+    }"#)?
+    std.sys.write_text("$cat/db.json", r#"{
+        "mapsById":{},"requirementsById":{},
+        "tagsById":{"74":"event:maw-assault-night-fae","72":"event:maw-assault-kyrian"},
+        "rawThings":[
+            [4,368645,0,0,0,0,0,0,"Rift Cache","",[],[74],[],[[1,5011,0,"",[],[],[]],[1,100,0,"",[],[],[]]],[]],
+            [5,63823,3,0,0,0,0,0,"Assault Quest","",[],[74],[],[[1,5010,0,"",[],[],[]],[1,5011,0,"",[],[],[]],[1,5012,0,"",[],[],[]]],[]],
+            [5,63824,3,0,0,0,0,0,"Assault Quest","",[],[72],[],[[1,101,0,"",[],[],[]]],[]]
+        ]
+    }"#)?
+    let items = read_small_text("$cat/item.json", 65536)?
+    std.sys.write_text("$cat/item.json", items.replace(r#""names":["#, r#""completesQuest":{"5012":[90001]},"names":["#))?
+    std.sys.write_text("$cat/achievement.json", r#"{
+        "categories":[
+            {"id":97,"name":"Exploration","slug":"exploration","achievementIds":[],"children":[
+                {"id":1,"name":"Norfendre","slug":"northrend","achievementIds":[1000,1001],"children":[]}]},
+            {"id":201,"name":"Réputation","slug":"reputation","achievementIds":[],"children":[
+                {"id":14866,"name":"Wrath of the Lich King","slug":"wrath-of-the-lich-king","achievementIds":[1002],"children":[]}]},
+            {"id":15117,"name":"Combats de mascottes","slug":"pet-battles","achievementIds":[],"children":[
+                {"id":15119,"name":"Bataille","slug":"battle","achievementIds":[6605,7000],"children":[]}]}
+        ],
+        "achievementRaw":[
+            [1000,1,5000,-1,0,0,1,10,0,0,"","Débutant",""],[1001,1,5001,-1,0,0,2,25,0,0,"","Vétéran",""],
+            [1002,14866,0,-1,0,0,1,10,0,0,"","Exalté",""],
+            [6605,15119,0,-1,0,0,1,5,0,0,"","Norfendre dompté",""],[7000,15119,0,-1,0,0,2,5,0,0,"","Ailleurs",""],
+            [15001,15422,0,-1,0,0,1,5,0,0,"","La réserve personnelle du Geôlier",""],[15036,15422,0,-1,0,0,2,10,0,0,"","Détruire le mal à la racine",""]
+        ],
+        "criteriaRaw":[],"criteriaTreeRaw":[],"hideIds":[]
+    }"#)?
+    std.sys.write_text("$root/world/eu_dynamic.json", r#"{
+        "region":3,
+        "delves":[[8432,"Calamitous"],[9999,"New Story"]],
+        "worldQuests":{
+            "1543":[[63823,"{\"expirations\":{\"2026-12-30T04:00:00Z\":149,\"2026-12-31T04:00:00Z\":2},\"rewards\":{\"9-1-1\":{}}}"]],
+            "2395":[
+                [95001,"{\"expirations\":{\"2026-12-28T12:30:00Z\":4},\"rewards\":{\"9-101-1\":{},\"9-101-1|11-515-25\":{},\"11-0-900|11-515-25\":{}}}"],
+                [95002,"{\"expirations\":{\"2026-12-28T04:00:00Z\":4},\"rewards\":{\"9-101-1\":{}}}"]
+            ],
+            "777":[[95003,"{\"rewards\":{}}"]]
+        }
+    }"#)?
+}
+
+test "dates of the regional world data become Unix seconds" {
+    assert utc_seconds("2026-12-30T04:00:00Z") == 1798603200 && utc_seconds("2027-01-01T00:00:00Z") == 1798761600
+    assert utc_seconds("2024-02-29T00:00:00Z") == 1709164800 && utc_seconds("2024-03-01T00:00:00Z") == 1709251200
+    assert utc_seconds("2026-12-28T12:30:00Z") == 1798461000
+    assert utc_seconds("") == 0 && utc_seconds("tomorrow at noon, maybe") == 0 && utc_seconds("2026-13-30T04:00:00Z") == 0
+}
+
+test "world quests carry their zone, end and rewards, and reveal the assault under way" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-events-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_event_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let now: i64 = 1798450600
+
+        let all = world_quests_eval_report(root, "eu", "all", now)?
+        // The finished quest is gone; recent zones come first.
+        assert number(all, "totalWorldQuests") == 3 && number(all, "withMissingRewards") == 1 && jget(all, "worldQuests").len() == 3
+        assert at_path(all, "worldQuests/0/questId") == jint(95001) && at_path(all, "worldQuests/0/zone") == jtext("Bois des Chants éternels")
+        assert at_path(all, "worldQuests/0/expiresAt") == jint(1798461000)
+        // The same reward reported in several bundles counts once.
+        assert jget(jget(all, "worldQuests").at(0) ?? .Null, "rewards").len() == 3
+        assert at_path(all, "worldQuests/0/rewards/0/status") == jtext("missing") && at_path(all, "worldQuests/0/rewards/1/id") == jint(515)
+        assert at_path(all, "worldQuests/1/zone") == jtext("Antre") && at_path(all, "worldQuests/2/zone") == jtext("")
+        assert jget(world_quests_eval_report(root, "eu", "1543", now)?, "worldQuests").len() == 1
+        assert at_path(all, "delves/0/name") == jtext("Shadowguard Point") && at_path(all, "delves/1/story") == jtext("New Story")
+
+        assert jget(all, "events").len() == 1
+        assert at_path(all, "events/0/key") == jtext("maw-assault-night-fae") && at_path(all, "events/0/zone") == jtext("Antre")
+        // Most players reported the 30th; the assault began three days and a half before.
+        assert at_path(all, "events/0/endsAt") == jint(1798603200) && at_path(all, "events/0/startsAt") == jint(1798300800)
+        let drops = at_path(all, "events/0/drops")
+        assert drops.len() == 4 && at_path(all, "events/0/achievements").len() == 2
+        assert at_path(all, "events/0/drops/0/kind") == jtext("mounts") && at_path(all, "events/0/drops/0/status") == jtext("missing")
+        assert at_path(all, "events/0/drops/1/kind") == jtext("appearances") && at_path(all, "events/0/drops/1/status") == jtext("owned")
+        assert at_path(all, "events/0/drops/2/status") == jtext("owned") && at_path(all, "events/0/drops/2/source") == jtext("Assaut des Faë nocturnes")
+        assert at_path(all, "events/0/drops/3/kind") == jtext("unlocks") && at_path(all, "events/0/drops/3/status") == jtext("owned")
+        assert at_path(all, "events/0/owned") == jint(3) && at_path(all, "events/0/total") == jint(6)
+        assert jget(world_quests_eval_report(root, "eu", "all", 1798603200)?, "events").len() == 0
+
+        let s = State { library: sample(now), now, data_root: root.clone(), french: true }
+        s.cache.world.tab = .WorldQuests
+        load_world_page(mut s)
+        let page = s.cache.world
+        assert page.error.is_empty() && page.events.len() == 1 && page.events[0].lines.len() == 6
+        assert page.delves[0] == "Halte de l’Ombre-Garde" && page.delves[1] == "New Story"
+        assert page.entries.len() == 1 && page.entries[0].place == "Bois des Chants éternels" && page.entries[0].sub == "Tunique"
+
+        // The dashboard only reads the summary the sync leaves behind.
+        let dynamic = jget(world_cache(root, "eu", true)?, "dynamicPayload")
+        let brief = std.json.object()
+        brief.push("region", jtext("eu"))
+        brief.push("dynamicData", summarize_dynamic_data(dynamic, now)?)
+        std.sys.write_text("$root/world/eu.json", std.json.encode(brief.finish()))?
+        load_everything(mut s)
+        assert s.cache.everything.activeWqs == 3 && s.cache.everything.activeDelves == 2
+        assert s.cache.everything.events.len() == 1 && s.cache.everything.events[0].endsAt == 1798603200
+    }
+}
+
+test "achievements regroup by expansion without changing the totals" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-eras-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_event_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let now: i64 = 1798450600
+
+        let sum = achievements_eval_report(root, AchievementQuery { area: "eu" }, now)?
+        assert number(sum, "total") == 5 && number(sum, "earned") == 1
+        assert jget(sum, "expansions").len() == 1 && at_path(sum, "expansions/0/name") == jtext("Wrath of the Lich King")
+        assert at_path(sum, "expansions/0/children/0/name") == jtext("Exploration") && at_path(sum, "expansions/0/children/0/total") == jint(2)
+        let pets = achievements_eval_report(root, AchievementQuery { area: "eu", target: "expansion/wrath-of-the-lich-king/pet-battles" }, now)?
+        assert number(pets, "total") == 1 && at_path(pets, "achievements/0/id") == jint(6605)
+        assert number(achievements_eval_report(root, AchievementQuery { area: "eu", target: "pet-battles/battle" }, now)?, "total") == 2
+        assert number(achievements_eval_report(root, AchievementQuery { area: "eu", target: "wrath-of-the-lich-king" }, now)?, "total") == 1
+        assert number(achievements_eval_report(root, AchievementQuery { area: "eu", target: "maw-assault-night-fae" }, now)?, "total") == 2
+        let nothing: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery { area: "eu", target: "expansion/unknown" }, now)
+        assert nothing is .None
+
+        let s = State { library: sample(now), now, data_root: root.clone() }
+        s.cache.metaPage.tab = .Achievements
+        load_meta_page(mut s)
+        assert s.cache.metaPage.achCats.len() == 4 && s.cache.metaPage.achCats[1].nested && s.cache.metaPage.achCategory == "exploration"
+        s.cache.metaPage.achByEra = true
+        s.cache.metaPage.achCategory = "expansion/wrath-of-the-lich-king/pet-battles"
+        load_meta_page(mut s)
+        let mp = s.cache.metaPage
+        assert mp.achByEra && mp.achCats.len() == 4 && mp.achCats[0].slug == "expansion/wrath-of-the-lich-king" && mp.achTotal == 5
+        assert mp.achRows.len() == 1 && mp.achFiltered == 1
+        // Every group must point at a parent/child category and own a distinct path.
+        for e in ach_expansions() {
+            let seen = Set.new<str>()
+            for g in e.groups { assert g.from.split("/").len() == 2 && seen.insert(g.slug.clone()) && (!g.only || !g.extra.is_empty()) }
+        }
+    }
+}

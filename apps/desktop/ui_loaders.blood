@@ -1119,39 +1119,89 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
             out.total = number(doc, "totalWorldQuests")
             if jget(doc, "delves") is .List { items: dl } {
                 for i in 0..dl.len() {
-                    let dv = dl.get(i)
-                    let txt = field_text(dv, "name")
-                    if txt.is_empty() { txt = "Delve #${i + 1}" }
-                    out.delves.push(move txt)
+                    let name = field_text(dl.get(i), if s.french { "nameFr" } else { "name" })
+                    if name.is_empty() { name = field_text(dl.get(i), "story") }
+                    if !name.is_empty() { out.delves.push(move name) }
                 }
             }
+            if jget(doc, "events") is .List { items: evs } {
+                for i in 0..evs.len() { out.events.push(event_from(evs.get(i))) }
+            }
             if jget(doc, "worldQuests") is .List { items: wqs } {
-                for i in 0..std.num.min<u64>(wqs.len(), lim) {
+                for i in 0..wqs.len() {
                     let wq = wqs.get(i)
                     let nm = field_text(wq, "name")
-                    if !needle.is_empty() && !nm.lower().contains(needle) { continue }
-                    let rew_parts = Vec.new<str>()
+                    let place = field_text(wq, "zone")
+                    if place.is_empty() { place = "Zone #${number(wq, "zoneId")}" }
+                    if !needle.is_empty() && !nm.lower().contains(needle) && !place.lower().contains(needle) { continue }
+                    out.totalFiltered += 1
+                    if out.entries.len() >= lim { continue }
+                    let miss = jget(wq, "hasMissingReward").as_bool() ?? false
+                    let named = Vec.new<str>()
                     if jget(wq, "rewards") is .List { items: rs } {
                         for j in 0..rs.len() {
                             let r = rs.get(j)
+                            if miss && field_text(r, "status") != "missing" { continue }
                             let rn = field_text(r, "name")
-                            if !rn.is_empty() { rew_parts.push(move rn) }
+                            if number(r, "type") == 11 && number(r, "id") == 0 { rn = tr(s, "Gold", "Or") }
+                            if !rn.is_empty() && !named.contains(rn) { named.push(move rn) }
                         }
                     }
-                    let miss = jget(wq, "hasMissingReward").as_bool() ?? false
                     let done = jget(wq, "completedAccountWide").as_bool() ?? false
                     out.entries.push(UiWorldEntry {
                         name: move nm,
-                        sub: "Zone #${number(wq, "zoneId")} · ${std.text.join(rew_parts, ", ")}",
+                        sub: std.text.join(named, ", "),
                         status: if done { "completed" } else if miss { "missing" } else { "owned" },
-                        extra: if miss { tr(s, "Missing reward", "Récompense manquante") } else { "" },
-                        highlight: miss,
+                        place: move place,
+                        endsAt: number(wq, "expiresAt"),
                     })
                 }
             }
         }
     }
     s.cache.world = move out
+}
+
+fn event_from(e: std.json.Value) -> UiWorldEvent {
+    let out = UiWorldEvent {
+        key: field_text(e, "key"), place: field_text(e, "zone"), startsAt: number(e, "startsAt"), endsAt: number(e, "endsAt"),
+        owned: number(e, "owned"), total: number(e, "total"),
+    }
+    if jget(e, "drops") is .List { items } {
+        for i in 0..items.len() {
+            let d = items.get(i)
+            out.lines.push(UiEventLine { kind: field_text(d, "kind"), name: field_text(d, "name"), status: field_text(d, "status") })
+        }
+    }
+    if jget(e, "achievements") is .List { items } {
+        for i in 0..items.len() {
+            let earned = jget(items.get(i), "earned").as_bool() ?? false
+            out.lines.push(UiEventLine { kind: "achievements", name: field_text(items.get(i), "name"), status: if earned { "owned" } else { "missing" } })
+        }
+    }
+    move out
+}
+
+// Adds a category, then its parts when it or one of them is the open one.
+priv fn push_ach_category(mut out: UiMetaData, s: State, c: std.json.Value) {
+    let path = "${if out.achByEra { "expansion/" } else { "" }}${field_text(c, "slug")}"
+    if out.achCategory.is_empty() { out.achCategory = path.clone() }
+    let points = number(c, "pointsEarned")
+    out.achCats.push(UiCatSummary {
+        slug: path.clone(), name: field_text(c, "name"), owned: number(c, "earned"), total: number(c, "total"),
+        extra: if points > 0 { "${grouped(s, points)} pts" } else { "" },
+    })
+    if out.achCategory != path && !out.achCategory.starts_with("$path/") { return }
+    if jget(c, "children") is .List { items } {
+        for i in 0..items.len() {
+            let kid = items.get(i)
+            if number(kid, "total") == 0 { continue }
+            out.achCats.push(UiCatSummary {
+                slug: "$path/${field_text(kid, "slug")}", name: field_text(kid, "name"),
+                owned: number(kid, "earned"), total: number(kid, "total"), nested: true,
+            })
+        }
+    }
 }
 
 priv fn flatten_criteria_tree(node: std.json.Value, depth: u64, mut out: Vec<UiCriteriaLine>) {
@@ -1205,7 +1255,7 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
     let acat = s.cache.metaPage.achCategory.clone()
     let afilt = if s.cache.metaPage.achFilter.is_empty() { "missing" } else { s.cache.metaPage.achFilter.clone() }
     let out = UiMetaData {
-        loaded: true, tab, profSlug: pslug, profFilter: pfilt, achCategory: acat, achFilter: afilt,
+        loaded: true, tab, profSlug: pslug, profFilter: pfilt, achByEra: s.cache.metaPage.achByEra, achCategory: acat, achFilter: afilt,
     }
     let root = state_root(s)
     let area = state_region(s)
@@ -1290,23 +1340,15 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
         out.achTotal = number(sdoc, "total")
         out.achPtsEarned = number(sdoc, "pointsEarned")
         out.achPtsTotal = number(sdoc, "pointsTotal")
-        if jget(sdoc, "categories") is .List { items: cs } {
-            for i in 0..cs.len() {
-                let c = cs.get(i)
-                let sl = field_text(c, "slug")
-                if out.achCategory.is_empty() && !sl.is_empty() { out.achCategory = sl.clone() }
-                out.achCats.push(UiCatSummary {
-                    slug: move sl, name: field_text(c, "name"),
-                    owned: number(c, "earned"), total: number(c, "total"),
-                    extra: if number(c, "pointsEarned") > 0 { "${grouped(s, number(c, "pointsEarned"))} pts" } else { "" },
-                })
-            }
+        if jget(sdoc, if out.achByEra { "expansions" } else { "categories" }) is .List { items: cs } {
+            for i in 0..cs.len() { push_ach_category(mut out, s, cs.get(i)) }
         }
         if !out.achCategory.is_empty() {
             let det_opt: Option<std.json.Value> = try achievements_eval_report(root, AchievementQuery {
                 area: area.clone(), target: out.achCategory.clone(), filter: out.achFilter.clone(), limit: 140,
             }, s.now)
             if det_opt is .Some(ddoc) && jget(ddoc, "achievements") is .List { items: rows } {
+                out.achFiltered = number(ddoc, match out.achFilter { "missing" => "missing", "earned" => "earned", _ => "total" })
                 for i in 0..rows.len() {
                     let r = rows.get(i)
                     out.achRows.push(UiAchRow {

@@ -12,11 +12,15 @@ A native Linux and Windows desktop application written 100% in Blood (zero Rust 
 | --- | --- |
 | ![What is within reach now](docs/opportunities.png) | ![Sets by class and difficulty](docs/class-sets.png) |
 
+| Events and world quests | Achievements by expansion |
+| --- | --- |
+| ![Maw assault under way and world quests with a missing reward](docs/world-quests.png) | ![Achievements grouped by expansion](docs/expansions.png) |
+
 ## Run
 
 Download the artifact for your platform from a successful [Desktop build](https://github.com/HussonAxel/wowthing-again/actions/workflows/desktop.yml). Unzip the Windows archive and run `wowthing.exe`. On Linux, unpack the inner tarball and run `./wowthing` alongside `libwgpu_native.so`. Linux needs Wayland or X11 and Vulkan. The Inter typeface is built in. Windows uses the experimental Win32 and Direct3D 12 backend.
 
-1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, `--size 1280x800` to choose the window size, or `--page NAME` to jump directly to a view: `dashboard`, `opportunities`, `near-sets`, `tokens`, `raid-tokens`, `currencies`, `renown`, `roster`, `gear`, `keys`, `reputations`, `tasks`, `sets`, `matrix`, `collections`, `world`, `vendors`, `zones`, `world-quests`, `professions`, `achievements`, `inventory`, `auctions`, `spare-pets`, `sync`, `settings` or `search`.
+1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, `--size 1280x800` to choose the window size, or `--page NAME` to jump directly to a view: `dashboard`, `opportunities`, `near-sets`, `tokens`, `raid-tokens`, `currencies`, `renown`, `roster`, `gear`, `keys`, `reputations`, `tasks`, `sets`, `matrix`, `collections`, `world`, `vendors`, `zones`, `world-quests`, `professions`, `achievements`, `expansions`, `inventory`, `auctions`, `spare-pets`, `sync`, `settings` or `search`.
 2. Open **Data & sync** (**Ctrl+O**, the **Import** button or the foot of the sidebar) to configure everything without PowerShell/terminal commands:
    - Pick or paste `_retail_/WTF/Account/<account>/SavedVariables/WoWthing_Collector.lua` and click **Import** (auto-watched every 5 seconds while open).
    - Enter your Battle.net **Client ID** and **Client Secret** (`http://127.0.0.1:49173/oauth/callback` registered on `develop.battle.net`), click **Save and check**, then **Sign in with Battle.net** (or **Sign in by pasting the address**).
@@ -26,7 +30,7 @@ Download the artifact for your platform from a successful [Desktop build](https:
    - **Characters**: sortable table with a sheet for info, gear, Mythic+ and reputations. Collector files identify characters by GUID, shown as `#0AF1…` until a Battle.net sync provides names.
    - **Opportunities**: what your characters can finish, hand over or buy right now (see [below](#opportunities)).
    - **Tasks** (weekly chores and progress sets) and **Matrix**.
-   - **Collections** (mounts, pets, toys, heirlooms, illusions, sets, appearances, decor, customizations), **Journal & world** (loot journal, vendors, zones, world quests and delves), **Professions** and **Achievements** with their criteria.
+   - **Collections** (mounts, pets, toys, heirlooms, illusions, sets, appearances, decor, customizations), **Journal & world** (loot journal, vendors, zones, world quests and delves, Maw assault under way), **Professions** and **Achievements** by theme or by expansion, with their criteria.
    - **Inventory**, **Auction house** (missing collectibles and spare pets) and **Settings**.
 
 ## Reports
@@ -171,6 +175,7 @@ Per-character Battle.net Profile API sync and Raider.IO scores are available for
 ./wowthing --professions eu blacksmithing missing
 ./wowthing --achievements eu summary
 ./wowthing --achievements eu 19451
+./wowthing --achievements eu expansion/wrath-of-the-lich-king/pet-battles
 ./wowthing --journal eu midnight missing
 ./wowthing --vendors eu summary
 ./wowthing --zones eu summary

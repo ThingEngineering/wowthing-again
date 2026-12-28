@@ -201,6 +201,7 @@ priv fn open_tab(mut s: State, name: str) -> bool {
             s.page = .World
             s.cache.world.tab = match name { "vendors" => .Vendors, "zones" => .Zones, _ => .WorldQuests }
         }
+        "expansions" => { s.page = .ProgressMeta; s.cache.metaPage.tab = .Achievements; s.cache.metaPage.achByEra = true }
         "near-sets" => { s.page = .Hunt; s.cache.hunt.tab = .Sets; s.cache.hunt.open = 0 }
         "tokens" | "raid-tokens" => { s.page = .Hunt; s.cache.hunt.tab = .Tokens; s.cache.hunt.drops = name == "raid-tokens" }
         "currencies" => { s.page = .Hunt; s.cache.hunt.tab = .Coins }
@@ -427,6 +428,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         }
         .SetProfSlug(sl) => { s.cache.metaPage.profSlug = move sl; load_meta_page(mut s) }
         .SetProfFilter(f) => { s.cache.metaPage.profFilter = move f; load_meta_page(mut s) }
+        .SetAchByEra(on) => {
+            s.cache.metaPage.achByEra = on
+            s.cache.metaPage.achCategory = ""
+            s.cache.metaPage.achDetail = .None
+            load_meta_page(mut s)
+        }
         .SetAchCategory(c) => { s.cache.metaPage.achCategory = move c; s.cache.metaPage.achDetail = .None; load_meta_page(mut s) }
         .SetAchFilter(f) => { s.cache.metaPage.achFilter = move f; load_meta_page(mut s) }
         .InspectAch(id) => load_ach_detail(mut s, id)

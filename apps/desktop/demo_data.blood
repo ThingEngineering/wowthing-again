@@ -10,10 +10,27 @@ priv fn demo_card(key: str, en: str, fr: str, owned: i64, total: i64, page: Page
     }
 }
 
-fn demo_everything() -> UiEverythingData {
+// An assault two days from its end, half collected.
+priv fn demo_event(s: State) -> UiWorldEvent {
+    let out = UiWorldEvent { key: "maw-assault-night-fae", startsAt: s.now - 116000, endsAt: s.now + 186400, owned: 4, total: 9 }
+    for (kind, en, fr, have) in [
+        ("appearances", "Shaded Skull Shoulderguards", "Garde-épaules du crâne ombreux", false),
+        ("pets", "Infused Etherwyrm", "Wyrm d’éther imprégné", true),
+        ("mounts", "Legsplitter War Harness", "Harnais de guerre tranche-pattes", false),
+        ("pets", "Invasive Buzzer", "Bourdonneuse invasive", true),
+        ("unlocks", "Hippo Soul", "Âme de potamodonte", false),
+        ("appearances", "Death’s Advance Battlefield Drape", "Drapé de guerre de l’Avancée de la mort", true),
+        ("achievements", "Jailer’s Personal Stash", "La réserve personnelle du Geôlier", true),
+        ("achievements", "Rooting Out the Evil", "Détruire le mal à la racine", false),
+        ("achievements", "Krrprripripkraak’s Heroes", "Les héros de Krrprripripkraak", false),
+    ] { out.lines.push(UiEventLine { kind: kind.clone(), name: tr(s, en, fr), status: if have { "owned" } else { "missing" } }) }
+    move out
+}
+
+fn demo_everything(s: State) -> UiEverythingData {
     UiEverythingData {
         loaded: true, locale: "frFR", tokenGold: 312480, mythicSeasonId: 16, mythicPeriodId: 1042,
-        activeWqs: 74, activeDelves: 4,
+        activeWqs: 74, activeDelves: 4, events: [demo_event(s)],
         cards: [
             demo_card("mounts", "Mounts", "Montures", 684, 1312, .Collections),
             demo_card("pets", "Battle pets", "Mascottes", 1126, 1874, .Collections),
@@ -205,7 +222,7 @@ fn demo_collections(s: State) -> UiCollectionsData {
         loaded: true, kind: now.kind.clone(), filter: now.filter.clone(), search: now.search.clone(),
         category: if now.category.is_empty() { "wrath" } else { now.category.clone() }, completionist: now.completionist,
     }
-    for c in demo_everything().cards {
+    for c in demo_everything(s).cards {
         if c.key == out.kind { out.owned = c.owned; out.total = c.total; out.missing = c.total - c.owned }
     }
     if out.total == 0 { out.owned = 103; out.total = 662; out.missing = 559 }
@@ -252,7 +269,28 @@ fn demo_world(s: State) -> UiWorldData {
     if now.tab == .WorldQuests {
         out.owned = 18
         out.total = 74
-        out.delves = ["Earthcrawl Mines", "Fungal Folly", "The Sinkhole", "Kriegval’s Rest"]
+        for poi in [8432i64, 8434i64, 8440i64, 8760i64] {
+            let (en, fr) = delve_title(poi)
+            out.delves.push(tr(s, en, fr))
+        }
+        out.events = [demo_event(s)]
+        let needle = out.search.trim().lower()
+        for (en, fr, zone_en, zone_fr, loot_en, loot_fr, left, have) in [
+            ("The Smiths’ Rest", "Le repos des forgerons", "The Coiled Isle", "Île Annelée", "Skytalon Cape", "Cape de serre-du-ciel", 188000i64, false),
+            ("Residual Corruption", "Corruption rémanente", "Voidstorm", "Tempête du Vide", "Ice-Lacquered Gloves", "Gants laqués de glace", 5400i64, false),
+            ("Elemental Dominance", "Domination élémentaire", "Harandar", "Harandar", "Warmonger’s Leggings", "Jambières du belliciste", 23900i64, false),
+            ("A Helping Hand", "Un coup de main", "Eversong Woods", "Bois des Chants éternels", "Gold", "Or", 61000i64, true),
+            ("Cargo Astray", "Cargaison égarée", "Undermine", "Terremine", "Salvager’s Shoulders", "Épaulières de récupérateur", 97000i64, false),
+            ("Stone Fiends", "Démons de pierre", "Revendreth", "Revendreth", "Stone-Steeped Sabatons", "Solerets imprégnés de pierre", 143000i64, false),
+        ] {
+            let name = tr(s, en, fr)
+            let place = tr(s, zone_en, zone_fr)
+            if now.filter == "missing" && have { continue }
+            if !needle.is_empty() && !name.lower().contains(needle) && !place.lower().contains(needle) { continue }
+            out.entries.push(UiWorldEntry { name: move name, sub: tr(s, loot_en, loot_fr), status: if have { "owned" } else { "missing" }, place: move place, endsAt: s.now + left })
+        }
+        out.totalFiltered = out.entries.len()
+        return out
     } else {
         out.categories = [
             UiCatSummary { slug: "spire", name: "Windrunner Spire", owned: 41, total: 96 },
@@ -277,7 +315,8 @@ fn demo_progress(s: State) -> UiMetaData {
     let now = s.cache.metaPage
     let out = UiMetaData {
         loaded: true, tab: now.tab, profSlug: if now.profSlug.is_empty() { "tailoring" } else { now.profSlug.clone() }, profFilter: now.profFilter.clone(),
-        profKnown: 5120, profTotal: 9804, achCategory: if now.achCategory.is_empty() { "explore" } else { now.achCategory.clone() },
+        profKnown: 5120, profTotal: 9804, achByEra: now.achByEra,
+        achCategory: if !now.achCategory.is_empty() { now.achCategory.clone() } else if now.achByEra { "expansion/wrath/pet-battles" } else { "explore" },
         achFilter: now.achFilter.clone(), achEarned: 4982, achTotal: 11212, achPtsEarned: 28640, achPtsTotal: 62705,
         profCats: [
             UiCatSummary { slug: "alchemy", name: tr(s, "Alchemy", "Alchimie"), owned: 402, total: 611 },
@@ -297,6 +336,38 @@ fn demo_progress(s: State) -> UiMetaData {
             UiCatSummary { slug: "collections", name: "Collections", owned: 402, total: 688 },
             UiCatSummary { slug: "delves", name: tr(s, "Delves", "Gouffres"), owned: 88, total: 240 },
         ],
+    }
+    if now.achByEra {
+        out.achCats = [
+            UiCatSummary { slug: "expansion/classic", name: tr(s, "Classic", "Classique"), owned: 121, total: 174 },
+            UiCatSummary { slug: "expansion/tbc", name: "The Burning Crusade", owned: 52, total: 89 },
+            UiCatSummary { slug: "expansion/wrath", name: "Wrath of the Lich King", owned: 218, total: 404 },
+        ]
+        if out.achCategory.starts_with("expansion/wrath") {
+            for (key, en, fr, have, all) in [
+                ("exploration", "Exploration", "Exploration", 12i64, 14i64), ("quests", "Quests", "Quêtes", 26i64, 33i64), ("reputation", "Reputation", "Réputation", 9i64, 14i64),
+                ("dungeons", "Lich King Dungeon", "Donjons de Lich King", 61i64, 89i64), ("raids", "Lich King Raid", "Raids de Lich King", 97i64, 204i64),
+                ("pet-battles", "Pet Battles", "Combats de mascottes", 4i64, 15i64), ("argent-tournament", "Argent Tournament", "Tournoi d’Argent", 9i64, 35i64),
+            ] { out.achCats.push(UiCatSummary { slug: "expansion/wrath/$key", name: tr(s, en, fr), owned: have, total: all, nested: true }) }
+        }
+        out.achCats.push(UiCatSummary { slug: "expansion/cata", name: "Cataclysm", owned: 96, total: 218 })
+        out.achCats.push(UiCatSummary { slug: "expansion/mop", name: tr(s, "Pandaria", "Pandarie"), owned: 207, total: 396 })
+        out.achCats.push(UiCatSummary { slug: "expansion/legion", name: "Legion", owned: 288, total: 399 })
+        for (key, en, fr, sub_en, sub_fr, points, have) in [
+            (6588i64, "Northrend Safari", "Safari au Norfendre", "Catch every battle pet in Northrend.", "Attraper toutes les mascottes de combat du Norfendre.", 5i64, false),
+            (6605i64, "Taming Northrend", "Norfendre dompté", "Defeat all of the Pet Tamers in Northrend listed below.", "Vaincre tous les dompteurs de mascottes du Norfendre.", 5i64, true),
+            (6615i64, "Northrend Tamer", "Dompteur du Norfendre", "Capture a battle pet in each of the Northrend zones listed below.", "Attraper une mascotte de combat dans chacune des régions du Norfendre listées ci-dessous.", 5i64, true),
+            (11320i64, "Raiding with Leashes IV: Wrath of the Lick King", "Raid de mascottes IV : la colère du roi des laisses", "Collect all of the battle pets listed below from Ulduar, Trial of the Crusader, and Icecrown Citadel.", "Collectionner toutes les mascottes de combat d’Ulduar, de l’épreuve du croisé et de la citadelle de la Couronne de glace listées ci-dessous.", 10i64, false),
+            (60942i64, "Aquatic Battler of Northrend", "Dressage de mascottes aquatiques du Norfendre", "Defeat the following trainers of Northrend with a team of all level 25 Aquatic pets.", "Vaincre les dresseurs et dresseuses du Norfendre suivants avec une équipe uniquement composée de mascottes de type Aquatique de niveau 25.", 5i64, true),
+            (60951i64, "Beast Battler of Northrend", "Dressage de mascottes bestiales du Norfendre", "Defeat the following trainers of Northrend with a team of all level 25 Beast pets.", "Vaincre les dresseurs et dresseuses du Norfendre suivants avec une équipe uniquement composée de mascottes de type Bête de niveau 25.", 5i64, false),
+            (60943i64, "Critter Battler of Northrend", "Dressage de mascottes bestioles du Norfendre", "Defeat the following trainers of Northrend with a team of all level 25 Critter pets.", "Vaincre les dresseurs et dresseuses du Norfendre suivants avec une équipe uniquement composée de mascottes de type Bestiole de niveau 25.", 5i64, false),
+            (60944i64, "Dragonkin Battler of Northrend", "Dressage de mascottes draconiennes du Norfendre", "Defeat the following trainers of Northrend with a team of all level 25 Dragonkin pets.", "Vaincre les dresseurs et dresseuses du Norfendre suivants avec une équipe uniquement composée de mascottes de type Draconien de niveau 25.", 5i64, true),
+            (60956i64, "Family Battler of Northrend", "Dressage de mascottes familiales du Norfendre", "Complete the following achievements.", "Accomplir les hauts faits listés ci-dessous.", 10i64, false),
+        ] {
+            if (now.achFilter == "missing" && have) || (now.achFilter == "earned" && !have) { continue }
+            out.achRows.push(UiAchRow { id: key, name: tr(s, en, fr), description: tr(s, sub_en, sub_fr), points, earned: have })
+        }
+        return out
     }
     for (en, fr, have) in [("Dawnwoven Mantle", "Mantelet tissé d’aube", false), ("Sunstrand Spool", "Bobine solaire", true), ("Dawnwoven Robe", "Robe tissée d’aube", false), ("Tideweave Bag", "Sac tisse-marée", true), ("Cord of Embers", "Cordon de braises", false)] {
         if (now.profFilter == "missing" && have) || (now.profFilter == "known" && !have) { continue }

@@ -1,0 +1,293 @@
+namespace wowthing
+
+// Regional world quests weighed against the collection, and the events that only
+// show through them.
+
+struct WorldEvent {
+    // Matches the event tag of the item database and the achievement groups.
+    key: str
+    questId: i64
+    mapId: i64
+    startsAt: i64
+    endsAt: i64
+}
+
+// Covenant assaults on the Maw: two a week, three days and a half each.
+priv fn event_behind(quest: i64) -> str {
+    match quest {
+        63543 => "maw-assault-necrolord"
+        63822 => "maw-assault-venthyr"
+        63823 => "maw-assault-night-fae"
+        63824 => "maw-assault-kyrian"
+        _ => ""
+    }
+}
+
+// "2026-12-30T04:00:00Z" as Unix seconds, or 0.
+fn utc_seconds(text: str) -> i64 {
+    if text.len() < 19 || text[4..5] != "-" || text[10..11] != "T" { return 0 }
+    let month = literal(text[5..7])
+    let year = literal(text[0..4]) - (if month <= 2 { 1 } else { 0 })
+    if year < 1970 || month < 1 || month > 12 { return 0 }
+    // Days since 1970 with years starting in March, which puts the leap day last.
+    let day = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + literal(text[8..10]) - 1
+    let days = year * 365 + year / 4 - year / 100 + year / 400 + day - 719468
+    days * 86400 + literal(text[11..13]) * 3600 + literal(text[14..16]) * 60 + literal(text[17..19])
+}
+
+// Players report the end of a quest; the most frequent answer wins.
+priv fn quest_end(detail: std.json.Value) -> i64 {
+    let best: i64 = 0
+    let end: i64 = 0
+    if jget(detail, "expirations") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let votes = values.get(i).as_i64() ?? 0
+            if votes > best { best = votes; end = utc_seconds(keys.get(i)) }
+        }
+    }
+    end
+}
+
+priv fn quest_detail(entry: std.json.Value) -> std.json.Value {
+    let parsed: Option<std.json.Value> = try std.json.Value.parse(row_str(entry, 1))
+    parsed ?? .Null
+}
+
+// True once the reported end has passed.
+fn quest_over(entry: std.json.Value, now: i64) -> bool {
+    let end = quest_end(quest_detail(entry))
+    end > 0 && end <= now
+}
+
+fn running_events(dynamic: std.json.Value, now: i64) -> Vec<WorldEvent> {
+    let out = Vec.new<WorldEvent>()
+    let .Object { keys, values } = jget(dynamic, "worldQuests") else { return move out }
+    for i in 0..keys.len() {
+        let .List { items } = values.get(i) else { continue }
+        for j in 0..items.len() {
+            let quest = row_num(items.get(j), 0)
+            let key = event_behind(quest)
+            if key.is_empty() { continue }
+            let end = quest_end(quest_detail(items.get(j)))
+            if end <= now { continue }
+            let known = false
+            for e in out { if e.questId == quest { known = true } }
+            if !known { out.push(WorldEvent { key, questId: quest, mapId: literal(keys.get(i)), startsAt: end - 302400, endsAt: end }) }
+        }
+    }
+    move out
+}
+
+// Everything a reward is compared with, loaded once per report.
+priv struct QuestDesk {
+    w: HuntWorld = HuntWorld {}
+    book: Ledger = Ledger {}
+    coins: Map<i64, str> = Map.new<i64, str>()
+    quests: Map<i64, str> = Map.new<i64, str>()
+    areas: std.json.Value = .Null
+}
+
+priv fn open_desk(root: str, area: str, now: i64) -> QuestDesk
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let desk = QuestDesk {}
+    desk.w.st = load_account_state(root, area, now)?
+    let folder = desk.w.st.folder.clone()
+    let items: Option<Vec<ItemDef>> = try catalog_items(folder)
+    desk.w.items = items ?? Vec.new<ItemDef>()
+    learn(mut desk.book, desk.w)
+    for kind in ["quests", "currencies"] {
+        let rows: Option<std.json.Value> = try catalog_rows(folder, kind)
+        if rows is .Some(doc) && doc is .List { items: list } {
+            for i in 0..list.len() {
+                let id = number(list.get(i), "id")
+                let name = field_text(list.get(i), "name")
+                if id <= 0 || name.is_empty() { continue }
+                if kind == "quests" { desk.quests.insert(id, move name) } else { desk.coins.insert(id, move name) }
+            }
+        }
+    }
+    let areas: Option<std.json.Value> = try catalog_data(folder, "quest", "areaNames")
+    desk.areas = areas ?? .Null
+    move desk
+}
+
+priv fn QuestDesk.place(desk: QuestDesk, map_id: i64) -> str {
+    let area = map_area(map_id)
+    let name = if area > 0 { field_text(desk.areas, "$area") } else { "" }
+    if name.is_empty() { map_fallback(map_id) } else { name }
+}
+
+// Reward as a named line with its kind and whether the account has it.
+priv fn QuestDesk.reward(desk: QuestDesk, code: i64, id: i64) -> std.json.ObjectBuilder {
+    let out = std.json.object()
+    out.push("type", jint(code))
+    out.push("id", jint(id))
+    if code == 11 {
+        out.push("name", jtext(if id == 0 { "Gold" } else { desk.coins.get(id) ?? "Currency #$id" }))
+        out.push("status", jtext("currency"))
+        return move out
+    }
+    let (kind, target) = identify(desk.book, desk.w, code, id)
+    let name = if code == 9 { item_name(desk.w.items, id) } else { desk.book.names.get("$kind/$target") ?? "" }
+    if !name.is_empty() { out.push("name", jtext(name)) }
+    if !kind.is_empty() { out.push("kind", jtext(kind)) }
+    let (status, _) = reward_state(desk.book, desk.w, kind, target, Vec.new<i64>())
+    out.push("status", jtext(status))
+    move out
+}
+
+priv fn QuestDesk.event_report(desk: QuestDesk, e: WorldEvent, database: std.json.Value) -> std.json.Value needs { std.sys.Fs } {
+    let owned: i64 = 0
+    let missing: i64 = 0
+    let feats = std.buf.new<std.json.Value>()
+    let found: Option<std.json.Value> = try achievements_eval_with_state(desk.w.st, AchievementQuery { area: desk.w.st.area.clone(), target: e.key.clone() })
+    if found is .Some(doc) && jget(doc, "achievements") is .List { items } {
+        for i in 0..items.len() {
+            if jget(items.get(i), "earned").as_bool() ?? false { owned += 1 } else { missing += 1 }
+            feats.push(items.get(i).clone())
+        }
+    }
+    let drops = std.buf.new<std.json.Value>()
+    let seen = Set.new<str>()
+    let tags = jget(database, "tagsById")
+    if jget(database, "rawThings") is .List { items: things } {
+        for i in 0..things.len() {
+            let thing = things.get(i)
+            let labels = element(thing, 11)
+            let tied = false
+            for j in 0..labels.len() { if field_text(tags, "${row_num(labels, j)}") == "event:${e.key}" { tied = true } }
+            if !tied { continue }
+            // 5: a quest, which the catalog names in the player's language.
+            let source = if row_num(thing, 0) == 5 { desk.quests.get(row_num(thing, 1)) ?? row_str(thing, 8) } else { row_str(thing, 8) }
+            let stock = element(thing, 13)
+            for j in 0..stock.len() {
+                let row = element(stock, j)
+                let id = row_num(row, 1)
+                let code: i64 = match row_num(row, 0) { 1 => 9, 2 => 1, 4 => 16, _ => 0 }
+                if code == 0 || !seen.insert("$code/$id") { continue }
+                let line = desk.reward(code, id).finish()
+                let status = field_text(line, "status")
+                let out = std.json.object()
+                append_fields(mut out, line, "status")
+                // Some items open an option for good by completing a hidden quest.
+                if field_text(line, "kind").is_empty() && desk.book.unlockOf.lookup(id) is .Some(quest) {
+                    out.push("kind", jtext("unlocks"))
+                    status = if desk.w.st.completedQuests.contains(quest) { "owned" } else { "missing" }
+                }
+                if status == "owned" { owned += 1 } else if status == "missing" { missing += 1 }
+                out.push("status", jtext(status))
+                out.push("source", jtext(source))
+                drops.push(out.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("key", jtext(e.key))
+    out.push("questId", jint(e.questId))
+    out.push("name", jtext(desk.quests.get(e.questId) ?? ""))
+    out.push("zone", jtext(desk.place(e.mapId)))
+    out.push("startsAt", jint(e.startsAt))
+    out.push("endsAt", jint(e.endsAt))
+    out.push("owned", jint(owned))
+    out.push("total", jint(owned + missing))
+    out.push("achievements", .List { items: move feats })
+    out.push("drops", .List { items: move drops })
+    out.finish()
+}
+
+priv struct QuestLine {
+    mapId: i64
+    endsAt: i64
+    data: std.json.Value
+}
+
+fn world_quests_eval_report(root: str, area: str, zone_filter: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let world = world_cache(root, area, true)?
+    let dynamic = jget(world, "dynamicPayload")
+    if !dynamic.is_object() { fail .Empty }
+    let desk = open_desk(root, area, now)?
+    let only_missing = zone_filter == "missing"
+    let want_zone = if zone_filter == "all" || only_missing { "" } else { zone_filter.trim() }
+    let lines = Vec.new<QuestLine>()
+    let total: i64 = 0
+    let with_missing: i64 = 0
+    if jget(dynamic, "worldQuests") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if !want_zone.is_empty() && keys.get(i) != want_zone { continue }
+            let .List { items } = values.get(i) else { continue }
+            let map_id = literal(keys.get(i))
+            for j in 0..items.len() {
+                let quest = row_num(items.get(j), 0)
+                if quest <= 0 { continue }
+                let detail = quest_detail(items.get(j))
+                let end = quest_end(detail)
+                if end > 0 && end <= now { continue }
+                total += 1
+                let rewards = std.buf.new<std.json.Value>()
+                let seen = Set.new<str>()
+                let missing = false
+                // Each key joins what one player was offered: "9-101-1|11-515-25".
+                if jget(detail, "rewards") is .Object { keys: offers, .. } {
+                    for r in 0..offers.len() {
+                        for part in offers.get(r).split("|") {
+                            let bits = part.split("-")
+                            if bits.len() < 3 || !seen.insert("${bits[0]}-${bits[1]}") { continue }
+                            let line = desk.reward(literal(bits[0]), literal(bits[1]))
+                            line.push("quantity", jint(literal(bits[2])))
+                            let done = line.finish()
+                            if field_text(done, "status") == "missing" { missing = true }
+                            rewards.push(done)
+                        }
+                    }
+                }
+                if missing { with_missing += 1 }
+                if only_missing && !missing { continue }
+                let obj = std.json.object()
+                obj.push("zoneId", jint(map_id))
+                obj.push("zone", jtext(desk.place(map_id)))
+                obj.push("questId", jint(quest))
+                obj.push("name", jtext(desk.quests.get(quest) ?? "Quest #$quest"))
+                obj.push("expiresAt", jint(end))
+                obj.push("completedAccountWide", jbool(desk.w.st.completedQuests.contains(quest)))
+                obj.push("hasMissingReward", jbool(missing))
+                obj.push("rewards", .List { items: move rewards })
+                lines.push(QuestLine { mapId: map_id, endsAt: end, data: obj.finish() })
+            }
+        }
+    }
+    // Recent zones carry the highest map numbers.
+    lines.sort_by { a, b => b.mapId.cmp(a.mapId).then(a.endsAt.cmp(b.endsAt)) }
+    let quests = std.buf.new<std.json.Value>()
+    for l in lines { quests.push(l.data.clone()) }
+
+    let events = std.buf.new<std.json.Value>()
+    let running = running_events(dynamic, now)
+    if !running.is_empty() {
+        let database: Option<std.json.Value> = try catalog_files(desk.w.st.folder, "db")
+        let doc = database ?? .Null
+        for e in running { events.push(desk.event_report(e, doc)) }
+    }
+    let delves = std.buf.new<std.json.Value>()
+    if jget(dynamic, "delves") is .List { items } {
+        for i in 0..items.len() {
+            let (en, fr) = delve_title(row_num(items.get(i), 0))
+            let obj = std.json.object()
+            obj.push("poiId", jint(row_num(items.get(i), 0)))
+            obj.push("name", jtext(en))
+            obj.push("nameFr", jtext(fr))
+            obj.push("story", jtext(row_str(items.get(i), 1)))
+            delves.push(obj.finish())
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("locale", jtext(desk.w.st.locale))
+    out.push("syncedAt", jget(world, "syncedAt"))
+    out.push("totalWorldQuests", jint(total))
+    out.push("withMissingRewards", jint(with_missing))
+    out.push("events", .List { items: move events })
+    out.push("delves", .List { items: move delves })
+    out.push("worldQuests", .List { items: move quests })
+    out.finish()
+}

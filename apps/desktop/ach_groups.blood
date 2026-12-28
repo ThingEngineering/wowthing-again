@@ -1,0 +1,194 @@
+namespace wowthing
+
+// Achievements regrouped the way the website does: one group per expansion, plus
+// the short lists behind events. Mirrors extraCategories in
+// apps/frontend/data/achievements.ts.
+
+// Whose name a group carries: the category it comes from, its parent, or both.
+@derive(Copy, Eq)
+enum AchTitle { Own, Parent, Both }
+
+struct AchGroup {
+    // Category the list comes from, as parent/child.
+    from: str
+    slug: str
+    title: AchTitle = .Own
+    extra: Vec<i64> = []
+    // The extra achievements stand in for the category's own list.
+    only: bool = false
+}
+
+struct AchExpansion {
+    // Also the slug of the reputation category that names the expansion.
+    slug: str
+    groups: Vec<AchGroup> = []
+}
+
+fn ach_expansions() -> Vec<AchExpansion> {
+    [
+        AchExpansion { slug: "classic", groups: [
+            AchGroup { from: "exploration/eastern-kingdoms", slug: "exploration-eastern-kingdoms", title: .Both },
+            AchGroup { from: "exploration/kalimdor", slug: "exploration-kalimdor", title: .Both },
+            AchGroup { from: "quests/eastern-kingdoms", slug: "quests-eastern-kingdoms", title: .Both },
+            AchGroup { from: "quests/kalimdor", slug: "quests-kalimdor", title: .Both },
+            AchGroup { from: "reputation/classic", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/classic", slug: "dungeons-raids", title: .Parent },
+        ] },
+        AchExpansion { slug: "the-burning-crusade", groups: [
+            AchGroup { from: "exploration/outland", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/outland", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/the-burning-crusade", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/the-burning-crusade", slug: "dungeons-raids", title: .Parent },
+        ] },
+        AchExpansion { slug: "wrath-of-the-lich-king", groups: [
+            AchGroup { from: "exploration/northrend", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/northrend", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/wrath-of-the-lich-king", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/lich-king-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/lich-king-raid", slug: "raids" },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [
+                6588, 6605, 6615, 11320, 60942, 60951, 60943, 60944, 60948, 60949, 60950, 60952, 60953, 60954,
+                60956,
+            ], only: true },
+            AchGroup { from: "expansion-features/argent-tournament", slug: "argent-tournament" },
+        ] },
+        AchExpansion { slug: "cataclysm", groups: [
+            AchGroup { from: "exploration/cataclysm", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/cataclysm", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/cataclysm", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/cataclysm-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/cataclysm-raid", slug: "raids" },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [7525, 12079, 62476, 62477, 62478, 62479, 62480, 62481, 62482, 62483, 62487, 62488, 62461], only: true },
+            AchGroup { from: "expansion-features/tol-barad", slug: "tol-barad" },
+        ] },
+        AchExpansion { slug: "pandaria", groups: [
+            AchGroup { from: "exploration/pandaria", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/pandaria", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/pandaria", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/pandaria-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/pandaria-raid", slug: "raids" },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [6589, 6606, 6616, 7936, 8080, 8410, 8518, 8519, 13469], only: true },
+            AchGroup { from: "expansion-features/proving-grounds", slug: "proving-grounds" },
+            AchGroup { from: "expansion-features/pandaria-scenarios", slug: "scenarios" },
+        ] },
+        AchExpansion { slug: "draenor", groups: [
+            AchGroup { from: "exploration/draenor", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/draenor", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/draenor", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/draenor-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/draenor-raid", slug: "raids" },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [9463, 9685, 9724, 10052], only: true },
+            AchGroup { from: "expansion-features/draenor-garrison", slug: "garrison" },
+        ] },
+        AchExpansion { slug: "legion", groups: [
+            AchGroup { from: "exploration/legion", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/legion", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/legion", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/legion-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/legion-raid", slug: "raids" },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [
+                10876, 11233, 12088, 9686, 9687, 9688, 9689, 9690, 9691, 9692, 9693, 9694, 9695, 9696,
+                12089, 12091, 12092, 12093, 12094, 12095, 12096, 12097, 12098, 12099, 12100,
+            ], only: true },
+            AchGroup { from: "expansion-features/legion-class-hall", slug: "class-hall" },
+        ] },
+        AchExpansion { slug: "battle-for-azeroth", groups: [
+            AchGroup { from: "exploration/battle-for-azeroth", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/battle-for-azeroth", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/battle-for-azeroth", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/battle-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/battle-raid", slug: "raids" },
+            AchGroup { from: "expansion-features/heart-of-azeroth", slug: "heart-of-azeroth" },
+            AchGroup { from: "expansion-features/island-expeditions", slug: "island-expeditions" },
+            AchGroup { from: "expansion-features/visions-of-nzoth", slug: "visions-of-nzoth" },
+            AchGroup { from: "expansion-features/war-effort", slug: "war-effort" },
+        ] },
+        AchExpansion { slug: "shadowlands", groups: [
+            AchGroup { from: "exploration/shadowlands", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/shadowlands", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/shadowlands", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/shadowlands-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/shadowlands-raid", slug: "raids" },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [
+                14625, 14867, 14881, 15004, 14868, 14869, 14870, 14871, 14872, 14873, 14874, 14875, 14876, 14877,
+                14879,
+            ], only: true },
+            AchGroup { from: "expansion-features/covenant-sanctums", slug: "covenant-sanctums" },
+            AchGroup { from: "expansion-features/torghast", slug: "torghast" },
+        ] },
+        AchExpansion { slug: "dragonflight", groups: [
+            AchGroup { from: "exploration/dragon-isles", slug: "exploration", title: .Parent, extra: [16761] },
+            AchGroup { from: "quests/dragonflight", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/dragonflight", slug: "reputation", title: .Parent },
+            AchGroup { from: "dungeons-raids/dragonflight-dungeon", slug: "dungeons", extra: [16294, 16295] },
+            AchGroup { from: "dungeons-raids/dragonflight-raid", slug: "raids", extra: [16355, 18251, 19349] },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [
+                16519, 17879, 19401, 16464, 17406, 17880, 17541, 16399, 18383, 18384, 16501, 16503, 16504, 16505,
+                16506, 16507, 16508, 16509, 16510, 16511, 16512, 17881, 17882, 17883, 17890, 17904, 17905, 17915,
+                17916, 17917, 17918, 17934,
+            ], only: true },
+            AchGroup { from: "expansion-features/skyriding", slug: "skyriding", extra: [
+                19478, 16575, 16576, 16577, 16578, 17411, 15915, 15916, 15917, 15927, 15928, 15929, 17195, 17196,
+                17197, 15918, 15919, 15920, 15930, 15931, 15932, 17198, 17199, 17200, 15921, 15922, 15923, 15933,
+                15934, 15935, 17201, 17202, 17203, 15924, 15925, 15926, 15936, 15937, 15938, 17204, 17205, 17206,
+                15939, 15940, 15941, 17330, 17331, 17332, 17279, 17280, 17281, 17284, 17286, 17287, 17288, 17289,
+                17290, 17294, 17296, 17298, 17483, 17484, 17485, 17486, 17487, 17488, 17489, 17490, 17491, 17492,
+                17493, 17494, 18150, 18790, 18791, 18792, 19109, 19110, 19111, 19112, 19113, 19114, 19115, 19116,
+                19117, 19127, 19128, 19129, 19306,
+            ], only: true },
+            AchGroup { from: "collections/dragon-isle-drake-cosmetics", slug: "drake-cosmetics" },
+        ] },
+        AchExpansion { slug: "war-within", groups: [
+            AchGroup { from: "exploration/war-within", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/war-within", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/war-within", slug: "reputation", title: .Parent },
+            AchGroup { from: "delves/the-war-within", slug: "delves", title: .Parent, extra: [40438, 40537, 40437, 40447, 40448, 40449] },
+            AchGroup { from: "dungeons-raids/war-within-dungeon", slug: "dungeons" },
+            AchGroup { from: "dungeons-raids/war-within-raid", slug: "raids", extra: [40232, 41286, 41597] },
+            AchGroup { from: "player-vs-player/world", slug: "player-vs-player", title: .Parent, extra: [
+                40087, 40097, 40088, 40086, 40085, 40084, 40083, 40089, 40090, 40091, 41522, 42131, 40468, 40466,
+                40467, 40465,
+            ], only: true },
+            AchGroup { from: "pet-battles/battle", slug: "pet-battles", title: .Parent, extra: [
+                40194, 40153, 41092, 40154, 40155, 40156, 40157, 40158, 40161, 40162, 40163, 40164, 40165, 40980,
+                41543, 41541, 41544, 41545, 41546, 41547, 41548, 41549, 41550, 41551,
+            ], only: true },
+            AchGroup { from: "expansion-features/skyriding", slug: "skyriding", extra: [
+                40702, 40166, 40703, 40704, 40705, 42727, 40316, 40317, 40318, 40139, 40320, 40321, 40322, 40323,
+                40324, 40325, 40326, 40327, 40328, 40329, 40330, 40331, 40332, 40333, 40334, 40335, 40336, 40337,
+                40338, 40339, 40340, 40341, 40342, 40343, 40344, 40345, 40346, 40347, 40348, 40349, 40350, 40351,
+                40352, 40353, 40354, 40936, 40937, 40938, 41081, 41083, 41084,
+            ], only: true },
+            AchGroup { from: "expansion-features/visions-of-nzoth-revisited", slug: "visions-revisited" },
+        ] },
+        AchExpansion { slug: "midnight", groups: [
+            AchGroup { from: "exploration/midnight", slug: "exploration", title: .Parent },
+            AchGroup { from: "quests/midnight", slug: "quests", title: .Parent },
+            AchGroup { from: "reputation/midnight", slug: "reputation", title: .Parent },
+            AchGroup { from: "delves/midnight", slug: "delves", title: .Parent, extra: [63718, 63719, 63720, 63721, 63722, 63723, 63724, 63717, 63727, 63728] },
+            AchGroup { from: "dungeons-raids/midnight-dungeon", slug: "dungeons", extra: [61567, 61568] },
+            AchGroup { from: "dungeons-raids/midnight-raid", slug: "raids", extra: [61380, 63254] },
+            AchGroup { from: "player-vs-player/world", slug: "player-vs-player", title: .Parent, extra: [
+                61446, 61464, 61465, 61447, 61448, 61449, 61265, 61266, 61234, 61238, 61231, 61232, 61230, 61227,
+                61228, 61229, 61225, 61226, 61221, 61222, 61223, 61224, 63167,
+            ], only: true },
+            AchGroup { from: "expansion-features/prey", slug: "prey" },
+            AchGroup { from: "expansion-features/ritual-sites", slug: "ritual-sites" },
+            AchGroup { from: "expansion-features/void-assaults", slug: "void-assaults" },
+        ] },
+    ]
+}
+
+// Achievements tied to one event, empty when the event has none.
+fn event_achievements(key: str) -> Vec<i64> {
+    match key {
+        "outland-cup" => [19092, 19097, 19098, 19099, 19100, 19101, 19102, 19103, 19104, 19105, 19106, 19107]
+        "northrend-cup" => [19674, 19675, 19676, 19677, 19679, 19681, 19682, 19683, 19684, 19721, 19722, 19723]
+        "turbulent-timeways" => [64207]
+        "maw-assault-kyrian" => [15004, 15034, 15041]
+        "maw-assault-necrolord" => [15032, 15037, 15039]
+        "maw-assault-night-fae" => [15001, 15036, 15044]
+        "maw-assault-venthyr" => [15033, 15042, 15043]
+        _ => []
+    }
+}

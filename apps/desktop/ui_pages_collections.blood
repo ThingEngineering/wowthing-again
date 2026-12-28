@@ -26,12 +26,14 @@ priv fn category_pane(s: State, mut v: ui.View<Msg>, title: str, cats: Vec<UiCat
     let shell = card(mut v)
     let limit = std.num.min<u64>(cats.len(), 180)
     let tall: f32 = 56.0
+    let heads: u64 = 0
+    for c in cats { if !c.nested { heads += 1 } }
     for i in 0..limit {
-        tall += if cats[i].extra.is_empty() { 48.0 } else { 72.5 }
+        tall += if cats[i].nested { 32.0 } else if cats[i].extra.is_empty() { 48.0 } else { 72.5 }
         if !cats[i].section.is_empty() && (i == 0 || cats[i].section != cats[i - 1].section) { tall += 30.0 }
     }
     v.col("cats", ui.Box { style: shell, w: .Fixed(264.0), h: .Fill, max_h: tall }) { mut v =>
-        v.col("h", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v => card_title(mut v, title, "${cats.len()}", no_action) }
+        v.col("h", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v => card_title(mut v, title, "$heads", no_action) }
         v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 }, gap: 2.0 }) { mut v =>
             for i in 0..limit {
                 let c = cats[i]
@@ -40,6 +42,14 @@ priv fn category_pane(s: State, mut v: ui.View<Msg>, title: str, cats: Vec<UiCat
                 let st = v.style(ui.Style {
                     radius: 9.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if lit { RAISED } else { INSET })),
                 })
+                if c.nested {
+                    v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(30.0), gap: 8.0, pad: ui.Insets { left: 22.0, right: 10.0 } }) { mut v =>
+                        cell(mut v, "n", c.name, .Fill, 12.5, if lit { WHITE } else { SOFT }, F_TEXT)
+                        label(mut v, "c", "${grouped(s, c.owned)}/${grouped(s, c.total)}", 11.5, MUTED, F_TEXT)
+                    }
+                    v.on_click(on_select(c.slug))
+                    continue
+                }
                 v.col_ix(i, ui.Box { style: st, pad: ui.Insets.xy(10.0, 8.0), gap: 7.0 }) { mut v =>
                     v.row("t", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                         cell(mut v, "n", c.name, .Fill, 13.0, if lit { WHITE } else { 0xd6d6da }, F_MED)
@@ -183,7 +193,7 @@ priv fn world_filters(s: State, mut v: ui.View<Msg>) {
 fn draw_world_page(s: State, mut v: ui.View<Msg>, _w: f32) {
     let wd = s.cache.world
     let quests = wd.tab == .WorldQuests
-    page_head(mut v, page_title(s), tr(s, "Loot journal, vendors, zones and world quests", "Journal de butin, marchands, zones et expéditions")) { mut v =>
+    page_head(mut v, page_title(s), owned_note(s, tr(s, "Loot journal, vendors, zones and world quests", "Journal de butin, marchands, zones et expéditions"))) { mut v =>
         search_box(mut v, "find", SearchSpec { hint: tr(s, "Search", "Rechercher"), value: wd.search.clone() }, world_search_msg, .SetWorldSearch(""))
     }
     tab_bar(mut v, "tabs") { mut v =>
@@ -206,6 +216,7 @@ fn draw_world_page(s: State, mut v: ui.View<Msg>, _w: f32) {
             v.space()
             world_filters(s, mut v)
         }
+        for i in 0..wd.events.len() { if wd.events[i].endsAt > s.now { event_card(s, mut v, "ev$i", wd.events[i]) } }
         if !wd.delves.is_empty() {
             v.row("delves", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
                 label(mut v, "l", tr(s, "Bountiful delves", "Gouffres abondants"), 12.5, MUTED, F_TEXT)
@@ -222,9 +233,14 @@ fn draw_world_page(s: State, mut v: ui.View<Msg>, _w: f32) {
         }
         let glyph: Glyph = match wd.tab { .Journal => .Swords, .Vendors => .Store, .Zones => .Map, .WorldQuests => .Compass }
         let show_status = wd.filter == "all"
-        table(mut v, "items", rows_height(wd.entries.len(), 52.0)) { mut v =>
+        let more: f32 = if wd.totalFiltered > wd.entries.len() { 63.0 } else { 0.0 }
+        table(mut v, "items", rows_height(wd.entries.len(), 52.0) + more) { mut v =>
             table_head(mut v) { mut v =>
                 th(mut v, "n", tr(s, "Name", "Nom"), .Fill)
+                if quests {
+                    th(mut v, "z", "Zone", .Fixed(190.0))
+                    th_right(mut v, "e", tr(s, "Ends in", "Fin dans"), .Fixed(90.0))
+                }
                 if show_status { th(mut v, "s", tr(s, "Status", "Statut"), .Fixed(120.0)) }
             }
             v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
@@ -238,14 +254,78 @@ fn draw_world_page(s: State, mut v: ui.View<Msg>, _w: f32) {
                             cell(mut v, "n", e.name, .Fill, 13.0, WHITE, F_MED)
                             if !e.sub.is_empty() { cell(mut v, "s", e.sub, .Fill, 11.5, MUTED, F_TEXT) }
                         }
-                        if e.highlight { pill(mut v, "x", e.extra, GREEN) }
+                        if quests {
+                            cell(mut v, "z", e.place, .Fixed(190.0), 12.5, SOFT, F_TEXT)
+                            cell_right(mut v, "e", if e.endsAt > 0 { duration_short(s, e.endsAt - s.now) } else { "—" }, .Fixed(90.0), 12.5, if e.endsAt > 0 && e.endsAt - s.now < 7200 { AMBER } else { SOFT }, F_MED)
+                        } else if e.highlight { pill(mut v, "x", e.extra, GREEN) }
                         else if !e.extra.is_empty() { label(mut v, "x", e.extra, 12.0, MUTED, F_TEXT) }
                         if show_status { v.row("s", ui.Box { w: .Fixed(120.0) }) { mut v => status_pill(mut v, "p", status_glyph(e.status), status_text(s, e.status), status_ink(e.status)) } }
                     }
-                    if i + 1 < wd.entries.len() { rule_line(mut v, "l$i") }
+                    if more > 0.0 || i + 1 < wd.entries.len() { rule_line(mut v, "l$i") }
+                }
+                if more > 0.0 {
+                    v.row("more", ui.Box { justify: .Center, align: .Center, pad: ui.Insets.all(14.0), gap: 12.0 }) { mut v =>
+                        label(mut v, "c", tr(s, "${wd.entries.len()} of ${wd.totalFiltered}", "${wd.entries.len()} sur ${wd.totalFiltered}"), 12.5, MUTED, F_TEXT)
+                        button(mut v, "b", .None, tr(s, "Show more", "Afficher plus"), .Plain, .MoreWorldItems)
+                    }
                 }
             }
         }
+    }
+}
+
+fn event_title(s: State, key: str) -> str {
+    match key {
+        "maw-assault-kyrian" => tr(s, "Maw assault: Kyrian", "Assaut de l’Antre : Kyrians")
+        "maw-assault-necrolord" => tr(s, "Maw assault: Necrolord", "Assaut de l’Antre : Nécro-seigneurs")
+        "maw-assault-night-fae" => tr(s, "Maw assault: Night Fae", "Assaut de l’Antre : Faë nocturnes")
+        "maw-assault-venthyr" => tr(s, "Maw assault: Venthyr", "Assaut de l’Antre : Venthyrs")
+        _ => key.clone()
+    }
+}
+
+// One event under way: time left and everything it can still give.
+priv fn event_card(s: State, mut v: ui.View<Msg>, key: str, e: UiWorldEvent) {
+    let st = card(mut v)
+    let note = tr(s, "Ends in ${duration_short(s, e.endsAt - s.now)}", "Se termine dans ${duration_short(s, e.endsAt - s.now)}")
+    let unsure: u64 = 0
+    for l in e.lines { if l.status == "unknown" { unsure += 1 } }
+    if unsure > 0 { note = "$note  ·  ${tr(s, "$unsure to confirm with Battle.net", "$unsure à confirmer avec Battle.net")}" }
+    v.col(key, ui.Box { style: st, gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 14.0 } }) { mut v =>
+        v.row("h", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            icon_tile(mut v, "g", .Swords, ACCENT, 36.0)
+            v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                cell(mut v, "n", event_title(s, e.key), .Fill, 14.0, WHITE, F_MED)
+                cell(mut v, "d", note, .Fill, 12.0, MUTED, F_TEXT)
+            }
+            block_bar(mut v, "b", e.owned, e.total, level_ink(e.owned, e.total), 150.0)
+            label(mut v, "c", "${e.owned}/${e.total}", 13.0, SOFT, F_MED)
+        }
+        v.grid("lines", ui.Box { gap: 8.0 }, [ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0), ui.GridTrack.fr(1.0)]) { mut v =>
+            for i in 0..e.lines.len() {
+                let l = e.lines[i]
+                let have = l.status == "owned"
+                v.row_at("line", i, ui.Box { align: .Center, gap: 8.0, h: .Fixed(20.0) }) { mut v =>
+                    let mark: Glyph = match l.status { "owned" => .Done, "unknown" => .Info, _ => .Todo }
+                    icon(mut v, "g", mark, if have { GREEN } else { FAINT }, 14.0)
+                    label(mut v, "k", event_kind(s, l.kind), 11.5, MUTED, F_TEXT)
+                    cell(mut v, "n", l.name, .Fill, 12.5, if have { SOFT } else { 0xe2e2e6 }, F_TEXT)
+                }
+            }
+        }
+    }
+}
+
+priv fn event_kind(s: State, kind: str) -> str {
+    match kind {
+        "achievements" => tr(s, "Achievement", "Haut fait")
+        "mounts" => tr(s, "Mount", "Monture")
+        "pets" => tr(s, "Pet", "Mascotte")
+        "toys" => tr(s, "Toy", "Jouet")
+        "appearances" => tr(s, "Appearance", "Apparence")
+        "unlocks" => tr(s, "Unlock", "Déblocage")
+        "decor" => tr(s, "Decor", "Décoration")
+        _ => tr(s, "Item", "Objet")
     }
 }
 
@@ -347,6 +427,10 @@ priv fn achievement_sheet(s: State, mut v: ui.View<Msg>, det: UiAchDetail) {
 
 priv fn draw_achievements_view(s: State, mut v: ui.View<Msg>) {
     let mp = s.cache.metaPage
+    tab_bar(mut v, "tabs") { mut v =>
+        tab(mut v, "by-theme", .Some(.Trophy), tr(s, "By theme", "Par thème"), !mp.achByEra, .SetAchByEra(false))
+        tab(mut v, "by-era", .Some(.Layers), tr(s, "By expansion", "Par extension"), mp.achByEra, .SetAchByEra(true))
+    }
     tally(s, mut v, mp.achEarned, mp.achTotal, tr(s, "earned", "obtenus")) { mut v =>
         label(mut v, "pts", "${grouped(s, mp.achPtsEarned)} pts", 13.0, SOFT, F_MED)
         segments(mut v, "flt") { mut v =>
@@ -356,9 +440,10 @@ priv fn draw_achievements_view(s: State, mut v: ui.View<Msg>) {
         }
     }
     v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
-        category_pane(s, mut v, tr(s, "Categories", "Catégories"), mp.achCats, mp.achCategory, ach_cat_msg)
+        category_pane(s, mut v, if mp.achByEra { tr(s, "Expansions", "Extensions") } else { tr(s, "Categories", "Catégories") }, mp.achCats, mp.achCategory, ach_cat_msg)
         let open: i64 = match mp.achDetail { .Some(d) => d.id, .None => 0 }
-        table(mut v, "list", rows_height(mp.achRows.len(), 54.0)) { mut v =>
+        let hidden = mp.achFiltered > mp.achRows.len().to_i64()
+        table(mut v, "list", rows_height(mp.achRows.len(), 54.0) + (if hidden { 46.0f32 } else { 0.0f32 })) { mut v =>
             table_head(mut v) { mut v =>
                 th(mut v, "n", tr(s, "Achievement", "Haut fait"), .Fill)
                 th_right(mut v, "p", "Points", .Fixed(60.0))
@@ -378,7 +463,12 @@ priv fn draw_achievements_view(s: State, mut v: ui.View<Msg>) {
                         cell_right(mut v, "p", "${a.points}", .Fixed(60.0), 13.0, SOFT, F_MED)
                     }
                     v.on_click(.InspectAch(a.id))
-                    if i + 1 < mp.achRows.len() { rule_line(mut v, "l$i") }
+                    if hidden || i + 1 < mp.achRows.len() { rule_line(mut v, "l$i") }
+                }
+                if hidden {
+                    v.row("more", ui.Box { justify: .Center, align: .Center, h: .Fixed(46.0) }) { mut v =>
+                        label(mut v, "c", tr(s, "${mp.achRows.len()} of ${mp.achFiltered}. Pick a part of the category to see the rest.", "${mp.achRows.len()} sur ${mp.achFiltered}. Choisissez une partie de la catégorie pour voir la suite."), 12.5, MUTED, F_TEXT)
+                    }
                 }
             }
         }

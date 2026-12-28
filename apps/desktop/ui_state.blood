@@ -84,6 +84,7 @@ enum Msg {
     SetMetaTab(MetaTab),
     SetProfSlug(str),
     SetProfFilter(str),
+    SetAchByEra(bool),
     SetAchCategory(str),
     SetAchFilter(str),
     InspectAch(i64),
@@ -213,6 +214,7 @@ struct UiEverythingData {
     mythicPeriodId: i64 = 0
     activeWqs: i64 = 0
     activeDelves: i64 = 0
+    events: Vec<UiWorldEvent> = []
     cards: Vec<UiDomainCard> = []
 }
 
@@ -313,6 +315,8 @@ struct UiCatSummary {
     owned: i64 = 0
     total: i64 = 0
     extra: str = ""
+    // Part of the open category above it.
+    nested: bool = false
 }
 
 struct UiCollectionEntry {
@@ -348,6 +352,27 @@ struct UiWorldEntry {
     status: str = ""
     extra: str = ""
     highlight: bool = false
+    // World quests only.
+    place: str = ""
+    endsAt: i64 = 0
+}
+
+struct UiEventLine {
+    // achievements, unlocks or a collection kind
+    kind: str
+    name: str
+    status: str
+}
+
+// Event the regional world data shows under way.
+struct UiWorldEvent {
+    key: str
+    place: str = ""
+    startsAt: i64 = 0
+    endsAt: i64 = 0
+    owned: i64 = 0
+    total: i64 = 0
+    lines: Vec<UiEventLine> = []
 }
 
 struct UiWorldData {
@@ -362,6 +387,8 @@ struct UiWorldData {
     categories: Vec<UiCatSummary> = []
     entries: Vec<UiWorldEntry> = []
     delves: Vec<str> = []
+    events: Vec<UiWorldEvent> = []
+    totalFiltered: u64 = 0
     limit: u64 = 120
 }
 
@@ -420,6 +447,8 @@ struct UiMetaData {
     profCats: Vec<UiCatSummary> = []
     recipes: Vec<UiRecipeRow> = []
     traitTrees: Vec<UiTraitTreeRow> = []
+    // Grouped by expansion instead of the game's own categories.
+    achByEra: bool = false
     achCategory: str = ""
     achFilter: str = "missing"
     achEarned: i64 = 0
@@ -428,6 +457,8 @@ struct UiMetaData {
     achPtsTotal: i64 = 0
     achCats: Vec<UiCatSummary> = []
     achRows: Vec<UiAchRow> = []
+    // Rows behind the filter, shown or not.
+    achFiltered: i64 = 0
     achDetail: Option<UiAchDetail> = .None
 }
 

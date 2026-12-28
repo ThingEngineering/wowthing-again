@@ -236,6 +236,74 @@ priv fn score_category(cat_node: std.json.Value, st: AccountState, cat: AchCatal
     (earned, total, pts_earned, pts_total, obj.finish())
 }
 
+priv fn child_category(cats: std.json.Value, slug: str) -> Option<std.json.Value> {
+    let .List { items } = cats else { return .None }
+    for i in 0..items.len() {
+        if field_text(items.get(i), "slug") == slug { return .Some(items.get(i).clone()) }
+    }
+    .None
+}
+
+// Category under a path such as "pet-battles/battle".
+priv fn category_at(cats: std.json.Value, path: str) -> Option<std.json.Value> {
+    let parts = path.split("/")
+    let at = child_category(cats, parts[0])
+    for i in 1..parts.len() {
+        let .Some(node) = at else { return .None }
+        at = child_category(jget(node, "children"), parts[i])
+    }
+    move at
+}
+
+priv fn category_node(slug: str, name: str, ids: std.json.Value, children: std.json.Value) -> std.json.Value {
+    let obj = std.json.object()
+    obj.push("id", jint(0))
+    obj.push("slug", jtext(slug))
+    obj.push("name", jtext(name))
+    obj.push("achievementIds", ids)
+    obj.push("children", children)
+    obj.finish()
+}
+
+// One category per expansion, gathered from the ones the game keeps by theme.
+priv fn expansion_categories(cats: std.json.Value) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    for e in ach_expansions() {
+        let .Some(home) = category_at(cats, "reputation/${e.slug}") else { continue }
+        let kids = std.buf.new<std.json.Value>()
+        for g in e.groups {
+            let .Some(own) = category_at(cats, g.from) else { continue }
+            let .Some(parent) = category_at(cats, g.from.split("/")[0]) else { continue }
+            let ids = std.buf.new<std.json.Value>()
+            for id in g.extra { ids.push(jint(id)) }
+            if !g.only && jget(own, "achievementIds") is .List { items } {
+                for i in 0..items.len() { ids.push(items.get(i).clone()) }
+            }
+            let name = match g.title {
+                .Own => field_text(own, "name")
+                .Parent => field_text(parent, "name")
+                .Both => "${field_text(parent, "name")} · ${field_text(own, "name")}"
+            }
+            kids.push(category_node(g.slug, name, .List { items: move ids }, .List { items: std.buf.new<std.json.Value>() }))
+        }
+        list.push(category_node(e.slug, field_text(home, "name"), .List { items: std.buf.new<std.json.Value>() }, .List { items: move kids }))
+    }
+    .List { items: move list }
+}
+
+// Accepts a slug, name or ID, a path, "expansion/<slug>" or the key of an event.
+priv fn pick_ach_category(cats: std.json.Value, want: str) -> Option<std.json.Value> {
+    if want.starts_with("expansion/") { return category_at(expansion_categories(cats), want.replace("expansion/", "")) }
+    let tied = event_achievements(want)
+    if !tied.is_empty() {
+        let ids = std.buf.new<std.json.Value>()
+        for id in tied { ids.push(jint(id)) }
+        return .Some(category_node(want, want, .List { items: move ids }, .List { items: std.buf.new<std.json.Value>() }))
+    }
+    if want.contains("/") { return category_at(cats, want) }
+    find_ach_category(cats, want)
+}
+
 priv fn find_ach_category(cats: std.json.Value, want: str) -> Option<std.json.Value> {
     let .List { items } = cats else { return .None }
     for i in 0..items.len() {
@@ -301,6 +369,14 @@ fn achievements_eval_with_state(st: AccountState, q: AchievementQuery) -> std.js
                 list.push(cjson)
             }
         }
+        // The same achievements seen by expansion, so they stay out of the totals.
+        let eras = std.buf.new<std.json.Value>()
+        if expansion_categories(cats) is .List { items } {
+            for i in 0..items.len() {
+                let (_, _, _, _, ejson) = score_category(items.get(i), st, cat)
+                eras.push(ejson)
+            }
+        }
         let out = std.json.object()
         out.push("region", jtext(q.area))
         out.push("locale", jtext(st.locale))
@@ -309,10 +385,11 @@ fn achievements_eval_with_state(st: AccountState, q: AchievementQuery) -> std.js
         out.push("pointsEarned", jint(pts_earned))
         out.push("pointsTotal", jint(pts_total))
         out.push("categories", .List { items: move list })
+        out.push("expansions", .List { items: move eras })
         return out.finish()
     }
 
-    let .Some(cat_node) = find_ach_category(cats, want) else { fail .Empty }
+    let .Some(cat_node) = pick_ach_category(cats, want) else { fail .Empty }
     let ids = Vec.new<i64>()
     collect_category_ids(cat_node, mut ids, true)
     let rows = std.buf.new<std.json.Value>()

@@ -170,7 +170,7 @@ fn parse_raiderio_tiers(raw: std.json.Value) -> std.json.Value fails { ImportErr
     .List { items: move list }
 }
 
-priv fn summarize_dynamic_data(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+fn summarize_dynamic_data(raw: std.json.Value, now: i64) -> std.json.Value fails { ImportError } {
     if !raw.is_object() { fail .Invalid }
     let wq_zones: i64 = 0
     let wq_count: i64 = 0
@@ -178,7 +178,9 @@ priv fn summarize_dynamic_data(raw: std.json.Value) -> std.json.Value fails { Im
         wq_zones = values.len().to_i64()
         for i in 0..values.len() {
             let zone_val = values.get(i)
-            if zone_val is .List { items } { wq_count += items.len().to_i64() }
+            if zone_val is .List { items } {
+                for j in 0..items.len() { if !quest_over(items.get(j), now) { wq_count += 1 } }
+            }
             else if zone_val is .Object { values: zv, .. } { wq_count += zv.len().to_i64() }
         }
     }
@@ -193,6 +195,15 @@ priv fn summarize_dynamic_data(raw: std.json.Value) -> std.json.Value fails { Im
     out.push("worldQuestCount", jint(wq_count))
     out.push("delveEntries", jint(delve_count))
     out.push("emissaryEntries", jint(emissary_count))
+    let events = std.buf.new<std.json.Value>()
+    for e in running_events(raw, now) {
+        let row = std.json.object()
+        row.push("key", jtext(e.key))
+        row.push("startsAt", jint(e.startsAt))
+        row.push("endsAt", jint(e.endsAt))
+        events.push(row.finish())
+    }
+    out.push("events", .List { items: move events })
     out.finish()
 }
 
@@ -282,7 +293,7 @@ fn sync_world_data(root: str, area: str, folder: str) -> std.json.Value
     let dyn_raw: Option<std.json.Value> = try world_public_part(folder, "https://wowthing.org/api/dynamic-data/$rid", "dynamic-data")
     let dyn_encoded = ""
     if dyn_raw is .Some(dv) {
-        let summary_opt: Option<std.json.Value> = try summarize_dynamic_data(dv)
+        let summary_opt: Option<std.json.Value> = try summarize_dynamic_data(dv, now)
         if summary_opt is .Some(ds) {
             out.push("dynamicData", ds)
             sections.push(jtext("dynamicData"))

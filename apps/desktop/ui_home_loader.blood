@@ -74,7 +74,7 @@ fn summary_stamp(s: State, root: str, area: str) -> str needs { std.sys.Fs } {
 }
 
 fn load_everything(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    if s.demo { s.cache.everything = demo_everything(); return }
+    if s.demo { s.cache.everything = demo_everything(s); return }
     let area = state_region(s)
     let out = UiEverythingData { loaded: true, area: area.clone() }
     let root = state_root(s)
@@ -128,7 +128,10 @@ fn load_everything(mut s: State, wait: bool = true) needs { std.sys.Fs, std.sys.
         out.mythicPeriodId = number(jget(w, "mythicPeriod"), "id")
         let dd = jget(w, "dynamicData")
         out.activeWqs = number(dd, "worldQuestCount")
-        out.activeDelves = number(dd, "delveCount")
+        out.activeDelves = number(dd, "delveEntries")
+        if jget(dd, "events") is .List { items: evs } {
+            for i in 0..evs.len() { out.events.push(event_from(evs.get(i))) }
+        }
     }
     s.cache.everything = move out
 }
