@@ -42,6 +42,8 @@
 | Marchands | **Évaluation des 417 marchands** (`--vendors REGION`) avec statut acquis/manquant, coûts en monnaies/objets et **vérification de budget (`affordable`)** | Affichage graphique et filtres par perso |
 | Personnalisations | **Évaluation automatique du déblocage** (`--customizations REGION`) par catégorie/groupe via quêtes terminées, hauts faits et sorts connus | Affichage graphique |
 
+**Icônes du jeu.** Comme le site, l’application affiche l’icône de chaque monture, mascotte, jouet, objet, haut fait, monnaie, métier et classe. Elle les demande au même serveur (`img.wowthing.org`) à leur premier affichage, puis les relit dans `media/icons/`. Les récompenses sans objet précis (or, quêtes, déblocages) gardent un pictogramme vectoriel.
+
 ## Ce qui reste à vérifier
 
 1. **Phases 1, 2 et 3 complètes**. Toutes les sources WoWthing sont récupérées localement (`--sync-all`, `--data-status` ou page **Données & synchro** dans la fenêtre), évaluées en pur Blood sur les 29 rubriques, et consultables directement dans les écrans natifs : **Tableau de bord** (or et son évolution, répartition, clés, chambre forte, entonnoir de la semaine, tâches, collections), **Opportunités**, **Personnages** avec fiche à onglets *Infos / Stuff / M+ / Rep.*, **Tâches** et suivis de progression, **Matrice**, **Collections** (9 sous-vues), **Journal & monde**, **Métiers**, **Hauts faits** avec arbre des critères, **Inventaire**, **Hôtel des ventes**, **Données & synchro** avec OAuth Battle.net intégré, et **Paramètres**. **Ctrl+K** ouvre une page, une collection ou un personnage.

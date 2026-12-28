@@ -13,6 +13,7 @@ priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.
     s.library = move library
     s.modified = modified
     s.demo = false
+    s.icons.book = IconBook {}
     s.warning = ""
     s.selected = 0
     for i in 0..s.library.rows.len() {
@@ -140,6 +141,7 @@ priv fn execute_sync_action(mut s: State, act: SyncAction)
             s.visible = []
         }
         s.demo = false
+        s.icons.book = IconBook {}
         load_roster_meta(mut s)
         invalidate_caches(mut s)
         filter_rows(mut s)
@@ -207,6 +209,10 @@ priv fn open_tab(mut s: State, name: str) -> bool {
         "currencies" => { s.page = .Hunt; s.cache.hunt.tab = .Coins }
         "renown" => { s.page = .Hunt; s.cache.hunt.tab = .Standing }
         "spare-pets" => { s.page = .Auctions; s.cache.auctions.tab = .ExtraPets }
+        "mounts" | "pets" | "toys" | "heirlooms" | "illusions" | "ensembles" | "appearances" | "decor" | "customizations" => {
+            s.page = .Collections
+            s.cache.collections.kind = if name == "ensembles" { "sets" } else { name.clone() }
+        }
         _ => return false
     }
     true
@@ -262,7 +268,7 @@ priv fn show_hunt(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, ui.desktop.Host } {
     match move msg {
-        .Idle => {}
+        .Idle | .IconTick => {}
         .DismissNotice => { s.warning = ""; s.sync_status = ""; s.sync_error = "" }
         .ClosePromo => s.promo_closed = true
         .LoadSummary => load_everything(mut s, true)
@@ -543,6 +549,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
                 "hideUnavailableCollections" => s.settings.hideUnavailableCollections = !s.settings.hideUnavailableCollections
                 "syncCommodities" => s.settings.syncCommodities = !s.settings.syncCommodities
                 "syncMedia" => s.settings.syncMedia = !s.settings.syncMedia
+                "gameIcons" => s.settings.gameIcons = !s.settings.gameIcons
                 _ => {}
             }
             s.cache.collections.completionist = s.settings.completionistMode
@@ -574,8 +581,9 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
         demo: is_demo,
     }
     let dir = database_path()
+    // The demo too: it saves the settings it shows.
+    s.settings = load_local_settings(dir)
     if !is_demo {
-        s.settings = load_local_settings(dir)
         s.cache.collections.completionist = s.settings.completionistMode
         s.library = restore(dir) catch { err => { s.warning = describe(err, s.french); Library {} } }
         enrich_library(dir, mut s.library)
@@ -1549,8 +1557,16 @@ pub fn main() -> u8 {
                 std.sys.IoError { .. } => std.sys.Stdio.eprintln("Cannot save the interface fonts in the data folder; using the system font.")
             }
             let scene = ui.Scene.open<Msg>(8192, width, height)
-            ui.dispatch_with(mut scene, mut state, .Tick, draw, on)
-            win.run_with(mut scene, mut state, 16, draw, on)
+            state.icons.host = win.host_handle()
+            if args.contains("--headless-render") { settle_icons(mut state, 20_000) }
+            ui.dispatch_with(mut scene, mut state, .Tick, draw, |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
+                let tick = msg is .IconTick
+                follow_icons(mut s, tick, on(mut s, move msg, move cmds))
+            })
+            win.run_with(mut scene, mut state, 16, draw, |mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
+                let tick = msg is .IconTick
+                follow_icons(mut s, tick, on(mut s, move msg, move cmds))
+            })
         }
         0
     }

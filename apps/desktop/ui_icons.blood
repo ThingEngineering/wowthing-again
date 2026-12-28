@@ -1,0 +1,157 @@
+namespace wowthing
+
+// Game icons on screen: which ones the current page shows, and the tile that draws them.
+
+// Part of the 56-pixel picture left visible; the game draws a dark frame around it.
+priv const ICON_VIEW: f32 = 50.0
+
+// The icon `name`, or the tile that stands in for it until it is here (or for good).
+fn game_tile(mut v: ui.View<Msg>, icons: IconStore, key: str, name: str, glyph: Glyph, size: f32) {
+    if !icon_cell(mut v, icons, key, name, size) { plain_tile(mut v, key, glyph, size) }
+}
+
+fn game_tile_or(mut v: ui.View<Msg>, icons: IconStore, key: str, name: str, glyph: Glyph, ink: u32, size: f32) {
+    if !icon_cell(mut v, icons, key, name, size) { icon_tile(mut v, key, glyph, ink, size) }
+}
+
+// Shows one cell of a sheet: the whole sheet, enlarged, behind a window the size of the tile.
+fn icon_cell(mut v: ui.View<Msg>, icons: IconStore, key: str, name: str, size: f32) -> bool {
+    let at = icons.cells.get(name) ?? -1
+    if name.is_empty() || at < 0 { return false }
+    let per = (ICON_SIDE * ICON_SIDE).to_i64()
+    let sheet = (at / per).to_u64()
+    if sheet >= icons.sheets.len() || icons.sheets[sheet].image == 0 { return false }
+    let cell = (at % per).to_u64()
+    let whole = ICON_SHEET_PX.to_f32()
+    let crop = (ICON_CELL.to_f32() - ICON_VIEW) / 2.0
+    let style = v.style(ui.Style {
+        scale: whole / ICON_VIEW,
+        anchor_x: ((cell % ICON_SIDE * ICON_CELL).to_f32() + crop) / (whole - ICON_VIEW),
+        anchor_y: ((cell / ICON_SIDE * ICON_CELL).to_f32() + crop) / (whole - ICON_VIEW),
+    })
+    let window = v.style(ui.Style { bg: .Some(rgb(INSET)), radius: size * 0.22, clip_children: true })
+    v.stack(key, ui.Box { style: window, w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        v.image_styled("i", ui.Size { w: size, h: size }, ui.ImageId { raw: icons.sheets[sheet].image }, style)
+    }
+    true
+}
+
+// Icons of the page on screen, first rows first.
+fn page_icons(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.importing { return move out }
+    match s.page {
+        .Everything => hunt_icons(s.cache.hunt.report, .Now, s.cache.hunt, mut out)
+        .Hunt => hunt_icons(s.cache.hunt.report, s.cache.hunt.tab, s.cache.hunt, mut out)
+        .Roster => if s.char_tab == .Gear { for g in s.cache.charDetail.gear { out.push(item_icon(g.itemId)) } }
+        .Collections => for e in s.cache.collections.entries { out.push(e.icon.clone()) }
+        .World => {
+            for ev in s.cache.world.events { for l in ev.lines { out.push(l.icon.clone()) } }
+            for e in s.cache.world.entries { out.push(e.icon.clone()) }
+        }
+        .ProgressMeta => {
+            let mp = s.cache.metaPage
+            if mp.tab == .Professions {
+                for c in mp.profCats { out.push(c.icon.clone()) }
+                for r in mp.recipes { out.push(r.icon.clone()) }
+            } else {
+                if mp.achDetail is .Some(d) { out.push(kind_icon("achievements", d.id)) }
+                for a in mp.achRows { out.push(kind_icon("achievements", a.id)) }
+            }
+        }
+        .Inventory => for r in s.cache.inventory.rows { out.push(item_icon(r.itemId)) }
+        .Auctions => for r in s.cache.auctions.rows { out.push(r.icon.clone()) }
+        .Tasks | .Matrix | .Settings => {}
+    }
+    move out
+}
+
+priv fn hunt_icons(r: HuntReport, tab: HuntTab, page: UiHuntData, mut out: Vec<str>) {
+    match tab {
+        .Now => {
+            for i in 0..std.num.min<u64>(16, r.picks.len()) { out.push(pick_icon(r, r.picks[i])) }
+            for i in 0..std.num.min<u64>(8, r.purses.len()) { out.push(price_icon(r.purses[i].id)) }
+        }
+        .Sets => {
+            if page.open >= 0 && page.open.to_u64() < r.sets.len() {
+                let set = r.sets[page.open.to_u64()]
+                for p in set.ranks[set.best.to_u64()].missing { out.push(item_icon(p.itemId)) }
+            }
+            for id in 1..14i64 { out.push(icon_of("class", id)) }
+        }
+        .Tokens => {
+            for t in r.tokens { out.push(item_icon(t.itemId)) }
+            if page.drops { for d in r.drops { out.push(item_icon(d.itemId)) } }
+        }
+        .Coins => {
+            for p in r.purses { out.push(price_icon(p.id)) }
+            let at = std.num.clamp<i64>(page.purse, 0, std.num.max<i64>(1, r.purses.len().to_i64()) - 1).to_u64()
+            if at < r.purses.len() { offer_icons(r.purses[at].offers, mut out) }
+        }
+        .Standing => {
+            for c in r.chests { out.push(chest_icon(c)) }
+            let at = std.num.clamp<i64>(page.faction, 0, std.num.max<i64>(1, r.factions.len().to_i64()) - 1).to_u64()
+            if at < r.factions.len() { offer_icons(r.factions[at].offers, mut out) }
+        }
+    }
+}
+
+priv fn offer_icons(offers: Vec<HuntOffer>, mut out: Vec<str>) {
+    for o in offers {
+        out.push(gift_icon(o.kind, o.id))
+        if !o.prices.is_empty() { out.push(price_icon(o.prices[0].id)) }
+    }
+}
+
+// The page shows an icon nobody has looked for yet.
+priv fn icons_due(s: State) -> bool {
+    if s.icons.host == 0 { return false }
+    if !s.settings.gameIcons { return !s.icons.sheets.is_empty() }
+    page_icons(s).any(|n| !n.is_empty() && !s.icons.cells.contains(n))
+}
+
+// One step of the work; how long to wait before the next one, 0 when all is done.
+fn icon_pass(mut s: State) -> u64
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost } {
+    if s.icons.host == 0 { return 0 }
+    if !s.settings.gameIcons {
+        if !s.icons.sheets.is_empty() { s.icons.clear() }
+        return 0
+    }
+    let root = state_root(s)
+    if root.is_empty() { return 0 }
+    let names = page_icons(s)
+    if !s.icons.book.ready && names.any(|n| n.starts_with("mount/") || n.starts_with("pet/") || n.starts_with("decor/")) {
+        if s.demo { s.icons.book = demo_icon_book() } else {
+            let known: Option<IconBook> = try read_icon_book(root)
+            s.icons.book = known ?? IconBook { ready: true }
+        }
+    }
+    if s.icons.sheets.len() > ICON_SHEET_MAX { s.icons.clear() }
+    let again = s.icons.pass("$root/media/icons", names, std.sys.Clock.wall().ns / 1_000_000)
+    s.icons.upload()
+    again
+}
+
+// Runs after every message; `tick` when that message was an IconTick.
+// A page is drawn at once; its icons follow in small steps.
+fn follow_icons(mut s: State, tick: bool, move out: ui.Cmds<Msg>) -> ui.Cmds<Msg>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost } {
+    let wait: u64 = if tick { icon_pass(mut s) } else if !s.icons.ticking && icons_due(s) { 1 } else { 0 }
+    if tick { s.icons.ticking = false }
+    if wait > 0 {
+        s.icons.ticking = true
+        out.after(std.time.millis(wait.to_i64()), .IconTick)
+    }
+    move out
+}
+
+// A picture of the window is taken once: wait for its icons, but not for a dead network.
+fn settle_icons(mut s: State, limit_ms: i64)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost } {
+    let waited: i64 = 0
+    while icon_pass(mut s) > 0 && waited < limit_ms {
+        std.time.sleep(std.time.millis(25))
+        waited += 25
+    }
+}

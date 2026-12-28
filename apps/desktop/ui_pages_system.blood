@@ -238,6 +238,7 @@ fn draw_settings_page(s: State, mut v: ui.View<Msg>, _w: f32) {
                 ("completionistMode", cfg.completionistMode, tr(s, "Completionist mode", "Mode complétionniste"), tr(s, "Count every item source, not just unique appearances.", "Compte chaque source d’objet, pas seulement les apparences uniques.")),
                 ("hideUnavailableCollections", cfg.hideUnavailableCollections, tr(s, "Hide unavailable items", "Masquer les objets indisponibles"), tr(s, "Leave retired and promotional items out of the totals.", "Exclut des totaux les objets retirés ou promotionnels.")),
                 ("syncCommodities", cfg.syncCommodities, tr(s, "Regional commodities", "Marchandises régionales"), tr(s, "Fetch region-wide prices with the auction house.", "Récupère aussi les prix régionaux avec l’hôtel des ventes.")),
+                ("gameIcons", cfg.gameIcons, tr(s, "Game icons", "Icônes du jeu"), tr(s, "Fetched from wowthing.org the first time they are shown, then kept on this computer.", "Téléchargées depuis wowthing.org à leur premier affichage, puis gardées sur cet ordinateur.")),
                 ("syncMedia", cfg.syncMedia, tr(s, "Character portraits", "Portraits des personnages"), tr(s, "Download portraits when syncing everything.", "Télécharge les portraits lors de la synchro complète.")),
             ]
             v.col("rows", ui.Box {}) { mut v =>

@@ -124,7 +124,23 @@ priv fn expansion_name(s: State, key: str) -> str {
         "9" => "Dragonflight"
         "10" => "The War Within"
         "11" => "Midnight"
-        _ => tr(s, "Expansion $key", "Extension $key")
+        _ => if key.starts_with("-") { tr(s, "Other", "Autres") } else { tr(s, "Expansion $key", "Extension $key") }
+    }
+}
+
+// Appearances are grouped by "expansion|item class|subclass|inventory type".
+priv fn look_group(s: State, bucket: str) -> str {
+    let parts = std.text.split(bucket, "|")
+    if parts.len() < 4 { return bucket.clone() }
+    match parts[3] {
+        "4" => tr(s, "Shirt", "Chemise")
+        "14" => tr(s, "Shield", "Bouclier")
+        "19" => "Tabard"
+        "20" => tr(s, "Chest", "Torse")
+        "23" => tr(s, "Off-hand", "Main gauche")
+        "29" | "30" => tr(s, "Profession tool", "Outil de métier")
+        "24" | "25" => tr(s, "Weapon", "Arme")
+        _ => slot_label(s, literal(parts[3]))
     }
 }
 
@@ -585,6 +601,26 @@ fn load_matrix_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     s.cache.matrix = move out
 }
 
+// The chest stands for a set, then the head, then whatever comes first.
+priv fn set_icon(pieces: std.json.Value) -> str {
+    for want in [5i64, 1i64, 0i64] {
+        for i in 0..pieces.len() {
+            let p = element(pieces, i)
+            if want == 0 || number(p, "slot") == want { return item_icon(number(p, "itemId")) }
+        }
+    }
+    ""
+}
+
+// A row of the bare catalog, listed when no curated set is there.
+priv fn catalog_icon(kind: str, row: std.json.Value) -> str {
+    match kind {
+        "illusions" => kind_icon(kind, number(row, "enchantmentId"))
+        "toys" | "heirlooms" => item_icon(number(row, "itemId"))
+        _ => kind_icon(kind, number(row, "id"))
+    }
+}
+
 fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if s.demo { s.cache.collections = demo_collections(s); return }
     let kind = if s.cache.collections.kind.is_empty() { "mounts" } else { s.cache.collections.kind.clone() }
@@ -620,6 +656,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                 for i in 0..rows.len() {
                     let r = rows.get(i)
                     let nm = field_text(r, "name")
+                    if nm.is_empty() { nm = tr(s, "Set #${number(r, "id")}", "Ensemble n° ${number(r, "id")}") }
                     if !needle.is_empty() && !nm.lower().contains(needle) { continue }
                     matched += 1
                     if out.entries.len() < lim {
@@ -632,6 +669,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                             group: tr(s, "Set", "Ensemble"),
                             status: field_text(r, "status"),
                             extra: "$op/$totp",
+                            icon: set_icon(jget(r, "pieces")),
                         })
                     }
                 }
@@ -683,6 +721,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                                     group: field_text(e, "subcategory"),
                                     status: field_text(e, "status"),
                                     extra: "${number(e, "placed")}/${number(e, "available")}",
+                                    icon: item_icon(number(e, "itemId")),
                                 })
                             }
                         }
@@ -734,6 +773,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                                     id: number(e, "id"), name: move nm,
                                     group: field_text(e, "group"),
                                     status: field_text(e, "status"),
+                                    icon: item_icon(number(e, "itemId")),
                                 })
                             }
                         }
@@ -772,6 +812,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                             out.entries.push(UiCollectionEntry {
                                 id: number(r, "id"), name: move nm,
                                 group: kind.clone(), status: field_text(r, "status"),
+                                icon: catalog_icon(kind, r),
                             })
                         }
                     }
@@ -818,8 +859,9 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                     if out.entries.len() < lim {
                         out.entries.push(UiCollectionEntry {
                             id: number(e, "itemId"), name: move nm,
-                            group: field_text(e, "bucket"),
+                            group: look_group(s, field_text(e, "bucket")),
                             status: field_text(e, "status"),
+                            icon: item_icon(number(e, "itemId")),
                         })
                     }
                 }
@@ -857,6 +899,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                                 out.entries.push(UiCollectionEntry {
                                     id: number(e, "id"), name: move nm,
                                     group: gname.clone(), status: field_text(e, "status"),
+                                    icon: kind_icon(kind, number(e, "id")),
                                 })
                             }
                         }
@@ -897,6 +940,7 @@ fn load_collections_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.
                                     id: number(e, "id"), name: move nm,
                                     group: field_text(e, "group"),
                                     status: field_text(e, "status"),
+                                    icon: kind_icon(kind, number(e, "id")),
                                 })
                             }
                         }
@@ -983,7 +1027,7 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                                         let status = field_text(r, "status")
                                         if id != held.id || status != held.status {
                                             held = LootRow { id, status, from: "${field_text(r, "boss")} · ${field_text(r, "group")}" }
-                                            out.entries.push(UiWorldEntry { name: field_text(r, "name"), sub: held.from.clone(), status: held.status.clone() })
+                                            out.entries.push(UiWorldEntry { name: field_text(r, "name"), sub: held.from.clone(), status: held.status.clone(), icon: item_icon(id) })
                                         }
                                         if jget(r, "difficulties") is .List { items: ds } {
                                             for d in 0..ds.len() {
@@ -1051,6 +1095,7 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                                     status: field_text(o, "status"),
                                     extra: if aff { tr(s, "Affordable", "Abordable") } else { "" },
                                     highlight: aff,
+                                    icon: reward_icon(number(o, "rewardType"), number(o, "id")),
                                 })
                             }
                         }
@@ -1097,6 +1142,7 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                                             name: field_text(d, "name"),
                                             sub: fname.clone(),
                                             status: field_text(d, "status"),
+                                            icon: reward_icon(number(d, "rewardType"), number(d, "id")),
                                         })
                                     }
                                 }
@@ -1138,11 +1184,13 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                     if out.entries.len() >= lim { continue }
                     let miss = jget(wq, "hasMissingReward").as_bool() ?? false
                     let named = Vec.new<str>()
+                    let picture = ""
                     if jget(wq, "rewards") is .List { items: rs } {
                         for j in 0..rs.len() {
                             let r = rs.get(j)
                             if miss && field_text(r, "status") != "missing" { continue }
                             let rn = field_text(r, "name")
+                            if picture.is_empty() { picture = reward_icon(number(r, "type"), number(r, "id")) }
                             if number(r, "type") == 11 && number(r, "id") == 0 { rn = tr(s, "Gold", "Or") }
                             if !rn.is_empty() && !named.contains(rn) { named.push(move rn) }
                         }
@@ -1154,6 +1202,7 @@ fn load_world_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock 
                         status: if done { "completed" } else if miss { "missing" } else { "owned" },
                         place: move place,
                         endsAt: number(wq, "expiresAt"),
+                        icon: move picture,
                     })
                 }
             }
@@ -1170,13 +1219,19 @@ fn event_from(e: std.json.Value) -> UiWorldEvent {
     if jget(e, "drops") is .List { items } {
         for i in 0..items.len() {
             let d = items.get(i)
-            out.lines.push(UiEventLine { kind: field_text(d, "kind"), name: field_text(d, "name"), status: field_text(d, "status") })
+            out.lines.push(UiEventLine {
+                kind: field_text(d, "kind"), name: field_text(d, "name"), status: field_text(d, "status"),
+                icon: reward_icon(number(d, "type"), number(d, "id")),
+            })
         }
     }
     if jget(e, "achievements") is .List { items } {
         for i in 0..items.len() {
             let earned = jget(items.get(i), "earned").as_bool() ?? false
-            out.lines.push(UiEventLine { kind: "achievements", name: field_text(items.get(i), "name"), status: if earned { "owned" } else { "missing" } })
+            out.lines.push(UiEventLine {
+                kind: "achievements", name: field_text(items.get(i), "name"), status: if earned { "owned" } else { "missing" },
+                icon: kind_icon("achievements", number(items.get(i), "id")),
+            })
         }
     }
     move out
@@ -1278,7 +1333,7 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
                 let sl = field_text(p, "slug")
                 if out.profSlug.is_empty() && !sl.is_empty() { out.profSlug = sl.clone() }
                 out.profCats.push(UiCatSummary {
-                    slug: move sl, name: field_text(p, "name"),
+                    slug: sl.clone(), name: field_text(p, "name"), icon: profession_icon(sl),
                     owned: number(p, "known"), total: number(p, "total"),
                 })
             }
@@ -1304,6 +1359,7 @@ fn load_meta_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
                             expansion: field_text(r, "subProfession"),
                             status: field_text(r, "status"),
                             owners: std.text.join(ows, ", "),
+                            icon: if number(r, "itemId") > 0 { item_icon(number(r, "itemId")) } else { icon_of("spell", number(r, "spellId")) },
                         })
                     }
                 }
@@ -1469,6 +1525,7 @@ fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
                     realmId: number(r, "connectedRealmId"),
                     qty: number(r, "quantity"),
                     listings: number(r, "listings"),
+                    icon: if number(r, "itemId") > 0 { item_icon(number(r, "itemId")) } else { kind_icon(field_text(r, "kind"), number(r, "id")) },
                 })
             }
         }
@@ -1492,6 +1549,7 @@ fn load_auctions_page(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
                     realmId: number(r, "connectedRealmId"),
                     qty: number(r, "extraCopies"),
                     listings: number(r, "listings"),
+                    icon: kind_icon("pets", number(r, "speciesId")),
                 })
             }
         }

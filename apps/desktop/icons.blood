@@ -1,0 +1,363 @@
+namespace wowthing
+
+// The game's own icons, from the image server the website uses: each picture is asked for once,
+// the first time a page shows it, then read back from the data folder.
+const ICON_HOST: str = "https://img.wowthing.org/56/"
+const ICON_PX: u64 = 56
+// A sheet holds 8 x 8 icons; every cell repeats the icon's edge so neighbours never bleed in.
+const ICON_CELL: u64 = 58
+const ICON_SIDE: u64 = 8
+const ICON_SHEET_PX: u64 = 464
+const ICON_SHEET_MAX: u64 = 40
+priv const ICON_FILE_MAX: u64 = 65536
+// About 5 ms of decoding: less than a frame.
+priv const ICON_LOADS: u64 = 16
+priv const ICON_RETRY_MS: i64 = 60_000
+priv const ICON_ABSENT_DAYS: i64 = 14
+
+priv fn icon_folders() -> Vec<str> { ["achievement", "class", "currency", "enchantment", "item", "npc", "spec", "spell"] }
+
+struct IconSheet { image: u32 = 0, used: u64 = 0, texels: Vec<u8> = [], changed: bool = false }
+
+// One curl process fetching several icons; its log gets a line per finished transfer.
+struct IconJob { names: Vec<str>, log: str, until: i64 }
+
+// The server knows mounts by their spell, pets by their creature and decor by its item; pages name
+// them by their own id.
+struct IconBook {
+    ready: bool = false
+    mounts: Map<i64, i64> = Map.new<i64, i64>()
+    pets: Map<i64, i64> = Map.new<i64, i64>()
+    decor: Map<i64, i64> = Map.new<i64, i64>()
+}
+
+struct IconStore {
+    host: u64 = 0
+    // Cell of each icon met so far, or -1 when the server has no such picture.
+    cells: Map<str, i64> = Map.new<str, i64>()
+    sheets: Vec<IconSheet> = []
+    jobs: Vec<IconJob> = []
+    book: IconBook = IconBook {}
+    ticking: bool = false
+    // No new download before this time, after a failed one.
+    hold: i64 = 0
+    // Icons a process fetches: many side by side, or a few in turn with an old curl. 0: not known.
+    batch: u64 = 0
+}
+
+enum IconFile { Ready(Picture), Absent, Missing }
+
+// Names go into a path, a URL and a command line.
+fn valid_icon(name: str) -> bool {
+    let parts = std.text.split(name, "/")
+    if parts.len() != 2 || name.len > 48 { return false }
+    if !icon_folders().contains(parts[0]) { return false }
+    if parts[1].is_empty() { return false }
+    for i in 0..parts[1].len() {
+        let b = parts[1].byte(i)
+        if !(b >= '0' && b <= '9') && b != '_' { return false }
+    }
+    true
+}
+
+priv fn cell_number(row: std.json.DocNode, at: u64) -> i64 {
+    match row.at(at) { .Some(c) => c.to_value().as_i64() ?? 0, .None => 0 }
+}
+
+fn read_icon_book(root: str) -> IconBook needs { std.sys.Fs } fails { ImportError } {
+    let folder = active_catalog(root)?.folder(root)
+    let text = bounded_text("$folder/static.json")?
+    let doc = std.json.Doc.parse(text) catch { _ => fail .Invalid }
+    let book = IconBook { ready: true }
+    if doc.root().get("rawMounts") is .Some(rows) {
+        let cursor = rows.elems()
+        while cursor.next(rows) is .Some(r) { book.mounts.insert(cell_number(r, 0), cell_number(r, 2)) }
+    }
+    if doc.root().get("rawPets") is .Some(rows) {
+        let cursor = rows.elems()
+        while cursor.next(rows) is .Some(r) { book.pets.insert(cell_number(r, 0), cell_number(r, 4)) }
+    }
+    let decor: Option<std.json.Value> = try catalog_data(folder, "static", "rawDecor")
+    if decor is .Some(cats) && cats is .List { items } {
+        for i in 0..items.len() {
+            let subs = element(items.get(i), 3)
+            for j in 0..subs.len() {
+                let rows = element(element(subs, j), 3)
+                for k in 0..rows.len() {
+                    let row = element(rows, k)
+                    book.decor.insert(element(row, 0).as_i64() ?? 0, element(row, 2).as_i64() ?? 0)
+                }
+            }
+        }
+    }
+    move book
+}
+
+fn IconBook.file(b: IconBook, name: str) -> str {
+    let parts = std.text.split(name, "/")
+    if parts.len() != 2 { return "" }
+    match parts[0] {
+        "mount" => icon_of("spell", b.mounts.get(literal(parts[1])) ?? 0)
+        "pet" => icon_of("npc", b.pets.get(literal(parts[1])) ?? 0)
+        "decor" => item_icon(b.decor.get(literal(parts[1])) ?? 0)
+        _ => if valid_icon(name) { name.clone() } else { "" }
+    }
+}
+
+fn icon_of(folder: str, id: i64) -> str { if id > 0 { "$folder/$id" } else { "" } }
+
+fn item_icon(id: i64) -> str { icon_of("item", id) }
+
+// `kind` is a collection of the app, with the id its reports use.
+fn kind_icon(kind: str, id: i64) -> str {
+    match kind {
+        "mounts" => icon_of("mount", id)
+        "pets" => icon_of("pet", id)
+        "illusions" => icon_of("enchantment", id)
+        "achievements" => icon_of("achievement", id)
+        "currencies" => icon_of("currency", id)
+        "decor" => icon_of("decor", id)
+        _ => item_icon(id)
+    }
+}
+
+// Reward type codes of the catalog, RewardType on the website.
+fn reward_icon(code: i64, id: i64) -> str {
+    match code {
+        1 => icon_of("pet", id)
+        2 => icon_of("mount", id)
+        4 | 5 | 6 | 7 | 9 | 14 | 100 => item_icon(id)
+        8 => icon_of("achievement", id)
+        10 => icon_of("enchantment", id)
+        11 => icon_of("currency", id)
+        15 => icon_of("spell", id)
+        16 => icon_of("decor", id)
+        _ => ""
+    }
+}
+
+// Spell whose picture stands for a profession.
+fn profession_icon(slug: str) -> str {
+    let spell: i64 = match slug {
+        "alchemy" => 2259
+        "archaeology" => 110393
+        "blacksmithing" => 2018
+        "cooking" => 2550
+        "enchanting" => 7411
+        "engineering" => 4036
+        "fishing" => 7620
+        "herbalism" => 2366
+        "inscription" => 45357
+        "jewelcrafting" => 25229
+        "leatherworking" => 2108
+        "mining" => 2575
+        "skinning" => 8617
+        "tailoring" => 3908
+        _ => 0
+    }
+    icon_of("spell", spell)
+}
+
+// A file still being written is shorter than its own header says.
+fn whole_webp(bytes: Vec<u8>) -> bool {
+    if detect_image_ext(bytes) != "webp" { return false }
+    let size = bytes[4].to_u64() | (bytes[5].to_u64() << 8) | (bytes[6].to_u64() << 16) | (bytes[7].to_u64() << 24)
+    bytes.len() >= size + 8
+}
+
+fn read_icon(dir: str, name: str, now: i64) -> IconFile needs { std.sys.Fs } {
+    let path = "$dir/$name.webp"
+    let info: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let .Some(st) = info else { return .Missing }
+    if st.len == 0 {
+        // Left for a picture the server did not have; it may since have been added.
+        return if now - st.modified.ns / 1_000_000 > ICON_ABSENT_DAYS * 86_400_000 { .Missing } else { .Absent }
+    }
+    let raw: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded(path, ICON_FILE_MAX)
+    let .Some(data) = raw else { return .Missing }
+    let bytes = data.into_vec()
+    if !whole_webp(bytes) { return .Missing }
+    let pic: Option<Picture> = try decode_webp(bytes)
+    match move pic {
+        .Some(p) => if p.w == ICON_PX && p.h == ICON_PX { .Ready(move p) } else { .Absent }
+        .None => .Absent
+    }
+}
+
+fn IconStore.put(mut st: IconStore, name: str, pic: Picture) {
+    if st.sheets.is_empty() || st.sheets[st.sheets.len() - 1].used >= ICON_SIDE * ICON_SIDE {
+        st.sheets.push(IconSheet { texels: Vec.filled(ICON_SHEET_PX * ICON_SHEET_PX * 4, 0u8) })
+    }
+    let last = st.sheets.len() - 1
+    let cell = st.sheets[last].used
+    let left = cell % ICON_SIDE * ICON_CELL
+    let top = cell / ICON_SIDE * ICON_CELL
+    for y in 0..ICON_CELL {
+        let sy = if y == 0 { 0 } else { std.num.min<u64>(y - 1, ICON_PX - 1) }
+        for x in 0..ICON_CELL {
+            let sx = if x == 0 { 0 } else { std.num.min<u64>(x - 1, ICON_PX - 1) }
+            let from = (sy * ICON_PX + sx) * 4
+            let to = ((top + y) * ICON_SHEET_PX + left + x) * 4
+            for c in 0..4u64 { st.sheets[last].texels[to + c] = pic.rgba[from + c] }
+        }
+    }
+    st.sheets[last].used += 1
+    st.sheets[last].changed = true
+    st.cells.insert(name.clone(), (last * ICON_SIDE * ICON_SIDE + cell).to_i64())
+}
+
+priv fn IconStore.busy(st: IconStore, name: str) -> bool {
+    for j in st.jobs { if j.names.contains(name) { return true } }
+    false
+}
+
+// Where a line of a curl log says "404 https://…/56/item/19019.webp".
+fn log_line(line: str) -> (i64, str) {
+    let parts = std.text.split(line.trim(), " ")
+    if parts.len() != 2 || !parts[1].starts_with(ICON_HOST) || !parts[1].ends_with(".webp") { return (0, "") }
+    let name = parts[1][ICON_HOST.len..parts[1].len - 5].clone()
+    (literal(parts[0]), if valid_icon(name) { move name } else { "" })
+}
+
+// Reads what the running processes have finished and forgets those that are done.
+priv fn IconStore.collect(mut st: IconStore, dir: str, now: i64) needs { std.sys.Fs } {
+    let kept: Vec<IconJob> = []
+    for job in st.jobs {
+        let text: Option<str> = try read_small_text(job.log, 262_144)
+        let done: u64 = 0
+        let failed = false
+        for line in std.text.split(text ?? "", "\n") {
+            let (code, name) = log_line(line)
+            if name.is_empty() { continue }
+            done += 1
+            if code == 404 || code == 403 || code == 410 {
+                let marked: Option<()> = try std.sys.Fs.write("$dir/$name.webp", Vec.new<u8>())
+                if marked is .None { failed = true }
+            } else if code != 200 { failed = true }
+        }
+        if done < job.names.len() && now < job.until { kept.push(job.clone()); continue }
+        let removed: Option<()> = try std.sys.Fs.remove(job.log)
+        if failed || removed is .None || done < job.names.len() { st.hold = now + ICON_RETRY_MS }
+    }
+    st.jobs = move kept
+}
+
+priv fn curl_path() -> str needs { std.sys.Env } {
+    let sys = std.sys.Env.var("SystemRoot") ?? ""
+    if sys.is_empty() { "/usr/bin/curl" } else { "$sys\\System32\\curl.exe" }
+}
+
+// Parallel transfers came with curl 7.66; some Windows 10 PCs still ship an older one.
+fn curl_batch(banner: str) -> u64 {
+    let words = std.text.split(banner, " ")
+    if words.len() < 2 || words[0] != "curl" { return 12 }
+    let v = std.text.split(words[1], ".")
+    if v.len() < 2 { return 12 }
+    if literal(v[0]) > 7 || (literal(v[0]) == 7 && literal(v[1]) >= 66) { 48 } else { 12 }
+}
+
+fn icon_fetch_args(dir: str, names: Vec<str>, together: bool) -> Vec<str> {
+    let args: Vec<str> = ["-q", "--fail", "--silent", "--proto", "=https", "--connect-timeout", "10", "--max-time", "20",
+        "--max-filesize", "$ICON_FILE_MAX", "--write-out", "%{http_code} %{url_effective}\n"]
+    if together { args.push("--parallel") }
+    for n in names {
+        args.push("--output")
+        args.push("$dir/$n.webp")
+        args.push("--url")
+        args.push("$ICON_HOST$n.webp")
+    }
+    move args
+}
+
+// Starts a curl process that outlives this call: the window never waits for the network.
+priv fn IconStore.fetch(mut st: IconStore, dir: str, names: Vec<str>, now: i64)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    for n in names {
+        let folder = "$dir/${std.text.split(n, "/")[0]}"
+        if !(std.sys.Fs.exists(folder) ?? false) {
+            let made: Option<()> = try std.sys.Fs.make_dir_all(folder)
+            if made is .None { fail .Storage }
+        }
+    }
+    let slot: u64 = 0
+    while st.jobs.any(|j| j.log.ends_with("fetch-$slot.log")) { slot += 1 }
+    let log = "$dir/fetch-$slot.log"
+    let cmd = std.sys.command(curl_path())
+    cmd.args = icon_fetch_args(dir, names, st.batch > 12)
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Null, stdout: .File { path: log.clone() }, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true,
+    }) catch { _ => fail .Unreadable }
+    match move child.detach() {
+        .Ok(_) => {}
+        .Err(e) => {
+            let std.sys.IoDetachError { child: kept, .. } = move e
+            kept.abort()
+        }
+    }
+    st.jobs.push(IconJob { names: names.clone(), log, until: now + 45_000 })
+}
+
+fn IconStore.upload(mut st: IconStore) needs { ui.WindowHost } {
+    for i in 0..st.sheets.len() {
+        if !st.sheets[i].changed { continue }
+        st.sheets[i].changed = false
+        let id = ui.WindowHost.image(st.host, st.sheets[i].image.to_u64(), st.sheets[i].texels.view_of(), ICON_SHEET_PX, ICON_SHEET_PX)
+        st.sheets[i].image = id.to_u32()
+        if st.sheets[i].used >= ICON_SIDE * ICON_SIDE { st.sheets[i].texels = [] }
+    }
+}
+
+fn IconStore.clear(mut st: IconStore) needs { ui.WindowHost } {
+    for sheet in st.sheets { if sheet.image > 0 { let _ = ui.WindowHost.release_image(st.host, sheet.image.to_u64()) } }
+    st.sheets = []
+    st.cells = Map.new<str, i64>()
+}
+
+// Loads the icons of `names` that are on disk and asks for the others.
+// Returns how long to wait before the next call, in milliseconds; 0 when there is nothing left to do.
+fn IconStore.pass(mut st: IconStore, dir: str, names: Vec<str>, now: i64) -> u64
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    st.collect(dir, now)
+    let loaded: u64 = 0
+    let wanted: Vec<str> = []
+    let more = for name in names {
+        if name.is_empty() || st.cells.contains(name) { continue }
+        let file = st.book.file(name)
+        if file.is_empty() { continue }
+        if loaded >= ICON_LOADS { break true }
+        match read_icon(dir, file, now) {
+            .Ready(pic) => { st.put(name, pic); loaded += 1 }
+            .Absent => { st.cells.insert(name.clone(), -1) }
+            .Missing => if !st.busy(file) && !wanted.contains(file) { wanted.push(move file) }
+        }
+    } else { false }
+    if !wanted.is_empty() && now >= st.hold {
+        if st.batch == 0 {
+            let probe = std.sys.command(curl_path())
+            probe.timeout_ns = 5_000_000_000
+            probe.args = ["-q", "--version"]
+            let said: Option<std.sys.Output> = try std.sys.Process.run(probe)
+            st.batch = curl_batch(match said { .Some(o) => o.stdout.clone(), .None => "" })
+        }
+        let at: u64 = 0
+        while at < wanted.len() && st.jobs.len() < (if st.batch > 12 { 2u64 } else { 4u64 }) {
+            let end = std.num.min<u64>(at + st.batch, wanted.len())
+            let some: Vec<str> = []
+            for i in at..end { some.push(wanted[i].clone()) }
+            let begun: Option<()> = try st.fetch(dir, some, now)
+            if begun is .None { st.hold = now + ICON_RETRY_MS; break }
+            at = end
+        }
+    }
+    if more { 8 } else if !st.jobs.is_empty() { 60 } else { 0 }
+}
+
+// Icons kept on this computer, without the marks left for absent ones.
+fn icon_cache_count(root: str) -> i64 needs { std.sys.Fs } {
+    let count: i64 = 0
+    for folder in icon_folders() {
+        let found: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list("$root/media/icons/$folder")
+        count += match found { .Some(rows) => rows.len().to_i64(), .None => 0 }
+    }
+    count
+}

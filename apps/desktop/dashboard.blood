@@ -261,6 +261,7 @@ priv fn sheet_gear(s: State, mut v: ui.View<Msg>) {
             v.row_ix(i, ui.Box { align: .Center, gap: 9.0, h: .Fixed(33.0) }) { mut v =>
                 cell(mut v, "sl", slot_text(s, g.slot), .Fixed(74.0), 12.0, MUTED, F_TEXT)
                 dot(mut v, "q", quality_ink(g.quality), 6.0)
+                game_tile(mut v, s.icons, "i", item_icon(g.itemId), .Shield, 24.0)
                 cell(mut v, "nm", g.name, .Fill, 12.5, 0xe2e2e6, F_TEXT)
                 cell_right(mut v, "il", if g.ilvl > 0 { "${g.ilvl}" } else { "—" }, .Fixed(34.0), 12.5, WHITE, F_MED)
             }
