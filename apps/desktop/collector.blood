@@ -1,0 +1,242 @@
+namespace wowthing
+
+// SavedVariables is a Lua data dump. Only accept literals and table constructors.
+// Never evaluate the file, and do not build a tree of unrelated addon data.
+@derive(Eq, Show, sql.Row)
+struct Character {
+    guid: str = ""
+    name: str = ""
+    location: str = ""
+    hearth: str = ""
+    guild: str = ""
+    level: i64 = 0
+    copper: i64 = 0
+    keystone: i64 = 0
+    dungeon: i64 = 0
+    played: i64 = 0
+    seen: i64 = 0
+    reset: i64 = 0
+}
+
+@derive(Copy, Eq, Show)
+enum ImportError { Invalid, Empty, TooLarge, Unreadable, Changed, Storage }
+
+priv struct Reader { pos: u64 = 0 }
+
+priv fn Reader.peek(r: Reader, src: str) -> u8 {
+    if r.pos < src.len() { src.byte(r.pos) } else { 0 }
+}
+
+priv fn Reader.take(mut r: Reader, src: str, ch: u8) -> bool {
+    if r.peek(src) != ch { return false }
+    r.pos += 1
+    true
+}
+
+priv fn Reader.space(mut r: Reader, src: str) {
+    loop {
+        while std.text.is_ascii_space(r.peek(src)) { r.pos += 1 }
+        if r.pos + 1 >= src.len() || src.byte(r.pos) != '-' || src.byte(r.pos + 1) != '-' { break }
+        while r.pos < src.len() && src.byte(r.pos) != '\n' { r.pos += 1 }
+    }
+}
+
+priv fn Reader.expect(mut r: Reader, src: str, ch: u8) fails { ImportError } {
+    r.space(src)
+    if !r.take(src, ch) { fail .Invalid }
+    r.space(src)
+}
+
+priv fn Reader.quoted(mut r: Reader, src: str, keep: bool) -> str fails { ImportError } {
+    let quote = r.peek(src)
+    if quote != '"' && quote != '\'' { fail .Invalid }
+    r.pos += 1
+    let out = std.bytes.Bytes.new()
+    while r.pos < src.len() {
+        let c = src.byte(r.pos)
+        r.pos += 1
+        if c == quote {
+            if !keep { return "" }
+            return out.to_str() catch { _ => fail .Invalid }
+        }
+        if c == '\\' {
+            if r.pos == src.len() { fail .Invalid }
+            c = src.byte(r.pos)
+            r.pos += 1
+            if std.text.is_ascii_digit(c) {
+                let n = (c - '0').to_u64()
+                for _ in 0..2u64 {
+                    if !std.text.is_ascii_digit(r.peek(src)) { break }
+                    n = 10 * n + (src.byte(r.pos) - '0').to_u64()
+                    r.pos += 1
+                }
+                if n > 255 { fail .Invalid }
+                c = n.to_u8()
+            } else if c == 'n' || c == 'r' || c == 't' { c = ' ' }
+        }
+        if keep {
+            if out.len() >= 512 { fail .Invalid }
+            out.push_byte(if c < 32 { ' ' } else { c })
+        }
+    }
+    fail .Invalid
+}
+
+priv fn Reader.word(mut r: Reader, src: str) -> str fails { ImportError } {
+    let start = r.pos
+    while std.text.is_ascii_alpha(r.peek(src)) || std.text.is_ascii_digit(r.peek(src)) || r.peek(src) == '_' {
+        r.pos += 1
+    }
+    if r.pos == start || r.pos - start > 128 { fail .Invalid }
+    src[start..r.pos].clone()
+}
+
+// A key is optional for sequential array entries. Numeric keys and unused
+// string keys are consumed without copying their contents.
+priv fn Reader.key(mut r: Reader, src: str, keep: bool) -> str fails { ImportError } {
+    if r.take(src, '[') {
+        r.space(src)
+        let key = ""
+        if r.peek(src) == '"' || r.peek(src) == '\'' {
+            key = r.quoted(src, keep)?
+        } else {
+            let _ = r.number(src)?
+        }
+        r.expect(src, ']')?
+        r.expect(src, '=')?
+        return move key
+    }
+    if std.text.is_ascii_alpha(r.peek(src)) || r.peek(src) == '_' {
+        let start = r.pos
+        let key = r.word(src)?
+        r.space(src)
+        if r.take(src, '=') {
+            r.space(src)
+            return move key
+        }
+        r.pos = start
+    }
+    ""
+}
+
+priv fn Reader.number(mut r: Reader, src: str) -> str fails { ImportError } {
+    let start = r.pos
+    let _ = r.take(src, '-')
+    if !std.text.is_ascii_digit(r.peek(src)) { fail .Invalid }
+    while std.text.is_ascii_digit(r.peek(src)) { r.pos += 1 }
+    if r.take(src, '.') {
+        while std.text.is_ascii_digit(r.peek(src)) { r.pos += 1 }
+    }
+    if r.take(src, 'e') || r.take(src, 'E') {
+        if !r.take(src, '+') { let _ = r.take(src, '-') }
+        if !std.text.is_ascii_digit(r.peek(src)) { fail .Invalid }
+        while std.text.is_ascii_digit(r.peek(src)) { r.pos += 1 }
+    }
+    if r.pos - start > 64 { fail .Invalid }
+    src[start..r.pos].clone()
+}
+
+priv fn Reader.separator(mut r: Reader, src: str) fails { ImportError } {
+    r.space(src)
+    if r.take(src, ',') || r.take(src, ';') { r.space(src) }
+    else if r.peek(src) != '}' { fail .Invalid }
+}
+
+priv fn Reader.skip(mut r: Reader, src: str, depth: u64) fails { ImportError } {
+    if depth > 64 { fail .TooLarge }
+    let ch = r.peek(src)
+    if r.take(src, '{') {
+        r.space(src)
+        while !r.take(src, '}') {
+            let _ = r.key(src, false)?
+            r.skip(src, depth + 1)?
+            r.separator(src)?
+        }
+    } else if ch == '"' || ch == '\'' {
+        let _ = r.quoted(src, false)?
+    } else if ch == '-' || std.text.is_ascii_digit(ch) {
+        let _ = r.number(src)?
+    } else {
+        let word = r.word(src)?
+        if word != "true" && word != "false" && word != "nil" { fail .Invalid }
+    }
+}
+
+priv fn Reader.amount(mut r: Reader, src: str) -> i64 fails { ImportError } {
+    let value = r.number(src)?
+    let n = std.num.parse_i64(value) catch { _ => fail .Invalid }
+    if n < 0 || n > 1_000_000_000_000 { fail .Invalid }
+    n
+}
+
+priv fn valid_guid(guid: str) -> bool {
+    let parts = guid.split("-")
+    if parts.len() != 3 || parts[0] != "Player" || parts[1].is_empty() || parts[2].is_empty() { return false }
+    for i in 0..parts[1].len() {
+        if !std.text.is_ascii_digit(parts[1].byte(i)) { return false }
+    }
+    for i in 0..parts[2].len() {
+        let c = parts[2].byte(i)
+        if !std.text.is_ascii_hexdigit(c) { return false }
+    }
+    true
+}
+
+priv fn Reader.character(mut r: Reader, src: str, move guid: str) -> Character fails { ImportError } {
+    if !valid_guid(guid) { fail .Invalid }
+    let c = Character { guid: move guid }
+    r.expect(src, '{')?
+    while !r.take(src, '}') {
+        let field = r.key(src, true)?
+        match field {
+            "name" => c.name = r.quoted(src, true)?
+            "currentLocation" => c.location = r.quoted(src, true)?
+            "bindLocation" => c.hearth = r.quoted(src, true)?
+            "guildName" => c.guild = r.quoted(src, true)?
+            "level" => c.level = r.amount(src)?
+            "copper" => c.copper = r.amount(src)?
+            "keystoneLevel" => c.keystone = r.amount(src)?
+            "keystoneInstance" => c.dungeon = r.amount(src)?
+            "playedTotal" => c.played = r.amount(src)?
+            "lastSeen" => c.seen = r.amount(src)?
+            "weeklyReset" => c.reset = r.amount(src)?
+            _ => r.skip(src, 0)?
+        }
+        r.separator(src)?
+    }
+    move c
+}
+
+fn parse_collector(src: str) -> Vec<Character> fails { ImportError } {
+    let r = Reader {}
+    if src.starts_with("﻿") { r.pos = 3 }
+    r.space(src)
+    if r.word(src)? != "WWTCSaved" { fail .Invalid }
+    r.expect(src, '=')?
+    r.expect(src, '{')?
+    let rows = Vec.new<Character>()
+    let found = false
+    while !r.take(src, '}') {
+        let key = r.key(src, true)?
+        if key == "chars" {
+            if found { fail .Invalid }
+            found = true
+            r.expect(src, '{')?
+            while !r.take(src, '}') {
+                if rows.len() >= 512 { fail .TooLarge }
+                let guid = r.key(src, true)?
+                rows.push(r.character(src, move guid)?)
+                r.separator(src)?
+            }
+        } else {
+            r.skip(src, 0)?
+        }
+        r.separator(src)?
+    }
+    r.space(src)
+    let _ = r.take(src, ';')
+    r.space(src)
+    if r.pos != src.len() || !found { fail .Invalid }
+    if rows.is_empty() { fail .Empty }
+    move rows
+}

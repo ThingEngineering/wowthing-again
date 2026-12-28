@@ -1,0 +1,16 @@
+Package {
+    name: "wowthing"
+    version: "0.1.0"
+    toolchain: "0.0.25"
+    entry: "wowthing.main"
+    windows: Windows { product: "WoWthing Desktop", description: "Local WoWthing Collector dashboard" }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true },
+        Dep { name: "sql", source: .Blood, caps: [.Clock] },
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+    ]
+    grants: [
+        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

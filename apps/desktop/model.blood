@@ -1,0 +1,106 @@
+namespace wowthing
+
+@derive(Copy, Eq)
+enum Sort { Name, Level, Gold, Key, Seen }
+
+struct State {
+    library: Library = Library {}
+    now: i64 = 0
+    modified: i64 = -1
+    selected: u64 = 0
+    visible: Vec<u64> = []
+    sort: Sort = .Seen
+    descending: bool = true
+    search: str = ""
+    keys_only: bool = false
+    importing: bool = false
+    path: str = ""
+    warning: str = ""
+    form_error: str = ""
+}
+
+fn sample(now: i64) -> Library {
+    let reset = now + 2 * 86400
+    Library { rows: [
+        Character { guid: "Player-1-A4", name: "Elowen", location: "Silvermoon City", hearth: "Dalaran",
+            guild: "Frostlight", level: 90, copper: 1384217526, keystone: 12, seen: now - 240, reset, played: 5240000 },
+        Character { guid: "Player-1-3B", name: "Kaelor", location: "Eversong Woods", hearth: "Silvermoon City",
+            guild: "Frostlight", level: 90, copper: 840297110, keystone: 10, seen: now - 3000, reset, played: 1810000 },
+        Character { guid: "Player-1-CA", name: "Nyxara", location: "Zul'Aman", hearth: "Orgrimmar",
+            guild: "After Hours", level: 90, copper: 297914036, keystone: 8, seen: now - 7200, reset, played: 2486000 },
+        Character { guid: "Player-1-ED", name: "Thorin", location: "Ironforge", hearth: "Stormwind City",
+            level: 87, copper: 161092346, seen: now - 21600, played: 400000 },
+        Character { guid: "Player-1-11", name: "Sylvara", location: "Harandar", hearth: "Dornogal",
+            guild: "Frostlight", level: 90, copper: 587715047, keystone: 6, seen: now - 92400, reset, played: 3570000 },
+        Character { guid: "Player-1-F2", name: "Rime", location: "The Azure Span", hearth: "Valdrakken",
+            level: 74, copper: 83471154, seen: now - 193000, played: 265000 },
+    ] }
+}
+
+fn display_name(c: Character) -> str {
+    if c.name.is_empty() { c.guid.clone() } else { c.name.clone() }
+}
+
+fn active_key(c: Character, now: i64) -> i64 {
+    if c.reset > 0 && c.reset <= now { 0 } else { c.keystone }
+}
+
+fn elapsed(seen: i64, now: i64) -> str {
+    if seen == 0 { return "Unknown" }
+    let delta = now - seen
+    if delta < 60 { return "Just now" }
+    if delta < 3600 { return "${delta / 60}m ago" }
+    if delta < 86400 { return "${delta / 3600}h ago" }
+    "${delta / 86400}d ago"
+}
+
+fn grouped(n: i64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i+1])
+    }
+    move out
+}
+
+priv fn compare(a: Character, b: Character, sort: Sort, now: i64) -> Ordering {
+    match sort {
+        .Name => display_name(a).lower().cmp(display_name(b).lower())
+        .Level => a.level.cmp(b.level)
+        .Gold => a.copper.cmp(b.copper)
+        .Key => active_key(a, now).cmp(active_key(b, now))
+        .Seen => a.seen.cmp(b.seen)
+    }
+}
+
+fn filter_rows(mut s: State) {
+    let needle = s.search.trim().lower()
+    let ids = Vec.new<u64>()
+    for i in 0..s.library.rows.len() {
+        let c = s.library.rows[i]
+        if s.keys_only && active_key(c, s.now) == 0 { continue }
+        if needle.is_empty() || display_name(c).lower().contains(needle)
+            || c.location.lower().contains(needle) || c.guild.lower().contains(needle) {
+            ids.push(i)
+        }
+    }
+    ids.sort_by { a, b =>
+        let left = if s.descending { b } else { a }
+        let right = if s.descending { a } else { b }
+        compare(s.library.rows[left], s.library.rows[right], s.sort, s.now)
+    }
+    if !ids.is_empty() && !ids.contains(s.selected) { s.selected = ids[0] }
+    s.visible = move ids
+}
+
+fn describe(e: ImportError) -> str {
+    match e {
+        .Invalid => "Invalid or incomplete file. Choose WoWthing_Collector.lua after logging out."
+        .Empty => "No characters found. Log in with Collector enabled, then log out."
+        .TooLarge => "The file exceeds the Collector import limits."
+        .Unreadable => "Cannot read the Collector file. Check its path and permissions."
+        .Changed => "The file changed during import. Try again once WoW finishes saving."
+        .Storage => "Cannot open or save the local database. Check your data folder."
+    }
+}

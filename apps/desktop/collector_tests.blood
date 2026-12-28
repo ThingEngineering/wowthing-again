@@ -1,0 +1,43 @@
+namespace wowthing
+
+test "Collector tables, UTF-8, numeric keys, comments and ignored subtrees" {
+    let rows = parse_collector("""
+        -- SavedVariables
+        WWTCSaved = {
+            ["chars"] = {
+                ["Player-42-0AF1"] = {
+                    ["name"] = "Étoile",
+                    ["level"] = 90,
+                    ["copper"] = 934505,
+                    ["currentLocation"] = "Dalaran > Market",
+                    ["items"] = { [1] = { "}", true, -- [2]
+                        nil, -4.25e-2, ["copper"] = 0 }, },
+                    ["keystoneLevel"] = 9, ["keystoneInstance"] = 200
+                },
+            },
+            ["warbank"] = { copper = 1999999 },
+        }
+        """)?
+    assert rows.len() == 1
+    assert rows[0].name == "Étoile" && rows[0].level == 90 && rows[0].copper == 934505
+    assert rows[0].location == "Dalaran > Market"
+    assert rows[0].keystone == 9 && rows[0].dungeon == 200
+}
+
+test "partial writes, expressions, wrong addons and empty uploads cannot replace a roster" {
+    for s in [
+        "", "Other = {}", "WWTCSaved = {chars = {", "WWTCSaved = {chars = { bad = {} }}",
+        "WWTCSaved={chars={['Player-2-AA']={level=run()}}}",
+        "WWTCSaved={chars={['Player-2-AA']={copper=-1}}}",
+        "WWTCSaved={chars={['Player-2-AA']={}}} os.execute('x')",
+    ] { assert (try parse_collector(s)).is_err() }
+    assert (try parse_collector("WWTCSaved = {chars = {}}")) is .Err(.Empty)
+}
+
+test "escaped strings, tiny records and bounded recursion" {
+    let rows = parse_collector(r"WWTCSaved={chars={['Player-1-FF']={guildName='It\'s \\ fine'}}}")?
+    assert rows[0].guild == "It's \\ fine"
+    let deep = "WWTCSaved = {stuff = "
+    for _ in 0..70u64 { deep.push("{") }
+    assert (try parse_collector(deep)) is .Err(.TooLarge)
+}

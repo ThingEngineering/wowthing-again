@@ -1,0 +1,23 @@
+namespace wowthing
+
+test "reopening the database keeps absent alts, names and the most recent snapshot" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        std.sys.write_text("/one.lua", """
+            WWTCSaved = {chars = {
+                ["Player-1-AB"] = {name="Fern", lastSeen=50, level=84},
+                ["Player-1-CD"] = {name="Aster", lastSeen=70, level=89}
+            }}
+            """)?
+        let _ = import_file("/app", "/one.lua")?
+        std.sys.write_text("/two.lua", "WWTCSaved={chars={['Player-1-AB']={lastSeen=80, level=90}}}")?
+        let _ = import_file("/app", "/two.lua")?
+        let _ = import_file("/app", "/one.lua")?
+        std.sys.write_text("/partial.lua", "WWTCSaved = {chars = {")?
+        assert (try import_file("/app", "/partial.lua")) is .Err(.Invalid)
+        let saved = restore("/app")?
+        assert saved.source == "/one.lua"
+        assert saved.rows.len() == 2
+        assert saved.rows[0].name == "Fern" && saved.rows[0].level == 90
+        assert saved.rows[1].name == "Aster"
+    }
+}

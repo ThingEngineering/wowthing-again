@@ -1,0 +1,6 @@
+namespace wowthing
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    v.label("WoWthing")
+    for i in s.visible { v.label(display_name(s.library.rows[i])) }
+}

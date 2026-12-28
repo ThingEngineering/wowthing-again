@@ -1,0 +1,15 @@
+.blood/
+/wowthing
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+*.sqlite*
+*.db*
+*.lua
+!examples/*.lua
+*.lua.bak
+/dist/

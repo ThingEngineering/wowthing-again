@@ -1,0 +1,94 @@
+name: Desktop
+on:
+  push:
+    branches: [main]
+    paths: ['apps/desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    env:
+      BLOOD_CPU: generic
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux toolchain and native UI libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-19 lld-19 libwayland-dev libxcb1-dev libxcb-randr0-dev \
+            libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            libvulkan1 mesa-vulkan-drivers fonts-dejavu-core patchelf
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz" | sha256sum -c -
+          mkdir toolchain
+          tar -xzf blood.tar.gz -C toolchain
+          echo "$RUNNER_TEMP/toolchain" >> "$GITHUB_PATH"
+          echo "BLOOD_CC=clang-19" >> "$GITHUB_ENV"
+          curl -fsSL https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip -o wgpu.zip
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu.zip" | sha256sum -c -
+          sudo unzip -q wgpu.zip 'include/*' 'lib/libwgpu_native.so' -d /usr/local
+          sudo ldconfig
+
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Install Windows toolchain
+        if: runner.os == 'Windows'
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip' -OutFile blood.zip
+          if ((Get-FileHash blood.zip).Hash -ne '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914') { throw 'Checksum mismatch' }
+          Expand-Archive blood.zip -DestinationPath toolchain
+          "$env:RUNNER_TEMP\toolchain\bin" >> $env:GITHUB_PATH
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          "BLOOD_CC=C:\Program Files\LLVM\bin\clang.exe" >> $env:GITHUB_ENV
+          git config --global core.autocrlf false
+
+      - run: blood --version
+      - run: blood pkg fetch
+      - run: blood --frozen test
+      - name: Build and verify Windows import
+        if: runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory dist
+          blood --frozen build --dev -o dist/wowthing.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\dist\wowthing.exe --import examples/collector.lua
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path "$env:LOCALAPPDATA\WoWthingDesktop\roster.sqlite3")) { throw 'Import failed' }
+          Copy-Item ../../LICENSE, README.md, "$env:RUNNER_TEMP\toolchain\THIRD-PARTY-NOTICES.md", "$env:RUNNER_TEMP\toolchain\UNICODE-LICENSE.txt" dist/
+          Copy-Item "$env:RUNNER_TEMP\toolchain\LICENSE" dist/BLOOD-LICENSE.txt
+      - name: Build and verify Linux import and rendering
+        if: runner.os == 'Linux'
+        run: |
+          mkdir dist
+          blood --frozen build --dev -o dist/wowthing
+          cp /usr/local/lib/libwgpu_native.so ../../LICENSE README.md "$RUNNER_TEMP"/toolchain/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/
+          cp "$RUNNER_TEMP/toolchain/LICENSE" dist/BLOOD-LICENSE.txt
+          curl -fsSL https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/LICENSE.MIT -o dist/WGPU-LICENSE.txt
+          patchelf --set-rpath '$ORIGIN' dist/wowthing
+          dist/wowthing --import examples/collector.lua
+          dist/wowthing --demo --headless-render dashboard.png --frames 2
+          test -s dashboard.png
+          tar -C dist -czf wowthing-linux-x64.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wowthing-${{ runner.os }}-x64
+          path: ${{ runner.os == 'Windows' && 'apps/desktop/dist/' || 'apps/desktop/wowthing-linux-x64.tar.gz' }}
+          if-no-files-found: error

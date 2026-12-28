@@ -1,0 +1,137 @@
+namespace wowthing
+
+@derive(Eq)
+enum Msg {
+    Tick, Open, Cancel, Browse, Import, Refresh, ToggleKeys, Clear,
+    Search(str), Path(str), Choose(u64), Order(Sort)
+}
+
+priv fn clock_seconds() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1_000_000_000
+}
+
+priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { ImportError } {
+    let path = std.sys.Fs.resolve(file) catch { _ => fail .Unreadable }
+    let (library, modified) = import_file(database_path(), path)?
+    let previous = if s.library.rows.is_empty() { "" } else { s.library.rows[s.selected].guid.clone() }
+    s.library = move library
+    s.modified = modified
+    s.warning = ""
+    s.selected = 0
+    for i in 0..s.library.rows.len() {
+        if s.library.rows[i].guid == previous { s.selected = i }
+    }
+    filter_rows(mut s)
+}
+
+priv fn refresh(mut s: State, force: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.library.source.is_empty() { return }
+    let path = s.library.source.clone()
+    let stamp = last_change(path) catch { err => { s.warning = describe(err); return } }
+    if !force && stamp == s.modified { s.warning = ""; return }
+    sync_file(mut s, path) catch { err => s.warning = describe(err) }
+}
+
+priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Host } {
+    let choice = try ui.desktop.open_files(ui.desktop.OpenFileOptions {
+        title: .Some("Choose WoWthing_Collector.lua"), allowed_extensions: ["lua"]
+    })
+    if choice is .Ok(files) {
+        if files is .Some(paths) && !paths.is_empty() { s.path = paths[0].clone() }
+        return
+    }
+    // Blood's Linux host currently lacks a native picker. Do not pass user input to a shell.
+    let cmd = std.sys.command("/usr/bin/zenity")
+    if std.sys.Fs.exists("/usr/bin/zenity") ?? false {
+        cmd.args = ["--file-selection", "--title=Choose WoWthing_Collector.lua", "--file-filter=*.lua"]
+    } else if std.sys.Fs.exists("/usr/bin/kdialog") ?? false {
+        cmd = std.sys.command("/usr/bin/kdialog")
+        cmd.args = ["--getopenfilename", ".", "*.lua"]
+    } else {
+        s.form_error = "No file picker found. Paste the path to your Collector file below."
+        return
+    }
+    let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if result is .Some(out) { s.path = out.stdout.trim() }
+}
+
+fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.desktop.Host, std.sys.Clock } {
+    match move msg {
+        .Tick => {
+            let now = clock_seconds()
+            if now / 60 != s.now / 60 { s.now = now; filter_rows(mut s) }
+            refresh(mut s, false)
+            cmds.after(std.time.millis(5000), .Tick)
+        }
+        .Open => { s.path = s.library.source.clone(); s.importing = true; s.form_error = "" }
+        .Cancel => s.importing = false
+        .Browse => { s.form_error = ""; browse(mut s) }
+        .Path(path) => { s.path = move path; s.form_error = "" }
+        .Import => {
+            let file = s.path.trim()
+            if file.len() >= 2 && file.starts_with("\"") && file.ends_with("\"") {
+                file = file[1..file.len()-1].clone()
+            }
+            match try sync_file(mut s, file) {
+                .Ok(_) => {
+                    s.importing = false
+                    s.search = ""
+                    s.keys_only = false
+                    filter_rows(mut s)
+                }
+                .Err(err) => s.form_error = describe(err)
+            }
+        }
+        .Refresh => refresh(mut s, true)
+        .Choose(i) => { if i < s.library.rows.len() { s.selected = i } }
+        .ToggleKeys => { s.keys_only = !s.keys_only; filter_rows(mut s) }
+        .Search(text) => { s.search = move text; filter_rows(mut s) }
+        .Clear => { s.search = ""; s.keys_only = false; filter_rows(mut s) }
+        .Order(by) => {
+            s.descending = if s.sort == by { !s.descending } else { by != .Name }
+            s.sort = by
+            filter_rows(mut s)
+        }
+    }
+    move cmds
+}
+
+priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let s = State { now: clock_seconds() }
+    if !args.contains("--demo") {
+        s.library = restore(database_path()) catch { err => { s.warning = describe(err); Library {} } }
+        if !args.is_empty() && !args[0].starts_with("-") {
+            sync_file(mut s, args[0]) catch { err => s.warning = describe(err) }
+        } else {
+            refresh(mut s, true)
+        }
+    }
+    if s.library.rows.is_empty() { s.library = sample(s.now) }
+    filter_rows(mut s)
+    move s
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if !args.is_empty() && args[0] == "--import" {
+            if args.len() != 2 { std.sys.Stdio.eprintln("Usage: wowthing --import PATH"); return 1 }
+            let s = State { now: clock_seconds() }
+            sync_file(mut s, args[1]) catch { err => { std.sys.Stdio.eprintln(describe(err)); return 1 } }
+            std.sys.Stdio.write_out("Saved roster (characters: ${s.library.rows.len()})\n") catch { _ => return 1 }
+            return 0
+        }
+        let state = start(args)
+        provide { ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+            let win = ui.Window.open(1120.0, 756.0, "WoWthing Desktop", .Dark, .Standard {})
+            if !win.is_open() { std.sys.Stdio.eprintln("Cannot open a native window."); return 2 }
+            defer win.close()
+            let _ = win.set_min_size(760.0, 560.0)
+            let scene = ui.Scene.open<Msg>(512, 1120.0, 756.0)
+            ui.dispatch_with(mut scene, mut state, .Tick, draw, on)
+            win.run_with(mut scene, mut state, 16, draw, on)
+        }
+        0
+    }
+}

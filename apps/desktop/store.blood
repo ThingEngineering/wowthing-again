@@ -1,0 +1,100 @@
+namespace wowthing
+
+struct Library {
+    source: str = ""
+    rows: Vec<Character> = []
+}
+
+priv fn schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS roster (
+            guid TEXT PRIMARY KEY, name TEXT NOT NULL, location TEXT NOT NULL,
+            hearth TEXT NOT NULL, guild TEXT NOT NULL, level INTEGER NOT NULL,
+            copper INTEGER NOT NULL, keystone INTEGER NOT NULL, dungeon INTEGER NOT NULL,
+            played INTEGER NOT NULL, seen INTEGER NOT NULL, reset INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, source TEXT NOT NULL);
+        """)?
+}
+
+priv fn load_library() -> Library needs { sql.Db } fails { sql.Error } {
+    let source = sql.scalar_opt<str>("SELECT source FROM settings WHERE id = 1", [])? ?? ""
+    let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
+    Library { source: move source, rows: move rows }
+}
+
+// Collector prunes inactive players and may clear names on the remaining alts.
+// Keep the last known name and never replace fresh data with an older export.
+priv fn merge_rows(source: str, rows: Vec<Character>) needs { sql.Db } fails { sql.Error } {
+    for c in rows {
+        let _ = sql.exec("""
+            INSERT INTO roster (guid, name, location, hearth, guild, level, copper,
+                                keystone, dungeon, played, seen, reset)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(guid) DO UPDATE SET
+                name = CASE WHEN excluded.name = '' THEN roster.name ELSE excluded.name END,
+                location = excluded.location, hearth = excluded.hearth, guild = excluded.guild,
+                level = excluded.level, copper = excluded.copper, keystone = excluded.keystone,
+                dungeon = excluded.dungeon, played = excluded.played, seen = excluded.seen,
+                reset = excluded.reset
+            WHERE excluded.seen >= roster.seen
+            """, [
+            sql.text(c.guid), sql.text(c.name), sql.text(c.location), sql.text(c.hearth),
+            sql.text(c.guild), sql.int(c.level), sql.int(c.copper), sql.int(c.keystone),
+            sql.int(c.dungeon), sql.int(c.played), sql.int(c.seen), sql.int(c.reset),
+        ])?
+    }
+    let _ = sql.exec("INSERT OR REPLACE INTO settings (id, source) VALUES (1, ?)", [sql.text(source)])?
+}
+
+priv fn save(source: str, rows: Vec<Character>) -> Library needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| -> Library {
+        provide { sql.InTx(tx.id()) } {
+            merge_rows(source, rows)?
+            load_library()?
+        }
+    })?
+}
+
+fn database_path() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(dir) && !dir.is_empty() { return "$dir/WoWthingDesktop" }
+    if std.sys.Env.var("XDG_DATA_HOME") is .Some(dir) && !dir.is_empty() { return "$dir/wowthing" }
+    if std.sys.Env.var("HOME") is .Some(dir) && !dir.is_empty() { return "$dir/.local/share/wowthing" }
+    ""
+}
+
+fn restore(dir: str) -> Library needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if dir.is_empty() { fail .Storage }
+    let db = "$dir/roster.sqlite3"
+    let exists = std.sys.Fs.exists(db) catch { _ => fail .Storage }
+    if !exists { return Library {} }
+    try {
+        provide { sql.sqlite.Open(db, .{}) } {
+            schema()?
+            load_library()?
+        }
+    } catch { _ => fail .Storage }
+}
+
+fn last_change(path: str) -> i64 needs { std.sys.Fs } fails { ImportError } {
+    let st = std.sys.Fs.stat(path) catch { _ => fail .Unreadable }
+    if st.len > 64 * 1024 * 1024 { fail .TooLarge }
+    st.modified.ns
+}
+
+fn import_file(dir: str, path: str) -> (Library, i64) needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let before = last_change(path)?
+    let bytes = std.sys.Fs.read_regular_bounded(path, 64 * 1024 * 1024) catch { _ => fail .Unreadable }
+    let src = bytes.to_str() catch { _ => fail .Invalid }
+    let rows = parse_collector(src)?
+    if last_change(path)? != before { fail .Changed }
+    if dir.is_empty() { fail .Storage }
+    std.sys.Fs.make_dir_all(dir) catch { _ => fail .Storage }
+    let library = try {
+        provide { sql.sqlite.Open("$dir/roster.sqlite3", .{}) } {
+            schema()?
+            save(path, rows)?
+        }
+    } catch { _ => fail .Storage }
+    (move library, before)
+}
