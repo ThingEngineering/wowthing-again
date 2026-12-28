@@ -1,0 +1,150 @@
+namespace wowthing
+
+test "curated transmog sets group by expansion, raid, class/armor, and difficulty with 9-slot piece details" {
+    let raw_static = std.json.Value.parse(r#"[
+        [1001, "Atours de la Flèche astrale", 128, 0, 10, [[3, 10000100, 1, 1, 1, 1, 1, 1, 1, 1]]],
+        [1002, "Atours de la Flèche astrale", 128, 0, 10, [[1, 10000100, 1, 1, 1, 1, 1, 1, 1, 1]]],
+        [1003, "Plaques de la Flèche", 2, 0, 10, [[3, 10000200, 1]]]
+    ]"#)?
+    let static_sets = build_static_set_map(raw_static)
+    assert static_sets.len() == 3
+
+    // 9 armor slots for Mage (100..108) + 2 slots for Paladin (200..201) + 1 itemsV2 item (300) + 1 legacy appearance item (400)
+    let items: Vec<ItemDef> = [
+        ItemDef { id: 100, name: "Capuche astrale", inventoryType: 1, classMask: 128, appearances: [5001, 3, 5101, 1] },
+        ItemDef { id: 101, name: "Épaulières astrales", inventoryType: 3, classMask: 128, appearances: [5002, 3, 5102, 1] },
+        ItemDef { id: 102, name: "Cape astrale", inventoryType: 16, classMask: 128, appearances: [5003, 3, 5103, 1] },
+        ItemDef { id: 103, name: "Robe astrale", inventoryType: 20, classMask: 128, appearances: [5004, 3, 5104, 1] },
+        ItemDef { id: 104, name: "Poignets astraux", inventoryType: 9, classMask: 128, appearances: [5005, 3, 5105, 1] },
+        ItemDef { id: 105, name: "Gants astraux", inventoryType: 10, classMask: 128, appearances: [5006, 3, 5106, 1] },
+        ItemDef { id: 106, name: "Ceinture astrale", inventoryType: 6, classMask: 128, appearances: [5007, 3, 5107, 1] },
+        ItemDef { id: 107, name: "Jambières astrales", inventoryType: 7, classMask: 128, appearances: [5008, 3, 5108, 1] },
+        ItemDef { id: 108, name: "Bottes astrales", inventoryType: 8, classMask: 128, appearances: [5009, 3, 5109, 1] },
+        ItemDef { id: 200, name: "Heaume de la Flèche", inventoryType: 1, classMask: 2, appearances: [6001, 3] },
+        ItemDef { id: 201, name: "Cuirasse de la Flèche", inventoryType: 5, classMask: 2, appearances: [6002, 3] },
+        ItemDef { id: 300, name: "Épée du belliciste", inventoryType: 13, itemClass: 2, subclass: 7, appearances: [7001, 0] },
+        ItemDef { id: 400, name: "Heaume du forestier-sombre", inventoryType: 1, appearances: [8001, 0] },
+    ]
+
+    let raw_manual = std.json.Value.parse(r#"[
+        [
+            ["Midnight", "midnight", []],
+            [">Raids", "raids", [
+                ["The Voidspire", "class", ["Mythic", "Heroic"], [
+                    ["mage", [["", {}, [], 0, 1001, -1], ["", {}, [], 0, 1002, -1]]],
+                    ["paladin", [["", {}, [], 0, 1003, -1], null]]
+                ]]
+            ]],
+            [">PvP", "pvp", [
+                ["Midnight Season 2", "all", [":alliance: Elite*", "Gladiator Weapons"], [
+                    ["all", [
+                        ["Elite Blade", {}, ["300_0"]],
+                        ["Gladiator Blade", {}, ["300_0"]]
+                    ]]
+                ]]
+            ]]
+        ],
+        [
+            ["Shadowlands", "shadowlands", []],
+            [">Misc", "misc", [
+                ["Dark Ranger", "class", ["Normal"], [
+                    ["hunter", [["Dark Ranger's Attire", {"1": [8001]}, []]]]
+                ]]
+            ]]
+        ],
+        null,
+        [
+            ["Raids", "raids", []],
+            ["Midnight", "midnight", [
+                ["The Voidspire", "class", ["Mythic"], [["mage", [["", {}, [], 0, 1001, -1]]]]]
+            ]]
+        ]
+    ]"#)?
+
+    // Player owns all 9 Heroic Mage pieces (5101..5109), 2 Mythic Mage pieces (5001, 5004),
+    // and the legacy Dark Ranger hood (8001).
+    let st = AccountState { appearances: Ownership { known: true } }
+    for aid in 5101..5110i64 { st.appearances.ids.insert(aid, 1) }
+    st.appearances.ids.insert(5001, 1)
+    st.appearances.ids.insert(5004, 1)
+    st.appearances.ids.insert(8001, 1)
+
+    // Summary must skip cross-reference section ("raids") and count 1 complete Raid set (Heroic Mage) + 1 Misc set (Dark Ranger).
+    let (owned, missing, total, cats) = eval_transmog_sets_summary(st, items, raw_manual, static_sets, true)
+    assert cats.len() == 3
+    assert cats[0].section == "Midnight" && cats[0].slug == "midnight/raids" && cats[0].owned == 1 && cats[0].total == 3
+    assert cats[2].section == "Shadowlands" && cats[2].slug == "shadowlands/misc" && cats[2].owned == 1 && cats[2].total == 1
+    assert owned == 2 && total == 6 && missing == 4
+
+    // Detail for midnight/raids: Mage ordered before Paladin, 9 pieces in exact in-game slot order!
+    let groups = eval_transmog_sets_detail(st, items, raw_manual, static_sets, "midnight/raids", true)
+    assert groups.len() == 1
+    assert groups[0].name == "The Voidspire" && groups[0].kind == "class" && groups[0].columns == ["M", "H"]
+    assert groups[0].rows.len() == 2
+    let mage = groups[0].rows[0]
+    assert mage.classId == 8 && mage.label == "Mage" && mage.setName == "Atours de la Flèche astrale"
+    assert mage.variants.len() == 2
+    assert mage.variants[0].label == "Mythique" && mage.variants[0].owned == 2 && mage.variants[0].total == 9 && mage.variants[0].status == "partial"
+    assert mage.variants[1].label == "Héroïque" && mage.variants[1].owned == 9 && mage.variants[1].total == 9 && mage.variants[1].status == "owned"
+    // Check slot order: Head (1), Shoulders (3), Back (16), Chest (5 from robe 20), Wrists (9), Hands (10), Waist (6), Legs (7), Feet (8)
+    let ps = mage.variants[0].pieces
+    assert ps.len() == 9
+    assert ps[0].slot == 1 && ps[0].owned && ps[0].name == "Capuche astrale"
+    assert ps[1].slot == 3 && !ps[1].owned
+    assert ps[2].slot == 16
+    assert ps[3].slot == 5 && ps[3].owned && ps[3].name == "Robe astrale"
+    assert ps[8].slot == 8 && !ps[8].owned
+
+    // Detail for shadowlands/misc resolves legacy appearance ID 8001 to item #400!
+    let sl_groups = eval_transmog_sets_detail(st, items, raw_manual, static_sets, "shadowlands/misc", true)
+    assert sl_groups.len() == 1 && sl_groups[0].rows.len() == 1
+    let dr = sl_groups[0].rows[0].variants[0]
+    assert dr.owned == 1 && dr.total == 1 && dr.pieces.len() == 1 && dr.pieces[0].itemId == 400 && dr.pieces[0].name == "Heaume du forestier-sombre"
+
+    // Detail for midnight/pvp parses faction tag and unavailable marker on flat rows
+    let pvp_groups = eval_transmog_sets_detail(st, items, raw_manual, static_sets, "midnight/pvp", true)
+    assert pvp_groups.len() == 1 && pvp_groups[0].kind == "flat" && pvp_groups[0].rows.len() == 2
+    assert pvp_groups[0].rows[0].variants[0].side == "alliance" && pvp_groups[0].rows[0].variants[0].unavailable
+    assert pvp_groups[0].rows[0].variants[0].pieces[0].slot == 107
+
+    // Local filtering by class, search, and Missing/Owned/All
+    let col = UiCollectionsData { kind: "sets", filter: "all", setGroups: move groups }
+    filter_transmog_set_groups(mut col)
+    assert col.shownSetGroups.len() == 1 && col.shownSetGroups[0].rows.len() == 2
+    col.setClassFilter = 2
+    filter_transmog_set_groups(mut col)
+    assert col.shownSetGroups[0].rows.len() == 1 && col.shownSetGroups[0].rows[0].classId == 2
+    col.setClassFilter = 0
+    col.filter = "owned"
+    filter_transmog_set_groups(mut col)
+    assert col.shownSetGroups[0].rows.len() == 1 && col.shownSetGroups[0].rows[0].classId == 8
+}
+
+test "sets page renders grouped raids, class filter bar and 9-piece detail sheet in demo mode" {
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let now: i64 = 1798243010
+        let s = State { library: sample(now), now, demo: true, french: true }
+        let scene = ui.Scene.open<Msg>(8192, 1360.0, 860.0)
+        let sh = ui.FakeShell {}
+
+        ui.dispatch_with(mut scene, mut s, .SetColKind("sets"), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.page == .Collections && s.cache.collections.kind == "sets"
+        assert !s.cache.collections.shownSetGroups.is_empty()
+        assert s.cache.collections.openSetGroup == 0
+
+        // Filter to Mage only, then switch difficulty variant inside sheet, then close sheet.
+        ui.dispatch_with(mut scene, mut s, .SetColClassFilter(8), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.collections.setClassFilter == 8
+        assert s.cache.collections.shownSetGroups.len() == 1 && s.cache.collections.shownSetGroups[0].rows.len() == 1
+
+        ui.dispatch_with(mut scene, mut s, .OpenColSet(0, 0, 1), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.collections.openSetGroup == 0 && s.cache.collections.openSetVariant == 1
+
+        ui.dispatch_with(mut scene, mut s, .OpenColSet(-1, -1, -1), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.collections.openSetGroup == -1
+    }
+}

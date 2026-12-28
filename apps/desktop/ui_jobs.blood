@@ -134,6 +134,7 @@ fn page_request(s: State, pg: Page) -> State {
         .Collections => req.cache.collections = UiCollectionsData {
             kind: c.collections.kind.clone(), category: c.collections.category.clone(), filter: c.collections.filter.clone(),
             search: c.collections.search.clone(), limit: c.collections.limit, completionist: c.collections.completionist,
+            setClassFilter: c.collections.setClassFilter,
         }
         .World => req.cache.world = UiWorldData {
             tab: c.world.tab, category: c.world.category.clone(), filter: c.world.filter.clone(),
@@ -357,8 +358,16 @@ fn accept_page(mut s: State, move result: State) {
         .Matrix => s.cache.matrix = move result.cache.matrix
         .Collections => {
             if s.cache.collections.kind != result.cache.collections.kind { return }
-            if s.cache.collections.search != result.cache.collections.search {
+            let changed = s.cache.collections.search != result.cache.collections.search
+                || s.cache.collections.setClassFilter != result.cache.collections.setClassFilter
+                || (result.cache.collections.kind == "sets" && !result.cache.collections.setGroups.is_empty()
+                    && s.cache.collections.filter != result.cache.collections.filter)
+            if changed {
                 result.cache.collections.search = s.cache.collections.search.clone()
+                result.cache.collections.setClassFilter = s.cache.collections.setClassFilter
+                if result.cache.collections.kind == "sets" && !result.cache.collections.setGroups.is_empty() {
+                    result.cache.collections.filter = s.cache.collections.filter.clone()
+                }
                 filter_collection_rows(mut result.cache.collections)
             }
             s.cache.collections = move result.cache.collections

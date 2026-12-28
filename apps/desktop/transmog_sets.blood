@@ -1,0 +1,872 @@
+namespace wowthing
+
+// Structured Transmog Sets evaluator driven by manual.json (rawTransmogSets)
+// combined with static.json (rawTransmogSets) and the binary item index.
+// Organizes sets by Expansion -> Category (Raids, Dungeons, PvP, Zones, Misc...)
+// -> Group (Raid / Season / Zone) -> Class or Armor -> Difficulty/Variant,
+// with full slot-by-slot item breakdowns matching the in-game Appearances -> Sets UI.
+
+@derive(Copy)
+struct StaticSetItem {
+    itemId: i64
+    modifier: i64
+    primary: bool
+}
+
+struct StaticSetDef {
+    id: i64
+    name: str
+    classMask: i64
+    flags: i64
+    items: Vec<StaticSetItem> = []
+}
+
+priv struct EvalSetResult {
+    setId: i64 = 0
+    name: str = ""
+    owned: i64 = 0
+    total: i64 = 0
+    status: str = "unknown"
+    iconItemId: i64 = 0
+    pieces: Vec<UiSetPiece> = []
+}
+
+priv struct SlotAccum {
+    slot: i64
+    owned: bool = false
+    bestRank: i64 = -1
+    itemId: i64 = 0
+    modifier: i64 = 0
+    name: str = ""
+    count: i64 = 0
+}
+
+// Decode static.rawTransmogSets once into a fast ID-keyed table.
+fn build_static_set_map(raw_sets: std.json.Value) -> Map<i64, StaticSetDef> {
+    let out = Map.new<i64, StaticSetDef>()
+    let .List { items: rows } = raw_sets else { return move out }
+    for i in 0..rows.len() {
+        let row = rows.get(i)
+        if !row.is_array() || row.len() < 6 { continue }
+        let id = row_num(row, 0)
+        if id <= 0 { continue }
+        let def = StaticSetDef {
+            id,
+            name: row_str(row, 1),
+            classMask: row_num(row, 2),
+            flags: row_num(row, 3),
+        }
+        if element(row, 5) is .List { items: groups } {
+            for g in 0..groups.len() {
+                let grp = groups.get(g)
+                if !grp.is_array() || grp.len() < 2 { continue }
+                let modifier = element(grp, 0).as_i64() ?? -1
+                if modifier < 0 || modifier >= 1000 { continue }
+                let encoded: i64 = 0
+                for j in 1..grp.len() {
+                    let delta = element(grp, j).as_i64() ?? -1
+                    if delta < 0 || delta > 19_999_999 - encoded { break }
+                    encoded += delta
+                    let item_id = encoded % 10_000_000
+                    if item_id <= 0 { continue }
+                    def.items.push(StaticSetItem { itemId: item_id, modifier, primary: encoded > 10_000_000 })
+                }
+            }
+        }
+        out.insert(id, move def)
+    }
+    move out
+}
+
+fn transmog_class_id(slug: str) -> i64 {
+    match slug.lower() {
+        "warrior" => 1
+        "paladin" => 2
+        "hunter" => 3
+        "rogue" => 4
+        "priest" => 5
+        "death-knight" => 6
+        "shaman" => 7
+        "mage" => 8
+        "warlock" => 9
+        "monk" => 10
+        "druid" => 11
+        "demon-hunter" => 12
+        "evoker" => 13
+        _ => 0
+    }
+}
+
+fn transmog_armor_label(slug: str, french: bool) -> str {
+    match slug.lower() {
+        "cloth" => if french { "Tissu" } else { "Cloth" }
+        "leather" => if french { "Cuir" } else { "Leather" }
+        "mail" => if french { "Mailles" } else { "Mail" }
+        "plate" => if french { "Plaques" } else { "Plate" }
+        _ => slug.clone()
+    }
+}
+
+priv fn transmog_covenant_label(slug: str, french: bool) -> str {
+    match slug.lower() {
+        "kyrian" => if french { "Kyrians" } else { "Kyrian" }
+        "necrolord" => if french { "Nécro-seigneurs" } else { "Necrolord" }
+        "night-fae" => if french { "Faë nocturnes" } else { "Night Fae" }
+        "venthyr" | "venthyr2" => if french { "Venthyrs" } else { "Venthyr" }
+        _ => slug.clone()
+    }
+}
+
+fn transmog_section_label(raw: str, french: bool) -> str {
+    let clean = plain_set_name(raw)
+    if !french { return move clean }
+    match clean.lower() {
+        "misc" | "miscellaneous" => "Divers"
+        "world events" => "Événements mondiaux"
+        _ => move clean
+    }
+}
+
+fn transmog_cat_label(raw: str, french: bool) -> str {
+    let clean = plain_set_name(raw)
+    if !french { return move clean }
+    match clean.lower() {
+        "dungeons" => "Donjons"
+        "misc" | "miscellaneous" => "Divers"
+        "delves" => "Gouffres"
+        "warfronts" => "Fronts de guerre"
+        "trading post" => "Comptoir"
+        "timewalking" => "Marcheurs du temps"
+        "anniversary" => "Anniversaire"
+        "trial of style" => "Épreuve du style"
+        "racial" => "Armures ancestrales"
+        "starting" => "Équipement de départ"
+        "money 💸" | "money" => "Boutique & promos"
+        "covenants [9.0]" => "Congrégations [9.0]"
+        "covenants [9.1]" => "Congrégations [9.1]"
+        _ => move clean
+    }
+}
+
+priv fn short_clip(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    let end = max_bytes
+    while end > 0 && !s.is_char_boundary(end) { end -= 1 }
+    s[0..end].trim()
+}
+
+priv fn translate_variant_label(label: str, french: bool) -> (str, str) {
+    let low = label.trim().lower()
+    if !french {
+        let short = match low {
+            "mythic" => "M"
+            "heroic" => "H"
+            "normal" => "N"
+            "raid finder" => "LFR"
+            "elite" => "Elite"
+            "gladiator" => "Glad."
+            "combatant" => "Comb."
+            "aspirant" => "Asp."
+            "warmonger" => "Warm."
+            "elite armor" => "Elite"
+            "gladiator armor" => "Glad."
+            "aspirant armor" => "Asp."
+            "warmonger armor" => "Warm."
+            "quest rewards" => "Quests"
+            "world drops" => "World"
+            "campaign" => "Camp."
+            _ => short_clip(label, 8)
+        }
+        return (label.clone(), move short)
+    }
+    match low {
+        "mythic" => ("Mythique", "M")
+        "heroic" => ("Héroïque", "H")
+        "normal" => ("Normal", "N")
+        "raid finder" => ("Recherche de raid", "RdR")
+        "elite" => ("Élite", "Élite")
+        "gladiator" => ("Gladiateur", "Glad.")
+        "combatant" => ("Combattant", "Comb.")
+        "aspirant" => ("Aspirant", "Asp.")
+        "warmonger" => ("Belliciste", "Bell.")
+        "elite armor" => ("Armure élite", "Élite")
+        "gladiator armor" => ("Armure gladiateur", "Glad.")
+        "combatant armor" => ("Armure combattant", "Comb.")
+        "aspirant armor" => ("Armure aspirant", "Asp.")
+        "warmonger armor" => ("Armure belliciste", "Bell.")
+        "elite weapons" => ("Armes élite", "Élite")
+        "gladiator weapons" => ("Armes gladiateur", "Glad.")
+        "combatant weapons" => ("Armes combattant", "Comb.")
+        "aspirant weapons" => ("Armes aspirant", "Asp.")
+        "warmonger weapons" => ("Armes belliciste", "Bell.")
+        "armor" => ("Armure", "Armure")
+        "weapons" => ("Armes", "Armes")
+        "renown" => ("Renom", "Renom")
+        "campaign" => ("Campagne", "Camp.")
+        "quest rewards" => ("Quêtes", "Quêtes")
+        "world drops" => ("Butin mondial", "Monde")
+        "delves" => ("Gouffres", "Gouffres")
+        "honor" => ("Honneur", "Honneur")
+        _ => (label.clone(), short_clip(label, 8))
+    }
+}
+
+// Parse a manual.rawTransmogSets column header (stripping :alliance:/:horde: and trailing *).
+// Returns (full_label, short_label, side, unavailable).
+fn parse_transmog_col(raw: str, french: bool) -> (str, str, str, bool) {
+    let text = raw.trim()
+    let unavailable = text.ends_with("*")
+    if unavailable { text = text[0..text.len() - 1].trim() }
+    let side = ""
+    if text.contains(":alliance:") {
+        side = "alliance"
+        text = text.replace(":alliance:", "").trim()
+    } else if text.contains(":horde:") {
+        side = "horde"
+        text = text.replace(":horde:", "").trim()
+    }
+    let (full, short) = translate_variant_label(text, french)
+    let full_out = if side == "alliance" { "$full (Alliance)" }
+        else if side == "horde" { "$full (Horde)" }
+        else { move full }
+    let short_out = if side == "alliance" { "$short A" }
+        else if side == "horde" { "$short H" }
+        else { move short }
+    (move full_out, move short_out, move side, unavailable)
+}
+
+// Normalize slot IDs: robes merge into chest (5); shields (14 -> 131), off-hands (23 -> 130),
+// and weapons (100 + subclass) sit above 100 so they never collide with armor slots.
+fn transmog_slot(item: ItemDef) -> i64 {
+    match item.inventoryType {
+        14 => 131
+        23 => 130
+        13 | 15 | 17 | 21 | 22 | 26 => 100 + item.subclass
+        20 => 5
+        _ => item.inventoryType
+    }
+}
+
+// In-game Appearances -> Sets slot order: Head -> Shoulders -> Back -> Chest ->
+// Shirt -> Tabard -> Wrists -> Hands -> Waist -> Legs -> Feet, then weapons.
+fn transmog_slot_order(slot: i64) -> u64 {
+    match slot {
+        1 => 1
+        3 => 2
+        16 => 3
+        5 | 20 => 4
+        4 => 5
+        19 => 6
+        9 => 7
+        10 => 8
+        6 => 9
+        7 => 10
+        8 => 11
+        _ => if slot >= 100 { (100 + slot).to_u64() } else { 50 + slot.to_u64() }
+    }
+}
+
+fn transmog_slot_label(slot: i64, french: bool) -> str {
+    if slot < 100 {
+        return match slot {
+            1 => if french { "Tête" } else { "Head" }
+            3 => if french { "Épaules" } else { "Shoulders" }
+            4 => if french { "Chemise" } else { "Shirt" }
+            5 | 20 => if french { "Torse" } else { "Chest" }
+            6 => if french { "Taille" } else { "Waist" }
+            7 => if french { "Jambes" } else { "Legs" }
+            8 => if french { "Pieds" } else { "Feet" }
+            9 => if french { "Poignets" } else { "Wrists" }
+            10 => if french { "Mains" } else { "Hands" }
+            16 => if french { "Dos" } else { "Back" }
+            19 => "Tabard"
+            _ => if french { "Pièce" } else { "Piece" }
+        }
+    }
+    match slot - 100 {
+        0 => if french { "Hache 1M" } else { "1H Axe" }
+        1 => if french { "Hache 2M" } else { "2H Axe" }
+        2 => if french { "Arc" } else { "Bow" }
+        3 => if french { "Fusil" } else { "Gun" }
+        4 => if french { "Masse 1M" } else { "1H Mace" }
+        5 => if french { "Masse 2M" } else { "2H Mace" }
+        6 => if french { "Arme d’hast" } else { "Polearm" }
+        7 => if french { "Épée 1M" } else { "1H Sword" }
+        8 => if french { "Épée 2M" } else { "2H Sword" }
+        9 => if french { "Glaive" } else { "Warglaive" }
+        10 => if french { "Bâton" } else { "Staff" }
+        13 => if french { "Arme de pugilat" } else { "Fist" }
+        15 => if french { "Dague" } else { "Dagger" }
+        18 => if french { "Arbalète" } else { "Crossbow" }
+        19 => if french { "Baguette" } else { "Wand" }
+        30 => if french { "Main gauche" } else { "Off-hand" }
+        31 => if french { "Bouclier" } else { "Shield" }
+        _ => if french { "Arme" } else { "Weapon" }
+    }
+}
+
+priv fn parse_item_v2(raw: str) -> (i64, i64) {
+    let parts = std.text.split(raw.trim(), "_")
+    let id = if !parts.is_empty() { literal(parts[0]) } else { 0 }
+    let mod_id = if parts.len() >= 2 { literal(parts[1]) } else { 0 }
+    (id, mod_id)
+}
+
+priv fn record_piece_slot(mut slots: Map<i64, SlotAccum>, slot: i64, key: i64, item_id: i64, modifier: i64,
+    name: str, owned: bool, primary: bool, include_pieces: bool) {
+    let rank: i64 = (if owned { 4 } else { 0 }) + (if primary { 2 } else { 0 }) + (if item_id > 0 { 1 } else { 0 })
+    if slots.lookup(key) is .Some(prev) {
+        let next = prev.clone()
+        if owned { next.owned = true }
+        next.count += 1
+        if include_pieces && rank > next.bestRank {
+            next.bestRank = rank
+            next.itemId = item_id
+            next.modifier = modifier
+            next.name = name.clone()
+        }
+        slots.insert(key, move next)
+    } else {
+        slots.insert(key, SlotAccum {
+            slot,
+            owned,
+            bestRank: rank,
+            itemId: item_id,
+            modifier,
+            name: if include_pieces { name.clone() } else { "" },
+            count: 1,
+        })
+    }
+}
+
+priv fn eval_manual_set_entry(entry: std.json.Value, st: AccountState, items: Vec<ItemDef>,
+    static_sets: Map<i64, StaticSetDef>, app_lookup: Map<i64, u64>, include_pieces: bool) -> EvalSetResult {
+    let res = EvalSetResult {}
+    if !entry.is_array() { return move res }
+    let raw_name = row_str(entry, 0)
+    let tset_id = if entry.len() > 4 { row_num(entry, 4) } else { 0 }
+    let tset_mod = if entry.len() > 5 { element(entry, 5).as_i64() ?? -1 } else { -1 }
+    let quest_id = if entry.len() > 6 { row_num(entry, 6) } else { 0 }
+    let ach_id = if entry.len() > 7 { row_num(entry, 7) } else { 0 }
+
+    let override_has = (quest_id > 0 && st.completedQuests.contains(quest_id))
+        || (ach_id > 0 && st.achievements.contains(ach_id))
+    let comp = st.settings.completionistMode
+    let seen = st.appearances
+
+    let slots = Map.new<i64, SlotAccum>()
+    let icon_rank: i64 = 0
+
+    if tset_id > 0 {
+        res.setId = tset_id
+        let Some(sdef) = static_sets.lookup(tset_id) else { return move res }
+        res.name = if !sdef.name.is_empty() { sdef.name.clone() } else { raw_name.clone() }
+        let any_primary = sdef.items.any(|it| it.primary)
+        for it in sdef.items {
+            if any_primary && !it.primary && comp { continue }
+            let .Some(pos) = item_pos(items, it.itemId) else { continue }
+            let item = items[pos]
+            if item.quality == 5 || item.quality == 7 { continue }
+            if item.classMask > 0 && sdef.classMask > 0 && (item.classMask & sdef.classMask) == 0 { continue }
+            if (sdef.flags & 4) != 0 && (item.flags & 8) != 0 { continue }
+            if (sdef.flags & 8) != 0 && (item.flags & 4) != 0 { continue }
+            let modifier = if tset_mod >= 0 { tset_mod } else { it.modifier }
+            let slot = transmog_slot(item)
+            let look: i64 = 0
+            for k in 0..item.appearances.len() / 2 {
+                if item.appearances[2 * k + 1] == modifier { look = item.appearances[2 * k]; break }
+            }
+            let has_src = override_has || seen.sources.contains(it.itemId * 1000 + modifier)
+            let has_app = has_src || (look > 0 && seen.ids.contains(look))
+            let owned = if comp { has_src } else { has_app }
+            // Armor groups by slot; weapons group by distinct appearance so weapon packs show each weapon.
+            let key = if slot >= 100 {
+                if look > 0 { 1_000_000 + look } else { 2_000_000 + it.itemId * 1000 + modifier }
+            } else if slot > 0 { slot } else { -(it.itemId * 1000 + modifier) }
+            let irank: i64 = if slot == 5 { 4 } else if slot == 1 { 3 } else if slot == 3 { 2 } else { 1 }
+            if irank > icon_rank { icon_rank = irank; res.iconItemId = it.itemId }
+            record_piece_slot(mut slots, slot, key, it.itemId, modifier, item.name, owned, it.primary, include_pieces)
+        }
+    } else if element(entry, 2) is .List { items: v2 } && v2.len() > 0 {
+        res.name = raw_name.clone()
+        for i in 0..v2.len() {
+            let raw_pair = v2.get(i).as_str() ?? ""
+            let (item_id, modifier) = parse_item_v2(raw_pair)
+            if item_id <= 0 { continue }
+            let .Some(pos) = item_pos(items, item_id) else { continue }
+            let item = items[pos]
+            if res.name.is_empty() && v2.len() == 1 { res.name = item.name.clone() }
+            let slot = transmog_slot(item)
+            let look: i64 = 0
+            for k in 0..item.appearances.len() / 2 {
+                if item.appearances[2 * k + 1] == modifier { look = item.appearances[2 * k]; break }
+            }
+            let has_src = override_has || seen.sources.contains(item_id * 1000 + modifier)
+            let has_app = has_src || (look > 0 && seen.ids.contains(look))
+            let owned = if comp { has_src } else { has_app }
+            let key = if slot >= 100 {
+                if look > 0 { 1_000_000 + look } else { 2_000_000 + item_id * 1000 + modifier }
+            } else if slot > 0 { slot } else { -(item_id * 1000 + modifier) }
+            let irank: i64 = if slot == 5 { 4 } else if slot == 1 { 3 } else if slot == 3 { 2 } else { 1 }
+            if irank > icon_rank { icon_rank = irank; res.iconItemId = item_id }
+            record_piece_slot(mut slots, slot, key, item_id, modifier, item.name, owned, true, include_pieces)
+        }
+    } else if element(entry, 1) is .Object { keys, values } && keys.len() > 0 {
+        res.name = raw_name.clone()
+        for i in 0..keys.len() {
+            let raw_slot = literal(keys.get(i))
+            let slot = if raw_slot == 20 { 5 } else { raw_slot }
+            let .List { items: app_ids } = values.get(i) else { continue }
+            if app_ids.len() == 0 { continue }
+            let any_owned = override_has
+            let best_item: i64 = 0
+            let best_name = ""
+            let first_app: i64 = 0
+            for a in 0..app_ids.len() {
+                let aid = app_ids.get(a).as_i64() ?? 0
+                if aid <= 0 { continue }
+                if first_app == 0 { first_app = aid }
+                let has_a = seen.ids.contains(aid)
+                if has_a { any_owned = true }
+                if include_pieces && (best_item == 0 || has_a) {
+                    if app_lookup.lookup(aid) is .Some(pos) && pos < items.len() {
+                        best_item = items[pos].id
+                        best_name = items[pos].name.clone()
+                    }
+                }
+            }
+            if best_item > 0 {
+                let irank: i64 = if slot == 5 { 4 } else if slot == 1 { 3 } else if slot == 3 { 2 } else { 1 }
+                if irank > icon_rank { icon_rank = irank; res.iconItemId = best_item }
+            }
+            let key = if slot > 0 { slot } else { -first_app }
+            record_piece_slot(mut slots, slot, key, best_item, 0, best_name, any_owned, true, include_pieces)
+        }
+    }
+
+    let owned_slots: i64 = 0
+    let total_slots: i64 = 0
+    for k in slots.keys_view() {
+        let Some(acc) = slots.lookup(k) else { continue }
+        total_slots += 1
+        if acc.owned { owned_slots += 1 }
+        if include_pieces {
+            res.pieces.push(UiSetPiece {
+                slot: acc.slot,
+                itemId: acc.itemId,
+                modifier: acc.modifier,
+                name: acc.name.clone(),
+                owned: acc.owned,
+                extraCount: if acc.count > 1 { acc.count - 1 } else { 0 },
+            })
+        }
+    }
+    if include_pieces {
+        res.pieces.sort_by { a, b =>
+            transmog_slot_order(a.slot).cmp(transmog_slot_order(b.slot)).then(a.itemId.cmp(b.itemId))
+        }
+    }
+    res.owned = owned_slots
+    res.total = total_slots
+    res.status = if total_slots == 0 { "unknown" }
+        else if owned_slots >= total_slots { "owned" }
+        else if !seen.known && !override_has { "unknown" }
+        else if owned_slots > 0 { "partial" }
+        else { "missing" }
+    move res
+}
+
+// For a single category being opened, collect any legacy appearance IDs (format 3)
+// and map them to their ItemDef position in one fast scan of wc.items.
+priv fn build_cat_app_lookup(cat: std.json.Value, items: Vec<ItemDef>) -> Map<i64, u64> {
+    let needed = Set.new<i64>()
+    if element(cat, 2) is .List { items: groups } {
+        for g in 0..groups.len() {
+            let grp = groups.get(g)
+            if !grp.is_array() || grp.len() < 4 { continue }
+            if element(grp, 3) is .List { items: rows } {
+                for r in 0..rows.len() {
+                    let row = rows.get(r)
+                    if !row.is_array() || row.len() < 2 { continue }
+                    if element(row, 1) is .List { items: cells } {
+                        for c in 0..cells.len() {
+                            let cell = cells.get(c)
+                            if !cell.is_array() { continue }
+                            let tset_id = if cell.len() > 4 { row_num(cell, 4) } else { 0 }
+                            let has_v2 = element(cell, 2).is_array() && element(cell, 2).len() > 0
+                            if tset_id > 0 || has_v2 { continue }
+                            if element(cell, 1) is .Object { values, .. } {
+                                for vi in 0..values.len() {
+                                    if values.get(vi) is .List { items: aids } {
+                                        for a in 0..aids.len() {
+                                            let aid = aids.get(a).as_i64() ?? 0
+                                            if aid > 0 { let _ = needed.insert(aid) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let out = Map.new<i64, u64>()
+    if needed.is_empty() { return move out }
+    for idx in 0..items.len() {
+        let looks = items[idx].appearances
+        for k in 0..looks.len() / 2 {
+            let aid = looks[2 * k]
+            if needed.contains(aid) && !out.contains(aid) {
+                out.insert(aid, idx)
+                if out.len() >= needed.len() { return move out }
+            }
+        }
+    }
+    move out
+}
+
+// Skip cross-reference sections ("raids", "dungeons", "pvp") that duplicate expansion categories.
+priv fn is_cross_ref_section(slug: str) -> bool {
+    slug == "raids" || slug == "dungeons" || slug == "pvp"
+}
+
+fn eval_transmog_sets_summary(st: AccountState, items: Vec<ItemDef>, raw_manual: std.json.Value,
+    static_sets: Map<i64, StaticSetDef>, french: bool) -> (i64, i64, i64, Vec<UiCatSummary>) {
+    let cats_out = Vec.new<UiCatSummary>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+    let grand_seen_tset = Set.new<i64>()
+    let hide_unavail = st.settings.hideUnavailableCollections
+    let empty_app = Map.new<i64, u64>()
+
+    let .List { items: sections } = raw_manual else { return (0, 0, 0, move cats_out) }
+    for si in 0..sections.len() {
+        let .List { items: cats } = sections.get(si) else { continue }
+        if cats.len() < 2 { continue }
+        let sec_head = cats.get(0)
+        if !sec_head.is_array() || sec_head.len() < 2 { continue }
+        let sec_slug = row_str(sec_head, 1).lower()
+        if sec_slug.is_empty() || is_cross_ref_section(sec_slug) { continue }
+        let sec_name = transmog_section_label(row_str(sec_head, 0), french)
+
+        for ci in 1..cats.len() {
+            let cat = cats.get(ci)
+            if !cat.is_array() || cat.len() < 3 { continue }
+            let cat_slug = row_str(cat, 1).lower()
+            let cat_name = transmog_cat_label(row_str(cat, 0), french)
+            let path = "$sec_slug/$cat_slug"
+            let c_owned: i64 = 0
+            let c_missing: i64 = 0
+
+            if element(cat, 2) is .List { items: groups } {
+                for g in 0..groups.len() {
+                    let grp = groups.get(g)
+                    if !grp.is_array() || grp.len() < 4 { continue }
+                    let gtype = row_str(grp, 1)
+                    if gtype.is_empty() { continue }
+                    let col_labels = element(grp, 2)
+                    if element(grp, 3) is .List { items: rows } {
+                        for r in 0..rows.len() {
+                            let row = rows.get(r)
+                            if !row.is_array() || row.len() < 2 { continue }
+                            if element(row, 1) is .List { items: cells } {
+                                for c in 0..cells.len() {
+                                    let cell = cells.get(c)
+                                    if !cell.is_array() { continue }
+                                    let col_raw = if col_labels.is_array() && c < col_labels.len() { row_str(col_labels, c) } else { "" }
+                                    let unavail = col_raw.trim().ends_with("*")
+                                    let ev = eval_manual_set_entry(cell, st, items, static_sets, empty_app, false)
+                                    if ev.total == 0 { continue }
+                                    if hide_unavail && unavail && ev.owned == 0 { continue }
+                                    let complete = ev.status == "owned"
+                                    if complete { c_owned += 1 } else { c_missing += 1 }
+                                    if ev.setId > 0 {
+                                        if !grand_seen_tset.contains(ev.setId) {
+                                            let _ = grand_seen_tset.insert(ev.setId)
+                                            if complete { grand_owned += 1 } else { grand_missing += 1 }
+                                        }
+                                    } else {
+                                        if complete { grand_owned += 1 } else { grand_missing += 1 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if c_owned + c_missing > 0 {
+                cats_out.push(UiCatSummary {
+                    slug: move path,
+                    section: sec_name.clone(),
+                    name: move cat_name,
+                    owned: c_owned,
+                    total: c_owned + c_missing,
+                })
+            }
+        }
+    }
+    (grand_owned, grand_missing, grand_owned + grand_missing, move cats_out)
+}
+
+priv fn row_sort_rank(gtype: str, key: str) -> u64 {
+    let low = key.lower()
+    if gtype == "armor" {
+        return match low { "cloth" => 0, "leather" => 1, "mail" => 2, "plate" => 3, _ => 9 }
+    }
+    if gtype == "class" {
+        return match low {
+            "mage" => 0, "priest" => 1, "warlock" => 2,
+            "demon-hunter" => 3, "druid" => 4, "monk" => 5, "rogue" => 6,
+            "evoker" => 7, "hunter" => 8, "shaman" => 9,
+            "death-knight" => 10, "paladin" => 11, "warrior" => 12,
+            _ => 99
+        }
+    }
+    if gtype == "covenant-korthia" {
+        return match low { "kyrian" => 0, "necrolord" => 1, "night-fae" => 2, "venthyr" => 3, "venthyr2" => 4, _ => 9 }
+    }
+    0
+}
+
+priv fn group_kind_subtitle(gtype: str, french: bool) -> str {
+    match gtype {
+        "class" => if french { "Par classe" } else { "By class" }
+        "armor" => if french { "Par type d’armure" } else { "By armor" }
+        "covenant-korthia" => if french { "Congrégations" } else { "Covenants" }
+        "all" => if french { "Armes & ensembles" } else { "Weapons & shared" }
+        _ => ""
+    }
+}
+
+priv fn find_transmog_category(raw_manual: std.json.Value, target_slug: str) -> Option<std.json.Value> {
+    let .List { items: sections } = raw_manual else { return .None }
+    for si in 0..sections.len() {
+        let .List { items: cats } = sections.get(si) else { continue }
+        if cats.len() < 2 { continue }
+        let sec_slug = row_str(cats.get(0), 1).lower()
+        if sec_slug.is_empty() || is_cross_ref_section(sec_slug) { continue }
+        for ci in 1..cats.len() {
+            let cat = cats.get(ci)
+            if !cat.is_array() || cat.len() < 3 { continue }
+            let path = "$sec_slug/${row_str(cat, 1).lower()}"
+            if path == target_slug { return .Some(cat.clone()) }
+        }
+    }
+    .None
+}
+
+fn class_armor_slug(class_id: i64) -> str {
+    match class_id {
+        5 | 8 | 9 => "cloth"
+        4 | 10 | 11 | 12 => "leather"
+        3 | 7 | 13 => "mail"
+        1 | 2 | 6 => "plate"
+        _ => ""
+    }
+}
+
+fn eval_transmog_sets_detail(st: AccountState, items: Vec<ItemDef>, raw_manual: std.json.Value,
+    static_sets: Map<i64, StaticSetDef>, target_slug: str, french: bool) -> Vec<UiSetGroup> {
+    let groups_out = Vec.new<UiSetGroup>()
+    let hide_unavail = st.settings.hideUnavailableCollections
+    let .Some(cat) = find_transmog_category(raw_manual, target_slug) else { return move groups_out }
+    let app_lookup = build_cat_app_lookup(cat, items)
+
+    let .List { items: groups } = element(cat, 2) else { return move groups_out }
+    for g in 0..groups.len() {
+        let grp = groups.get(g)
+        if !grp.is_array() || grp.len() < 4 { continue }
+        let gname = plain_set_name(row_str(grp, 0))
+        let gtype = row_str(grp, 1)
+        if gtype.is_empty() { continue }
+        let col_labels = element(grp, 2)
+        let ncols = if col_labels.is_array() { col_labels.len() } else { 0 }
+        let is_matrix = (gtype == "class" || gtype == "armor" || gtype == "covenant-korthia") && ncols >= 1 && ncols <= 6
+
+        // Disambiguate consecutive groups sharing the same name (e.g. PvP season class + armor + weapons).
+        let same_as_prev = g > 0 && plain_set_name(row_str(groups.get(g - 1), 0)) == gname
+        let same_as_next = g + 1 < groups.len() && plain_set_name(row_str(groups.get(g + 1), 0)) == gname
+        let subtitle = if same_as_prev || same_as_next { group_kind_subtitle(gtype, french) } else { "" }
+
+        let parsed_cols = Vec.new<(str, str, str, bool)>()
+        for c in 0..ncols {
+            parsed_cols.push(parse_transmog_col(row_str(col_labels, c), french))
+        }
+
+        let out_grp = UiSetGroup {
+            name: move gname,
+            subtitle: move subtitle,
+            kind: if is_matrix {
+                if gtype == "class" { "class" } else if gtype == "armor" { "armor" } else { "covenant" }
+            } else { "flat" },
+        }
+        if is_matrix {
+            for pc in parsed_cols { out_grp.columns.push(pc.1.clone()) }
+        }
+
+        let .List { items: raw_rows } = element(grp, 3) else { continue }
+        if is_matrix {
+            let order = Vec.new<u64>()
+            for r in 0..raw_rows.len() { order.push(r) }
+            order.sort_by { a, b =>
+                row_sort_rank(gtype, row_str(raw_rows.get(a), 0))
+                    .cmp(row_sort_rank(gtype, row_str(raw_rows.get(b), 0)))
+                    .then(a.cmp(b))
+            }
+            for r in order {
+                let row = raw_rows.get(r)
+                if !row.is_array() || row.len() < 2 { continue }
+                let rkey = row_str(row, 0)
+                let cid = if gtype == "class" { transmog_class_id(rkey) } else { 0 }
+                let rlabel = if gtype == "class" {
+                    let cn = wow_class_name(cid, french)
+                    if cn.is_empty() { rkey.clone() } else { move cn }
+                } else if gtype == "armor" { transmog_armor_label(rkey, french) }
+                else { transmog_covenant_label(rkey, french) }
+                let urow = UiSetRow {
+                    key: rkey.clone(),
+                    label: move rlabel,
+                    classId: cid,
+                    icon: if cid > 0 { icon_of("class", cid) } else { "" },
+                }
+                if element(row, 1) is .List { items: cells } {
+                    for c in 0..cells.len() {
+                        let cell = cells.get(c)
+                        if !cell.is_array() { continue }
+                        let (full_lbl, short_lbl, side, unavail) = if c < parsed_cols.len() {
+                            parsed_cols[c].clone()
+                        } else { ("", "", "", false) }
+                        let ev = eval_manual_set_entry(cell, st, items, static_sets, app_lookup, true)
+                        if ev.total == 0 { continue }
+                        if hide_unavail && unavail && ev.owned == 0 { continue }
+                        let v_icon = if ev.iconItemId > 0 { item_icon(ev.iconItemId) } else { "" }
+                        if urow.icon.is_empty() && !v_icon.is_empty() { urow.icon = v_icon.clone() }
+                        let v_name = if !ev.name.is_empty() { ev.name.clone() } else if !full_lbl.is_empty() { full_lbl.clone() } else { urow.label.clone() }
+                        if urow.setName.is_empty() && !ev.name.is_empty() { urow.setName = ev.name.clone() }
+                        out_grp.total += 1
+                        if ev.status == "owned" { out_grp.owned += 1 }
+                        urow.variants.push(UiSetVariant {
+                            col: c,
+                            label: move full_lbl,
+                            shortLabel: move short_lbl,
+                            side: move side,
+                            setId: ev.setId,
+                            name: move v_name,
+                            owned: ev.owned,
+                            total: ev.total,
+                            status: ev.status,
+                            icon: move v_icon,
+                            unavailable: unavail,
+                            pieces: move ev.pieces,
+                        })
+                    }
+                }
+                if !urow.variants.is_empty() { out_grp.rows.push(move urow) }
+            }
+        } else {
+            for r in 0..raw_rows.len() {
+                let row = raw_rows.get(r)
+                if !row.is_array() || row.len() < 2 { continue }
+                let rkey = row_str(row, 0)
+                let cid = if gtype == "class" { transmog_class_id(rkey) } else { 0 }
+                if element(row, 1) is .List { items: cells } {
+                    for c in 0..cells.len() {
+                        let cell = cells.get(c)
+                        if !cell.is_array() { continue }
+                        let (full_lbl, short_lbl, side, unavail) = if c < parsed_cols.len() {
+                            parsed_cols[c].clone()
+                        } else { ("", "", "", false) }
+                        let ev = eval_manual_set_entry(cell, st, items, static_sets, app_lookup, true)
+                        if ev.total == 0 { continue }
+                        if hide_unavail && unavail && ev.owned == 0 { continue }
+                        let v_icon = if ev.iconItemId > 0 { item_icon(ev.iconItemId) }
+                            else if cid > 0 { icon_of("class", cid) } else { "" }
+                        let title = if !ev.name.is_empty() { ev.name.clone() }
+                            else if !full_lbl.is_empty() { full_lbl.clone() }
+                            else if ev.setId > 0 { "Set #${ev.setId}" }
+                            else { out_grp.name.clone() }
+                        let sub = if !full_lbl.is_empty() && full_lbl != title { full_lbl.clone() } else { "" }
+                        out_grp.total += 1
+                        if ev.status == "owned" { out_grp.owned += 1 }
+                        out_grp.rows.push(UiSetRow {
+                            key: "${r}_${c}",
+                            label: title.clone(),
+                            setName: move sub,
+                            classId: cid,
+                            icon: v_icon.clone(),
+                            variants: [UiSetVariant {
+                                col: 0,
+                                label: move full_lbl,
+                                shortLabel: move short_lbl,
+                                side: move side,
+                                setId: ev.setId,
+                                name: move title,
+                                owned: ev.owned,
+                                total: ev.total,
+                                status: ev.status,
+                                icon: move v_icon,
+                                unavailable: unavail,
+                                pieces: move ev.pieces,
+                            }],
+                        })
+                    }
+                }
+            }
+        }
+        if !out_grp.rows.is_empty() { groups_out.push(move out_grp) }
+    }
+    move groups_out
+}
+
+// Local in-memory filter for structured transmog sets (search + Missing/Owned/All + class filter).
+fn filter_transmog_set_groups(mut col: UiCollectionsData) {
+    col.shownSetGroups.clear()
+    let needle = col.search.trim().lower()
+    let flt = col.filter
+    let want_class = col.setClassFilter
+    let want_armor = class_armor_slug(want_class)
+
+    for grp in col.setGroups {
+        let g_hit = !needle.is_empty() && grp.name.lower().contains(needle)
+        let kept = UiSetGroup {
+            name: grp.name.clone(),
+            subtitle: grp.subtitle.clone(),
+            kind: grp.kind.clone(),
+            columns: grp.columns.clone(),
+            owned: grp.owned,
+            total: grp.total,
+        }
+        for row in grp.rows {
+            if want_class > 0 {
+                if grp.kind == "class" && row.classId > 0 && row.classId != want_class { continue }
+                if grp.kind == "armor" && !want_armor.is_empty() && row.key.lower() != want_armor { continue }
+            }
+            let row_match = needle.is_empty() || g_hit
+                || row.label.lower().contains(needle)
+                || row.setName.lower().contains(needle)
+                || row.variants.any(|v| v.name.lower().contains(needle) || v.label.lower().contains(needle))
+            if !row_match { continue }
+            let status_match = match flt {
+                "missing" => row.variants.any(|v| v.status != "owned")
+                "owned" => row.variants.any(|v| v.status == "owned")
+                _ => true
+            }
+            if !status_match { continue }
+            kept.rows.push(row.clone())
+        }
+        if !kept.rows.is_empty() { col.shownSetGroups.push(move kept) }
+    }
+    // Keep open selection in bounds after filtering.
+    if col.openSetGroup >= 0 {
+        let g = col.openSetGroup.to_u64()
+        if g >= col.shownSetGroups.len() || col.openSetRow < 0
+            || col.openSetRow.to_u64() >= col.shownSetGroups[g].rows.len()
+            || col.openSetVariant < 0
+            || col.openSetVariant.to_u64() >= col.shownSetGroups[g].rows[col.openSetRow.to_u64()].variants.len() {
+            col.openSetGroup = -1
+            col.openSetRow = -1
+            col.openSetVariant = -1
+        }
+    }
+}

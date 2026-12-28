@@ -32,10 +32,17 @@ priv struct TraitTreeStats {
     totalNodes: i64 = 0
 }
 
-fn clean_prof_name(raw: str) -> str {
-    let parts = raw.split("|")
-    if !parts.is_empty() && !parts[0].is_empty() { parts[0].clone() } else { raw.clone() }
+// WoWthing encodes gendered catalog labels as "Male|Female" (or "Name|").
+// Keep a single clean label without gender-pipe notation.
+fn clean_catalog_name(raw: str) -> str {
+    for part in raw.split("|") {
+        let t = part.trim()
+        if !t.is_empty() { return t.clone() }
+    }
+    raw.trim().clone()
 }
+
+fn clean_prof_name(raw: str) -> str { clean_catalog_name(raw) }
 
 priv fn walk_trait_node(node: std.json.Value, ranks: Map<i64, i64>, mut stats: TraitTreeStats, depth: u64) {
     if depth >= 16 || !node.is_array() || node.len() < 7 { return }

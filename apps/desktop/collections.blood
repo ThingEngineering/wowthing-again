@@ -83,6 +83,11 @@ fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownershi
     for i in 0..items.len() {
         let row = items.get(i)
         let id = number(row, "id")
+        // Blizzard's TransmogSet table includes internal/GM entries marked
+        // NotInTransmogSetUi (0x1) with no localized name; skip them unless queried by ID.
+        if kind == "sets" && field_text(row, "name").trim().is_empty() && (number(row, "flags") & 1) != 0 && wanted != id {
+            continue
+        }
         let key = if kind == "illusions" { number(row, "enchantmentId") }
             else if kind == "heirlooms" && collector { number(row, "itemId") } else { id }
         let status = owned_state(seen, key)
@@ -100,7 +105,20 @@ fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownershi
         }
         if filter != "all" && filter != status && (wanted <= 0 || wanted != id) { continue }
         let obj = std.json.object()
-        append_fields(mut obj, row, if kind == "sets" { "itemDeltas" } else { "" })
+        let set_fallback = if kind == "sets" && field_text(row, "name").trim().is_empty() {
+            if pieces.iconItemId > 0 { item_name(index, pieces.iconItemId) } else { title_for(row, index) }
+        } else { "" }
+        if kind == "sets" && !set_fallback.is_empty() {
+            if row is .Object { keys, values } {
+                for j in 0..keys.len() {
+                    let k = keys.get(j)
+                    if k != "itemDeltas" && k != "name" { obj.push(k, values.get(j)) }
+                }
+            }
+            obj.push("name", jtext(set_fallback))
+        } else {
+            append_fields(mut obj, row, if kind == "sets" { "itemDeltas" } else { "" })
+        }
         if kind == "heirlooms" {
             obj.push("name", jtext(title_for(row, index)))
             let level = seen.ids.get(key) ?? -1
@@ -118,7 +136,7 @@ fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownershi
     }
     let out = std.json.object()
     out.push("kind", jtext(kind))
-    out.push("total", jint(items.len().to_i64()))
+    out.push("total", jint(owned + partial + missing + unknown))
     out.push("owned", jint(owned))
     out.push("partial", jint(partial))
     out.push("missing", jint(missing))

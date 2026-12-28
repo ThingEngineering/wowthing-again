@@ -92,10 +92,12 @@ fn find_entries(root: str, kind: str, term: str, offset: i64) -> std.json.Value
     } else {
         let rows = catalog_rows(folder, kind)?
         let index = if kind == "heirlooms" || kind == "sets" { catalog_items(folder)? } else { Vec.new<ItemDef>() }
+        let clean_pipe = kind == "races" || kind == "classes" || kind == "specs" || kind == "professions"
         if rows is .List { items } {
             for i in 0..items.len() {
                 let row = items.get(i)
-                let name = title_for(row, index)
+                let raw_name = title_for(row, index)
+                let name = if clean_pipe { clean_catalog_name(raw_name) } else { move raw_name }
                 if !catalog_match(query, number(row, "id"), name) { continue }
                 total += 1
                 if total <= offset || matches.len() >= 100 { continue }

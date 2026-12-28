@@ -246,7 +246,7 @@ priv fn IconStore.collect(mut st: IconStore, dir: str, now: i64) needs { std.sys
     st.jobs = move kept
 }
 
-priv fn curl_path() -> str needs { std.sys.Env } {
+fn curl_path() -> str needs { std.sys.Env } {
     let sys = std.sys.Env.var("SystemRoot") ?? ""
     if sys.is_empty() { "/usr/bin/curl" } else { "$sys\\System32\\curl.exe" }
 }

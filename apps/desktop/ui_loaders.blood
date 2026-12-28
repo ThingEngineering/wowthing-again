@@ -53,6 +53,7 @@ fn load_roster_meta(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
             let rscore = jget(ch, "raiderIoScore").as_f64() ?? 0.0
             meta.insert(guid.clone(), RosterMeta {
                 guid: move guid,
+                blizzardId: number(ch, "blizzardId"),
                 classId: number(ch, "classId"),
                 realmName: field_text(ch, "realmName"),
                 realmSlug: field_text(ch, "realmSlug"),
@@ -196,6 +197,15 @@ struct WorkerCache {
     part_extra2: std.json.Value = .Null
     part_names: Map<i64, str> = Map.new<i64, str>()
     part_ids: Map<i64, i64> = Map.new<i64, i64>()
+
+    tset_folder: str = ""
+    tset_manual: std.json.Value = .Null
+    tset_static: Map<i64, StaticSetDef> = Map.new<i64, StaticSetDef>()
+    tset_sum_key: str = ""
+    tset_sum_owned: i64 = 0
+    tset_sum_missing: i64 = 0
+    tset_sum_total: i64 = 0
+    tset_sum_cats: Vec<UiCatSummary> = []
 }
 
 fn WorkerCache.ensure_items(mut wc: WorkerCache, folder: str) -> bool needs { std.sys.Fs } {
@@ -334,6 +344,24 @@ fn WorkerCache.ensure_curated_part(mut wc: WorkerCache, kind: str, folder: str) 
         wc.part_ids = Map.new<i64, i64>()
         wc.part_names = Map.new<i64, str>()
     }
+    true
+}
+
+fn WorkerCache.ensure_transmog_sets(mut wc: WorkerCache, folder: str) -> bool needs { std.sys.Fs } {
+    if folder.is_empty() { return false }
+    if wc.tset_folder == folder { return wc.tset_manual.is_array() && wc.tset_manual.len() > 0 }
+    let manual_opt: Option<std.json.Value> = try catalog_data(folder, "manual", "rawTransmogSets")
+    let .Some(manual_raw) = manual_opt else { return false }
+    if !manual_raw.is_array() || manual_raw.len() == 0 { return false }
+    let static_opt: Option<std.json.Value> = try catalog_data(folder, "static", "rawTransmogSets")
+    wc.tset_manual = move manual_raw
+    wc.tset_static = match move static_opt {
+        .Some(sr) => build_static_set_map(sr)
+        .None => Map.new<i64, StaticSetDef>()
+    }
+    wc.tset_folder = folder.clone()
+    wc.tset_sum_key = ""
+    wc.tset_sum_cats.clear()
     true
 }
 
@@ -734,7 +762,7 @@ priv fn load_matrix_labels(root: str, x: str, y: str) -> MatrixLabels needs { st
         if vals[idx] is .Some(races) && races is .Object { keys, values } {
             for i in 0..keys.len() {
                 let id = literal(keys.get(i))
-                let nm = field_text(values.get(i), "name")
+                let nm = clean_catalog_name(field_text(values.get(i), "name"))
                 if id > 0 && !nm.is_empty() { out.races.insert(id, move nm) }
             }
         }
@@ -862,6 +890,10 @@ priv fn catalog_icon(kind: str, row: std.json.Value) -> str {
 // Retain the report for the current category. Typing and pagination only
 // rebuild the visible slice, without reopening the catalog or SQLite.
 fn filter_collection_rows(mut col: UiCollectionsData) {
+    if col.kind == "sets" && !col.setGroups.is_empty() {
+        filter_transmog_set_groups(mut col)
+        return
+    }
     let needle = col.search.trim().lower()
     col.entries.clear()
     col.totalFiltered = 0
@@ -889,15 +921,44 @@ priv fn read_collections_cached(mut s: State, mut wc: WorkerCache) needs { std.s
     let cat = s.cache.collections.category.clone()
     let search = s.cache.collections.search.clone()
     let comp = s.cache.collections.completionist
+    let class_flt = s.cache.collections.setClassFilter
     let lim = if s.cache.collections.limit < 60 { 120u64 } else { s.cache.collections.limit }
     let out = UiCollectionsData {
         loaded: true, kind: kind.clone(), filter: filter.clone(), category: move cat,
-        search: move search, completionist: comp, limit: lim,
+        search: move search, completionist: comp, setClassFilter: class_flt, limit: lim,
     }
     let root = state_root(s)
     let area = state_region(s)
 
     if kind == "sets" {
+        if wc.ensure_account(root, area, s.now, s.generation, true) && wc.ensure_transmog_sets(wc.account.folder) {
+            let sum_key = "${wc.account_stamp}:${if s.french { 1i64 } else { 0i64 }}:${if wc.account.settings.completionistMode { 1i64 } else { 0i64 }}:${if wc.account.settings.hideUnavailableCollections { 1i64 } else { 0i64 }}"
+            if wc.tset_sum_key != sum_key {
+                let (go, gm, gt, cats) = eval_transmog_sets_summary(wc.account, wc.items, wc.tset_manual, wc.tset_static, s.french)
+                wc.tset_sum_owned = go
+                wc.tset_sum_missing = gm
+                wc.tset_sum_total = gt
+                wc.tset_sum_cats = move cats
+                wc.tset_sum_key = move sum_key
+            }
+            out.owned = wc.tset_sum_owned
+            out.missing = wc.tset_sum_missing
+            out.total = wc.tset_sum_total
+            out.categories = wc.tset_sum_cats.clone()
+            let has_cat = !out.category.is_empty() && out.categories.any(|c| c.slug == out.category)
+            if !has_cat && !out.categories.is_empty() {
+                // Land on the newest expansion's Raids category first when available.
+                out.category = out.categories[0].slug.clone()
+                for c in out.categories {
+                    if c.slug.ends_with("/raids") { out.category = c.slug.clone(); break }
+                }
+            }
+            if !out.category.is_empty() {
+                out.setGroups = eval_transmog_sets_detail(wc.account, wc.items, wc.tset_manual, wc.tset_static, out.category, s.french)
+            }
+            s.cache.collections = move out
+            return
+        }
         let fast_col: Option<std.json.Value> = if wc.ensure_account(root, area, s.now, s.generation, true)
             && (wc.account.hasBnet || wc.account.collectorAccountCount == 1)
             && !(wc.account.hasBnet && wc.account.collectorAccountCount > 1)

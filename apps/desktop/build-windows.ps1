@@ -13,6 +13,9 @@ try {
     $app = Join-Path $stage 'apps/wowthing'
     New-Item -ItemType Directory $app | Out-Null
     Copy-Item "$PSScriptRoot/*.blood" $app
+    $appAssets = Join-Path $app 'assets'
+    New-Item -ItemType Directory -Force $appAssets | Out-Null
+    Copy-Item "$PSScriptRoot/assets/wowthing.ico" $appAssets
 
     # These four packages now resolve to the pinned workspace members.
     $package = Get-Content "$PSScriptRoot/package.blood" -Raw

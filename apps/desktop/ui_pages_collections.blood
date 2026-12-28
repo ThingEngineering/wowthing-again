@@ -15,29 +15,84 @@ fn plural(s: State, n: i64, en: str, fr: str) -> str {
     "${grouped(s, n)} ${tr(s, en, fr)}${if one { "" } else { "s" }}"
 }
 
-fn pane_heading(mut v: ui.View<Msg>, at: u64, name: str) {
-    v.row_at("section", at, ui.Box { h: .Fixed(28.0), align: .End, pad: ui.Insets { left: 10.0, bottom: 5.0 } }) { mut v =>
-        cell(mut v, "t", name, .Fill, 11.5, MUTED, F_MED)
+fn section_collapsed(s: State, scope: str, name: str) -> bool {
+    s.collapsed_sections.contains("$scope:$name")
+}
+
+// Collapsible section header: chevron, official WoW expansion logo when available
+// (or the section label otherwise), and an optional right-aligned count.
+fn pane_section_header(s: State, mut v: ui.View<Msg>, at: u64, scope: str, name: str, count_text: str, collapsed: bool) {
+    let key = "$scope:$name"
+    let st = v.style(ui.Style {
+        radius: 8.0,
+        bg: .Some(if collapsed { rgb(0x19191c) } else { ui.Color.clear() }),
+        hover_bg: .Some(rgb(INSET)),
+    })
+    let top_pad: f32 = if at == 0 { 2.0 } else { 6.0 }
+    v.row_at("sec-wrap", at, ui.Box { pad: ui.Insets { top: top_pad } }) { mut v =>
+        v.row("sec", ui.Box { style: st, h: .Fixed(32.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            icon(mut v, "chev", if collapsed { .ChevronRight } else { .ChevronDown }, if collapsed { SOFT } else { MUTED }, 12.0)
+            if expansion_logo(mut v, s.media, "logo", name, 118.0, 18.0) {
+                v.space()
+            } else {
+                cell(mut v, "t", name, .Fill, 12.0, if collapsed { 0xd6d6da } else { SOFT }, F_SEMI)
+            }
+            if !count_text.is_empty() { label(mut v, "cnt", count_text, 11.0, MUTED, F_TEXT) }
+        }
+        v.on_click(.ToggleSection(move key))
     }
 }
 
-// Left list of categories: name, count and one thin bar each.
-priv fn category_pane(s: State, mut v: ui.View<Msg>, title: str, cats: Vec<UiCatSummary>, active: str, on_select: fn(str) -> Msg) {
+priv fn section_cat_totals(cats: Vec<UiCatSummary>, start: u64) -> (i64, i64) {
+    let sec = cats[start].section
+    let owned: i64 = 0
+    let total: i64 = 0
+    let j = start
+    while j < cats.len() && cats[j].section == sec {
+        if !cats[j].nested {
+            owned += cats[j].owned
+            total += cats[j].total
+        }
+        j += 1
+    }
+    (owned, total)
+}
+
+// Left list of categories: collapsible expansion sections with official logos, count and bar each.
+priv fn category_pane(s: State, mut v: ui.View<Msg>, scope: str, title: str, cats: Vec<UiCatSummary>, active: str, searching: bool, on_select: fn(str) -> Msg) {
     let shell = card(mut v)
-    let limit = std.num.min<u64>(cats.len(), 180)
+    let limit: u64 = 180
     let tall: f32 = 56.0
     let heads: u64 = 0
     for c in cats { if !c.nested { heads += 1 } }
-    for i in 0..limit {
-        tall += if cats[i].nested { 32.0 } else if cats[i].extra.is_empty() { 48.0 } else { 72.5 }
-        if !cats[i].section.is_empty() && (i == 0 || cats[i].section != cats[i - 1].section) { tall += 30.0 }
-    }
+    let shown_est: u64 = 0
+    let overflowed = for i in 0..cats.len() {
+        let c = cats[i]
+        let new_sec = !c.section.is_empty() && (i == 0 || c.section != cats[i - 1].section)
+        let closed = !c.section.is_empty() && !searching && section_collapsed(s, scope, c.section)
+        if new_sec { tall += if i == 0 { 36.0 } else { 40.0 } }
+        if closed { continue }
+        if shown_est >= limit { break true }
+        tall += if c.nested { 32.0 } else if c.extra.is_empty() { 48.0 } else { 72.5 }
+        shown_est += 1
+    } else { false }
+    if overflowed { tall += 30.0 }
     v.col("cats", ui.Box { style: shell, w: .Fixed(264.0), h: .Fill, max_h: tall }) { mut v =>
         v.col("h", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v => card_title(mut v, title, "$heads", no_action) }
         v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 }, gap: 2.0 }) { mut v =>
-            for i in 0..limit {
+            let shown: u64 = 0
+            let cut = for i in 0..cats.len() {
                 let c = cats[i]
-                if !c.section.is_empty() && (i == 0 || c.section != cats[i - 1].section) { pane_heading(mut v, i, c.section) }
+                let new_sec = !c.section.is_empty() && (i == 0 || c.section != cats[i - 1].section)
+                let closed = !c.section.is_empty() && !searching && section_collapsed(s, scope, c.section)
+                if new_sec {
+                    let (so, st_tot) = section_cat_totals(cats, i)
+                    let cnt = if st_tot > 0 { "${grouped(s, so)}/${grouped(s, st_tot)}" } else { "" }
+                    pane_section_header(s, mut v, i, scope, c.section, cnt, closed)
+                }
+                if closed { continue }
+                if shown >= limit { break true }
+                shown += 1
                 let lit = c.slug == active
                 let st = v.style(ui.Style {
                     radius: 9.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if lit { RAISED } else { INSET })),
@@ -53,15 +108,19 @@ priv fn category_pane(s: State, mut v: ui.View<Msg>, title: str, cats: Vec<UiCat
                 v.col_ix(i, ui.Box { style: st, pad: ui.Insets.xy(10.0, 8.0), gap: 7.0 }) { mut v =>
                     v.row("t", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
                         if !c.icon.is_empty() { game_tile(mut v, s.icons, "i", c.icon, .Hammer, 20.0) }
-                        cell(mut v, "n", c.name, .Fill, 13.0, if lit { WHITE } else { 0xd6d6da }, F_MED)
+                        if c.section.is_empty() && expansion_logo(mut v, s.media, "exp", c.name, 130.0, 18.0) {
+                            v.space()
+                        } else {
+                            cell(mut v, "n", c.name, .Fill, 13.0, if lit { WHITE } else { 0xd6d6da }, F_MED)
+                        }
                         label(mut v, "c", "${grouped(s, c.owned)}/${grouped(s, c.total)}", 11.5, MUTED, F_TEXT)
                     }
                     bar(mut v, "b", ratio(c.owned, c.total), level_ink(c.owned, c.total), 226.0, 4.0)
                     if !c.extra.is_empty() { cell(mut v, "x", c.extra, .Fill, 11.5, MUTED, F_TEXT) }
                 }
                 v.on_click(on_select(c.slug))
-            }
-            if cats.len() > limit {
+            } else { false }
+            if cut {
                 label(mut v, "more", tr(s, "Use the search to reach the rest.", "Utilisez la recherche pour voir la suite."), 12.0, MUTED, F_TEXT)
             }
         }
@@ -121,12 +180,254 @@ fn kind_name(s: State, kind: str) -> str {
     }
 }
 
+priv fn default_set_variant(row: UiSetRow) -> i64 {
+    for i in 0..row.variants.len() {
+        if row.variants[i].status != "owned" { return i.to_i64() }
+    }
+    0
+}
+
+priv fn find_variant_for_col(row: UiSetRow, col: u64) -> i64 {
+    for i in 0..row.variants.len() {
+        if row.variants[i].col == col { return i.to_i64() }
+    }
+    -1
+}
+
+// Compact class-icon filter bar shown above class/armor transmog sets.
+priv fn sets_class_filter_bar(s: State, mut v: ui.View<Msg>, w: f32) {
+    let col = s.cache.collections
+    let has_class_or_armor = col.setGroups.any(|g| g.kind == "class" || g.kind == "armor")
+    if !has_class_or_armor { return }
+    let order: [i64; 13] = [8, 5, 9, 12, 11, 10, 4, 13, 3, 7, 6, 2, 1]
+    v.row("cls-bar", ui.Box { align: .Center, gap: 5.0 }) { mut v =>
+        chip(mut v, "all", tr(s, "All classes", "Toutes"), "", col.setClassFilter == 0, .SetColClassFilter(0))
+        for cid in order {
+            let active = col.setClassFilter == cid
+            let ink = wow_class_color(cid)
+            let st = v.style(ui.Style {
+                radius: 7.0,
+                bg: .Some(if active { blend(ink, CARD, 0.24) } else { rgb(CARD) }),
+                hover_bg: .Some(if active { blend(ink, CARD, 0.30) } else { rgb(INSET) }),
+                border: .Some(if active { rgb(ink) } else { rgb(LINE) }),
+                border_w: if active { 1.5 } else { 1.0 },
+                animate: true,
+            })
+            v.row("c$cid", ui.Box { style: st, w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v =>
+                game_tile_or(mut v, s.icons, "i", icon_of("class", cid), .Shirt, ink, 20.0)
+            }
+            v.on_click(.SetColClassFilter(cid))
+        }
+        if col.setClassFilter > 0 && w >= 760.0 {
+            let cid = col.setClassFilter
+            let armor = transmog_armor_label(class_armor_slug(cid), s.french)
+            let cname = wow_class_name(cid, s.french)
+            label(mut v, "sel-cls", "$cname · $armor", 12.5, wow_class_color(cid), F_MED)
+        }
+    }
+}
+
+// Right-hand side sheet showing all pieces (the 9 slots in in-game order) of the selected set.
+priv fn col_set_sheet(s: State, mut v: ui.View<Msg>, gi: u64, ri: u64, vi: u64) {
+    let col = s.cache.collections
+    let grp = col.shownSetGroups[gi]
+    let row = grp.rows[ri]
+    let var = row.variants[vi]
+    let ink = if row.classId > 0 { wow_class_color(row.classId) } else { ACCENT }
+    let icon_name = if !var.icon.is_empty() { var.icon } else { row.icon }
+    let st = card(mut v)
+    v.col("set-detail", ui.Box { style: st, w: .Fixed(336.0), h: .Fill }) { mut v =>
+        v.col("top", ui.Box { gap: 10.0, pad: ui.Insets { left: 18.0, right: 14.0, top: 14.0, bottom: 14.0 } }) { mut v =>
+            v.row("h", ui.Box { align: .Center }) { mut v =>
+                game_tile_or(mut v, s.icons, "g", icon_name, .Shirt, ink, 40.0)
+                v.space()
+                button(mut v, "close", .Some(.Close), "", .Ghost, .OpenColSet(-1, -1, -1))
+            }
+            label(mut v, "n", var.name, 16.0, WHITE, F_SEMI)
+            let sub = if grp.kind != "flat" { "${row.label} · ${grp.name}" }
+                else if !var.label.is_empty() && var.label != var.name { "${grp.name} · ${var.label}" }
+                else { grp.name.clone() }
+            label(mut v, "sub", sub, 12.5, SOFT, F_TEXT)
+            v.row("pills", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                pill(mut v, "cnt", "${var.owned}/${var.total} · ${format_pct(s, var.owned, var.total)}", level_ink(var.owned, var.total))
+                if var.side == "alliance" { pill(mut v, "side", "Alliance", BLUE) }
+                else if var.side == "horde" { pill(mut v, "side", "Horde", RED) }
+                if var.unavailable { pill(mut v, "unavail", tr(s, "Unavailable", "Indisponible"), MUTED) }
+            }
+            if row.variants.len() > 1 {
+                let per: u64 = if row.variants.len() <= 4 { 4 } else { 3 }
+                let at: u64 = 0
+                while at < row.variants.len() {
+                    v.row_at("vrow", at, ui.Box { gap: 5.0 }) { mut v =>
+                        for k in at..std.num.min<u64>(at + per, row.variants.len()) {
+                            let alt = row.variants[k]
+                            let lit = k == vi
+                            let vlbl = if !alt.shortLabel.is_empty() { alt.shortLabel } else { alt.label }
+                            let cst = v.style(ui.Style {
+                                radius: 7.0,
+                                bg: .Some(if lit { rgb(RAISED) } else { rgb(INSET) }),
+                                hover_bg: .Some(rgb(RAISED)),
+                                border: .Some(if lit { rgb(LINE_STRONG) } else { rgb(LINE) }),
+                                border_w: 1.0,
+                            })
+                            v.row_ix(k, ui.Box { style: cst, h: .Fixed(26.0), align: .Center, justify: .Center, gap: 5.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                                label(mut v, "l", vlbl, 11.5, if lit { WHITE } else { SOFT }, F_MED)
+                                label(mut v, "c", "${alt.owned}/${alt.total}", 11.0, if alt.status == "owned" { GREEN } else { MUTED }, F_TEXT)
+                            }
+                            v.on_click(.OpenColSet(gi.to_i64(), ri.to_i64(), k.to_i64()))
+                        }
+                    }
+                    at += per
+                }
+            }
+            bar(mut v, "b", ratio(var.owned, var.total), level_ink(var.owned, var.total), 302.0, 5.0)
+        }
+        rule_line(mut v, "l")
+        v.scroll("pieces", ui.Box { h: .Fill, gap: 6.0, pad: ui.Insets.xy(18.0, 12.0) }) { mut v =>
+            label(mut v, "hdr", tr(s, "Set pieces (${var.owned}/${var.total})", "Pièces de l’ensemble (${var.owned}/${var.total})"), 12.0, MUTED, F_MED)
+            if var.pieces.is_empty() {
+                label(mut v, "none", tr(s, "No item details available for this set.", "Aucun détail d’objet disponible pour cet ensemble."), 12.5, MUTED, F_TEXT)
+            }
+            for k in 0..var.pieces.len() {
+                let p = var.pieces[k]
+                v.row_ix(k, ui.Box { align: .Center, gap: 9.0, h: .Fixed(38.0) }) { mut v =>
+                    icon(mut v, "st", if p.owned { .Done } else { .Todo }, if p.owned { GREEN } else { FAINT }, 14.0)
+                    game_tile(mut v, s.icons, "ic", item_icon(p.itemId), .Shirt, 28.0)
+                    v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                        v.row("s", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                            label(mut v, "sl", transmog_slot_label(p.slot, s.french), 11.5, if p.owned { SOFT } else { WHITE }, F_MED)
+                            if p.extraCount > 0 { label(mut v, "ex", "+${p.extraCount}", 10.5, MUTED, F_TEXT) }
+                        }
+                        let pname = if !p.name.is_empty() { p.name.clone() } else if p.itemId > 0 { "Item #${p.itemId}" } else { "—" }
+                        cell(mut v, "nm", pname, .Fill, 12.0, if p.owned { MUTED } else { 0xe2e2e6 }, F_TEXT)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_transmog_sets_body(s: State, mut v: ui.View<Msg>, w: f32) {
+    let col = s.cache.collections
+    let open = col.openSetGroup >= 0 && col.openSetGroup.to_u64() < col.shownSetGroups.len()
+        && col.openSetRow >= 0 && col.openSetRow.to_u64() < col.shownSetGroups[col.openSetGroup.to_u64()].rows.len()
+        && col.openSetVariant >= 0 && col.openSetVariant.to_u64() < col.shownSetGroups[col.openSetGroup.to_u64()].rows[col.openSetRow.to_u64()].variants.len()
+    let show_left = !col.categories.is_empty() && !(open && w < 1040.0)
+    let room = w - (if show_left { 264.0 + GAP } else { 0.0 }) - (if open { 336.0 + GAP } else { 0.0 })
+
+    v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+        if show_left {
+            category_pane(s, mut v, "col-sets", tr(s, "Categories", "Catégories"), col.categories, col.category, false, col_cat_msg)
+        }
+        v.scroll("sets-groups", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+            if col.shownSetGroups.is_empty() {
+                let est = card(mut v)
+                v.col("empty-wrap", ui.Box { style: est }) { mut v =>
+                    empty_rows(mut v, tr(s, "Nothing matches this filter.", "Rien ne correspond à ce filtre."))
+                }
+            }
+            for gi in 0..col.shownSetGroups.len() {
+                let grp = col.shownSetGroups[gi]
+                let gst = card(mut v)
+                let is_matrix = grp.kind != "flat" && !grp.columns.is_empty()
+                let col_w: f32 = if grp.columns.len() >= 5 || room < 520.0 { 52.0 } else { 64.0 }
+                v.col_ix(gi, ui.Box { style: gst }) { mut v =>
+                    v.row("hdr", ui.Box { align: .Center, h: .Fixed(40.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
+                        v.row("title", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                            cell(mut v, "n", grp.name, .Hug, 13.5, WHITE, F_SEMI)
+                            if !grp.subtitle.is_empty() { label(mut v, "sub", grp.subtitle, 11.5, MUTED, F_TEXT) }
+                            count_tag(mut v, "cnt", "${grp.owned}/${grp.total}")
+                            v.space()
+                        }
+                        if is_matrix {
+                            for ci in 0..grp.columns.len() {
+                                v.row("ch$ci", ui.Box { w: .Fixed(col_w), pad: ui.Insets { left: 6.0 } }) { mut v =>
+                                    cell(mut v, "t", grp.columns[ci], .Fill, 11.5, MUTED, F_MED)
+                                }
+                            }
+                        }
+                    }
+                    rule_line(mut v, "hdr-l")
+                    for ri in 0..grp.rows.len() {
+                        let row = grp.rows[ri]
+                        let row_sel = open && col.openSetGroup == gi.to_i64() && col.openSetRow == ri.to_i64()
+                        let rst = row_style(mut v, row_sel)
+                        if is_matrix {
+                            v.row_ix(ri, ui.Box { style: rst, align: .Center, h: .Fixed(52.0), pad: ui.Insets.xy(16.0, 0.0), gap: 10.0 }) { mut v =>
+                                let def_v = default_set_variant(row)
+                                let row_ink = if row.classId > 0 && s.settings.useClassColors { wow_class_color(row.classId) } else { WHITE }
+                                v.row("id", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
+                                    game_tile_or(mut v, s.icons, "g", row.icon, .Shirt, if row.classId > 0 { wow_class_color(row.classId) } else { ACCENT }, 32.0)
+                                    v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                                        cell(mut v, "l", row.label, .Fill, 13.0, row_ink, F_MED)
+                                        if !row.setName.is_empty() { cell(mut v, "s", row.setName, .Fill, 11.5, MUTED, F_TEXT) }
+                                    }
+                                }
+                                v.on_click(.OpenColSet(gi.to_i64(), ri.to_i64(), def_v))
+                                for ci in 0..grp.columns.len() {
+                                    let vi = find_variant_for_col(row, ci)
+                                    if vi < 0 {
+                                        v.row("c$ci", ui.Box { w: .Fixed(col_w), h: .Fixed(38.0), align: .Center, pad: ui.Insets { left: 6.0 } }) { mut v =>
+                                            label(mut v, "none", "—", 12.0, FAINT, F_TEXT)
+                                        }
+                                        continue
+                                    }
+                                    let var = row.variants[vi.to_u64()]
+                                    let cell_sel = row_sel && col.openSetVariant == vi
+                                    let done = var.status == "owned"
+                                    let cst = v.style(ui.Style {
+                                        radius: 8.0,
+                                        bg: .Some(if cell_sel { rgb(RAISED) } else { ui.Color.clear() }),
+                                        hover_bg: .Some(rgb(if cell_sel { RAISED } else { INSET })),
+                                        border: .Some(if cell_sel { rgb(LINE_STRONG) } else { ui.Color.clear() }),
+                                        border_w: if cell_sel { 1.0 } else { 0.0 },
+                                    })
+                                    v.col("c$ci", ui.Box { style: cst, w: .Fixed(col_w), h: .Fixed(38.0), justify: .Center, gap: 4.0, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                                        cell(mut v, "t", "${var.owned}/${var.total}", .Fill, 12.0, if cell_sel { WHITE } else if done { GREEN } else { SOFT }, F_MED)
+                                        bar(mut v, "b", ratio(var.owned, var.total), level_ink(var.owned, var.total), col_w - 12.0, 3.0)
+                                    }
+                                    v.on_click(.OpenColSet(gi.to_i64(), ri.to_i64(), vi))
+                                }
+                            }
+                        } else if !row.variants.is_empty() {
+                            let var = row.variants[0]
+                            v.row_ix(ri, ui.Box { style: rst, align: .Center, h: .Fixed(46.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+                                game_tile(mut v, s.icons, "g", row.icon, .Shirt, 30.0)
+                                v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                                    cell(mut v, "l", row.label, .Fill, 13.0, WHITE, F_MED)
+                                    if !row.setName.is_empty() { cell(mut v, "s", row.setName, .Fill, 11.5, MUTED, F_TEXT) }
+                                }
+                                v.row("prog", ui.Box { w: .Fixed(118.0), align: .Center, gap: 8.0 }) { mut v =>
+                                    cell_right(mut v, "c", "${var.owned}/${var.total}", .Fixed(42.0), 12.0, if var.status == "owned" { GREEN } else { SOFT }, F_MED)
+                                    bar(mut v, "b", ratio(var.owned, var.total), level_ink(var.owned, var.total), 64.0, 4.0)
+                                }
+                                v.row("st", ui.Box { w: .Fixed(106.0) }) { mut v =>
+                                    status_pill(mut v, "p", status_glyph(var.status), status_text(s, var.status), status_ink(var.status))
+                                }
+                            }
+                            v.on_click(.OpenColSet(gi.to_i64(), ri.to_i64(), 0))
+                        }
+                        if ri + 1 < grp.rows.len() { rule_line(mut v, "rl$ri") }
+                    }
+                }
+            }
+        }
+        if open {
+            col_set_sheet(s, mut v, col.openSetGroup.to_u64(), col.openSetRow.to_u64(), col.openSetVariant.to_u64())
+        }
+    }
+}
+
 fn draw_collections_page(s: State, mut v: ui.View<Msg>, w: f32) {
     let col = s.cache.collections
     let kinds = ["mounts", "pets", "toys", "heirlooms", "illusions", "sets", "appearances", "decor", "customizations"]
     let sub = tr(s, "Everything your account can collect", "Tout ce que votre compte peut collectionner")
     page_head(mut v, "Collections", owned_note(s, sub)) { mut v =>
-        search_box(mut v, "find", SearchSpec { hint: tr(s, "Filter by name", "Filtrer par nom"), value: col.search.clone() }, col_search_msg, .SetColSearch(""))
+        search_box(mut v, "find", SearchSpec {
+            hint: if col.kind == "sets" && !col.setGroups.is_empty() { tr(s, "Filter by set, raid or class", "Filtrer par set, raid ou classe") }
+                else { tr(s, "Filter by name", "Filtrer par nom") },
+            value: col.search.clone(),
+        }, col_search_msg, .SetColSearch(""))
     }
     tab_bar(mut v, "kinds") { mut v =>
         for k in kinds { tab(mut v, "k-$k", if w >= 1000.0 { .Some(kind_glyph(k)) } else { .None }, kind_name(s, k), col.kind == k, .SetColKind(k.clone())) }
@@ -146,8 +447,15 @@ fn draw_collections_page(s: State, mut v: ui.View<Msg>, w: f32) {
             segment(mut v, "f-all", tr(s, "All", "Tout"), col.filter == "all", .SetColFilter("all"))
         }
     }
+    if col.kind == "sets" && !col.setGroups.is_empty() {
+        sets_class_filter_bar(s, mut v, w)
+        draw_transmog_sets_body(s, mut v, w)
+        return
+    }
     v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
-        if !col.categories.is_empty() { category_pane(s, mut v, tr(s, "Categories", "Catégories"), col.categories, col.category, col_cat_msg) }
+        if !col.categories.is_empty() {
+            category_pane(s, mut v, "col-${col.kind}", tr(s, "Categories", "Catégories"), col.categories, col.category, false, col_cat_msg)
+        }
         // Under a one-status filter the column would repeat itself; sets can be partial.
         let show_status = col.filter == "all" || col.kind == "sets"
         let more: f32 = if col.totalFiltered > col.entries.len() { 63.0 } else { 0.0 }
@@ -232,7 +540,8 @@ fn draw_world_page(s: State, mut v: ui.View<Msg>, _w: f32) {
     v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
         if !wd.categories.is_empty() {
             let title = match wd.tab { .Journal => "Instances", .Vendors => tr(s, "Vendors", "Marchands"), _ => "Zones" }
-            category_pane(s, mut v, title, wd.categories, wd.category, world_cat_msg)
+            let scope = match wd.tab { .Journal => "world-journal", .Vendors => "world-vendors", _ => "world-zones" }
+            category_pane(s, mut v, scope, title, wd.categories, wd.category, !wd.search.trim().is_empty(), world_cat_msg)
         }
         let glyph: Glyph = match wd.tab { .Journal => .Swords, .Vendors => .Store, .Zones => .Map, .WorldQuests => .Compass }
         let show_status = wd.filter == "all"
@@ -343,7 +652,7 @@ priv fn draw_professions_view(s: State, mut v: ui.View<Msg>) {
         }
     }
     v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
-        category_pane(s, mut v, tr(s, "Professions", "Métiers"), mp.profCats, mp.profSlug, prof_cat_msg)
+        category_pane(s, mut v, "meta-prof", tr(s, "Professions", "Métiers"), mp.profCats, mp.profSlug, false, prof_cat_msg)
         v.col("right", ui.Box { h: .Fill, gap: GAP }) { mut v =>
             if !mp.traitTrees.is_empty() {
                 let st = card(mut v)
@@ -444,7 +753,8 @@ priv fn draw_achievements_view(s: State, mut v: ui.View<Msg>) {
         }
     }
     v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
-        category_pane(s, mut v, if mp.achByEra { tr(s, "Expansions", "Extensions") } else { tr(s, "Categories", "Catégories") }, mp.achCats, mp.achCategory, ach_cat_msg)
+        let ach_scope = if mp.achByEra { "meta-ach-era" } else { "meta-ach-cat" }
+        category_pane(s, mut v, ach_scope, if mp.achByEra { tr(s, "Expansions", "Extensions") } else { tr(s, "Categories", "Catégories") }, mp.achCats, mp.achCategory, false, ach_cat_msg)
         let open: i64 = match mp.achDetail { .Some(d) => d.id, .None => mp.inspecting }
         let hidden = mp.achFiltered > mp.achRows.len().to_i64()
         table(mut v, "list", rows_height(mp.achRows.len(), 54.0) + (if hidden { 46.0f32 } else { 0.0f32 })) { mut v =>

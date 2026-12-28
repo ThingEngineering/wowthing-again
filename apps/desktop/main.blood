@@ -291,6 +291,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         .Idle | .IconTick => {}
         .DismissNotice => { s.warning = ""; s.sync_status = ""; s.sync_error = "" }
         .ClosePromo => s.promo_closed = true
+        .ToggleSection(key) => {
+            if s.collapsed_sections.contains(key) { let _ = s.collapsed_sections.remove(key) }
+            else { let _ = s.collapsed_sections.insert(move key) }
+        }
         .PollLoads => {}
         .SetHomeRange(days) => { s.cache.home.range = days; load_home(mut s) }
         .OpenCharacter(guid) => {
@@ -372,7 +376,11 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             }
         }
         .Menu => s.menu = !s.menu
-        .Language => { s.french = !s.french; s.form_error = "" }
+        .Language => {
+            s.french = !s.french
+            s.form_error = ""
+            if s.page == .Collections && s.cache.collections.kind == "sets" { reload_page(mut s) }
+        }
         .Filter(which) => {
             if s.headless_lock { return move cmds }
             s.importing = false
@@ -433,15 +441,56 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             s.page = .Collections
             s.cache.collections.kind = move k
             s.cache.collections.category = ""
+            s.cache.collections.setClassFilter = 0
+            s.cache.collections.openSetGroup = -1
+            s.cache.collections.openSetRow = -1
+            s.cache.collections.openSetVariant = -1
             s.cache.collections.limit = 120
             reload_page(mut s)
         }
-        .SetColFilter(f) => { s.cache.collections.filter = move f; s.cache.collections.limit = 120; reload_page(mut s) }
-        .SetColCategory(c) => { s.cache.collections.category = move c; s.cache.collections.limit = 120; reload_page(mut s) }
+        .SetColFilter(f) => {
+            s.cache.collections.filter = move f
+            s.cache.collections.limit = 120
+            s.cache.collections.openSetGroup = -1
+            s.cache.collections.openSetRow = -1
+            s.cache.collections.openSetVariant = -1
+            if s.cache.collections.kind == "sets" && !s.cache.collections.setGroups.is_empty() && !s.demo {
+                filter_collection_rows(mut s.cache.collections)
+            } else {
+                reload_page(mut s)
+            }
+        }
+        .SetColCategory(c) => {
+            s.cache.collections.category = move c
+            s.cache.collections.openSetGroup = -1
+            s.cache.collections.openSetRow = -1
+            s.cache.collections.openSetVariant = -1
+            s.cache.collections.limit = 120
+            reload_page(mut s)
+        }
         .SetColSearch(q) => {
             s.cache.collections.search = move q
             if s.demo { load_collections_page(mut s) }
             else if s.cache.collections.loaded { filter_collection_rows(mut s.cache.collections) }
+        }
+        .SetColClassFilter(cid) => {
+            s.cache.collections.setClassFilter = if cid > 0 && s.cache.collections.setClassFilter == cid { 0 } else { cid }
+            s.cache.collections.openSetGroup = -1
+            s.cache.collections.openSetRow = -1
+            s.cache.collections.openSetVariant = -1
+            if s.demo { load_collections_page(mut s) }
+            else if s.cache.collections.loaded { filter_collection_rows(mut s.cache.collections) }
+        }
+        .OpenColSet(g, r, v) => {
+            if g < 0 || (s.cache.collections.openSetGroup == g && s.cache.collections.openSetRow == r && s.cache.collections.openSetVariant == v) {
+                s.cache.collections.openSetGroup = -1
+                s.cache.collections.openSetRow = -1
+                s.cache.collections.openSetVariant = -1
+            } else {
+                s.cache.collections.openSetGroup = g
+                s.cache.collections.openSetRow = r
+                s.cache.collections.openSetVariant = v
+            }
         }
         .ToggleColComp => { s.cache.collections.completionist = !s.cache.collections.completionist; reload_page(mut s) }
         .MoreColItems => { s.cache.collections.limit += 120; filter_collection_rows(mut s.cache.collections) }
@@ -1612,6 +1661,7 @@ pub fn main() -> u8 {
             }
             let scene = ui.Scene.open<Msg>(8192, width, height)
             state.icons.host = win.host_handle()
+            state.media.host = win.host_handle()
             if args.contains("--headless-render") { settle_icons(mut state, 20_000) }
             provide { std.sys.Threads.Live } {
                 let jobs = std.sync.Mutex.new(PageJobs {})

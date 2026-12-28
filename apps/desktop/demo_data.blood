@@ -230,7 +230,96 @@ fn demo_matrix(s: State) -> UiMatrixData {
     move out
 }
 
+priv fn demo_set_pieces(s: State, owned_count: i64) -> Vec<UiSetPiece> {
+    let base: [(i64, i64, str, str); 9] = [
+        (1, 16914, "Crown of the Spire", "Couronne de la Flèche"),
+        (3, 16917, "Mantle of the Spire", "Mantelet de la Flèche"),
+        (16, 3475, "Drape of the Spire", "Drapé de la Flèche"),
+        (5, 16916, "Vestments of the Spire", "Habits de la Flèche"),
+        (9, 16918, "Cuffs of the Spire", "Poignets de la Flèche"),
+        (10, 16913, "Grips of the Spire", "Poignes de la Flèche"),
+        (6, 16818, "Cord of the Spire", "Cordon de la Flèche"),
+        (7, 16915, "Leggings of the Spire", "Jambières de la Flèche"),
+        (8, 16912, "Treads of the Spire", "Bottes de la Flèche"),
+    ]
+    let out = Vec.new<UiSetPiece>()
+    for i in 0..base.len() {
+        let (sl, iid, en, fr) = base[i]
+        out.push(UiSetPiece { slot: sl, itemId: iid, name: tr(s, en, fr), owned: i.to_i64() < owned_count })
+    }
+    move out
+}
+
+priv fn demo_set_variants(s: State, set_name: str, counts: [i64; 4]) -> Vec<UiSetVariant> {
+    let cols: [(str, str, str, str); 4] = [
+        ("Mythic", "Mythique", "M", "M"),
+        ("Heroic", "Héroïque", "H", "H"),
+        ("Normal", "Normal", "N", "N"),
+        ("Raid Finder", "Recherche de raid", "LFR", "RdR"),
+    ]
+    let out = Vec.new<UiSetVariant>()
+    for i in 0..4u64 {
+        let (en, fr, sen, sfr) = cols[i]
+        let have = counts[i]
+        out.push(UiSetVariant {
+            col: i, label: tr(s, en, fr), shortLabel: tr(s, sen, sfr), name: set_name.clone(),
+            owned: have, total: 9,
+            status: if have >= 9 { "owned" } else if have > 0 { "partial" } else { "missing" },
+            icon: item_icon(16916),
+            pieces: demo_set_pieces(s, have),
+        })
+    }
+    move out
+}
+
+priv fn demo_sets_collections(s: State) -> UiCollectionsData {
+    let now = s.cache.collections
+    let out = UiCollectionsData {
+        loaded: true, kind: "sets", filter: now.filter.clone(), search: now.search.clone(),
+        category: if now.category.is_empty() { "midnight/raids" } else { now.category.clone() },
+        completionist: now.completionist, setClassFilter: now.setClassFilter,
+        owned: 418, missing: 1270, total: 1688,
+        categories: [
+            UiCatSummary { slug: "midnight/raids", section: "Midnight", name: "Raids", owned: 18, total: 104 },
+            UiCatSummary { slug: "midnight/pvp", section: "Midnight", name: "PvP", owned: 12, total: 72 },
+            UiCatSummary { slug: "the-war-within/raids", section: "The War Within", name: "Raids", owned: 64, total: 156 },
+            UiCatSummary { slug: "the-war-within/pvp", section: "The War Within", name: "PvP", owned: 28, total: 108 },
+            UiCatSummary { slug: "dragonflight/raids", section: "Dragonflight", name: "Raids", owned: 88, total: 156 },
+            UiCatSummary { slug: "legion/raids", section: "Legion", name: "Raids", owned: 112, total: 144 },
+        ],
+    }
+    let cols: Vec<str> = [tr(s, "M", "M"), tr(s, "H", "H"), tr(s, "N", "N"), tr(s, "LFR", "RdR")]
+    out.setGroups = [
+        UiSetGroup {
+            name: "The Voidspire", kind: "class", columns: cols.clone(), owned: 9, total: 20,
+            rows: [
+                UiSetRow { key: "mage", label: wow_class_name(8, s.french), setName: tr(s, "Regalia of the Astral Spire", "Tenue de cérémonie de la Flèche astrale"), classId: 8, icon: icon_of("class", 8), variants: demo_set_variants(s, tr(s, "Regalia of the Astral Spire", "Tenue de cérémonie de la Flèche astrale"), [7, 9, 9, 5]) },
+                UiSetRow { key: "paladin", label: wow_class_name(2, s.french), setName: tr(s, "Radiant Bulwark Plate", "Plaques du rempart radieux"), classId: 2, icon: icon_of("class", 2), variants: demo_set_variants(s, tr(s, "Radiant Bulwark Plate", "Plaques du rempart radieux"), [4, 8, 9, 3]) },
+                UiSetRow { key: "druid", label: wow_class_name(11, s.french), setName: tr(s, "Vestments of the Twilight Grove", "Habits du bosquet crépusculaire"), classId: 11, icon: icon_of("class", 11), variants: demo_set_variants(s, tr(s, "Vestments of the Twilight Grove", "Habits du bosquet crépusculaire"), [9, 9, 9, 6]) },
+                UiSetRow { key: "evoker", label: wow_class_name(13, s.french), setName: tr(s, "Scales of the Voidwing", "Écailles de l’aile du Vide"), classId: 13, icon: icon_of("class", 13), variants: demo_set_variants(s, tr(s, "Scales of the Voidwing", "Écailles de l’aile du Vide"), [8, 6, 4, 2]) },
+                UiSetRow { key: "warrior", label: wow_class_name(1, s.french), setName: tr(s, "Battlegear of the Broken Bastion", "Armure de combat du bastion brisé"), classId: 1, icon: icon_of("class", 1), variants: demo_set_variants(s, tr(s, "Battlegear of the Broken Bastion", "Armure de combat du bastion brisé"), [2, 5, 9, 9]) },
+            ],
+        },
+        UiSetGroup {
+            name: "The Venomous Abyss", kind: "class", columns: move cols, owned: 6, total: 12,
+            rows: [
+                UiSetRow { key: "priest", label: wow_class_name(5, s.french), setName: tr(s, "Shroud of the Deep Choir", "Linceul du chœur abyssal"), classId: 5, icon: icon_of("class", 5), variants: demo_set_variants(s, tr(s, "Shroud of the Deep Choir", "Linceul du chœur abyssal"), [9, 9, 7, 4]) },
+                UiSetRow { key: "hunter", label: wow_class_name(3, s.french), setName: tr(s, "Stalker’s Abyssal Mail", "Mailles abyssales de traqueur"), classId: 3, icon: icon_of("class", 3), variants: demo_set_variants(s, tr(s, "Stalker’s Abyssal Mail", "Mailles abyssales de traqueur"), [3, 6, 8, 9]) },
+                UiSetRow { key: "death-knight", label: wow_class_name(6, s.french), setName: tr(s, "Dreadplate of the Abyssal Maw", "Plaques d’effroi de la gueule abyssale"), classId: 6, icon: icon_of("class", 6), variants: demo_set_variants(s, tr(s, "Dreadplate of the Abyssal Maw", "Plaques d’effroi de la gueule abyssale"), [9, 8, 9, 9]) },
+            ],
+        },
+    ]
+    filter_transmog_set_groups(mut out)
+    if !out.shownSetGroups.is_empty() && !out.shownSetGroups[0].rows.is_empty() && !out.shownSetGroups[0].rows[0].variants.is_empty() {
+        out.openSetGroup = 0
+        out.openSetRow = 0
+        out.openSetVariant = 0
+    }
+    move out
+}
+
 fn demo_collections(s: State) -> UiCollectionsData {
+    if s.cache.collections.kind == "sets" { return demo_sets_collections(s) }
     let now = s.cache.collections
     let out = UiCollectionsData {
         loaded: true, kind: now.kind.clone(), filter: now.filter.clone(), search: now.search.clone(),

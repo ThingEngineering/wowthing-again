@@ -57,12 +57,17 @@ fn references(folder: str, data: std.json.Value, kind: str) -> std.json.Value ne
                 if !name.is_empty() { obj.push("$id", jtext(name)) }
             }
         } else if catalog_rows(folder, kind)? is .List { items } {
+            let clean_pipe = kind == "races" || kind == "classes" || kind == "specs" || kind == "professions"
             let exact = Map.new<i64, bool>()
             let groups = Map.new<i64, str>()
             for i in 0..items.len() {
                 let row = items.get(i)
                 let id = number(row, "id")
-                if ids.contains(id) { obj.push("$id", jget(row, "name")); exact.insert(id, true) }
+                if ids.contains(id) {
+                    let v = if clean_pipe { jtext(clean_catalog_name(field_text(row, "name"))) } else { jget(row, "name") }
+                    obj.push("$id", v)
+                    exact.insert(id, true)
+                }
                 if kind == "realms" {
                     let connected = number(row, "connectedRealmId")
                     if !ids.contains(connected) { continue }

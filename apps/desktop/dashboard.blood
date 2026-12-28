@@ -11,6 +11,8 @@ fn char_color(s: State, c: Character) -> u32 {
 
 fn avatar(s: State, mut v: ui.View<Msg>, key: str, c: Character, size: f32) {
     let ink = char_color(s, c)
+    let bid = match s.cache.meta.lookup(c.guid) { .Some(m) => m.blizzardId, .None => 0 }
+    if bid > 0 && portrait_cell(mut v, s.media, key, bid, ink, size) { return }
     let st = v.style(ui.Style { bg: .Some(blend(ink, CARD, 0.20)), corners: .Circle })
     v.row(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v =>
         if c.name.is_empty() || c.name.starts_with("#") { icon(mut v, "who", .Person, ink, size * 0.48) }

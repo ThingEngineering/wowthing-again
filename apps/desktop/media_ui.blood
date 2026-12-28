@@ -1,0 +1,512 @@
+namespace wowthing
+
+// Character portraits (Battle.net character-media avatars) and official WoW
+// expansion logos: decoded on demand with Blood's pure-Blood `image` package,
+// fetched in background curl batches, and uploaded to GPU textures.
+
+const PORTRAIT_PX: u64 = 64
+// 1 px edge repeat on each side prevents bilinear bleed between atlas cells.
+const PORTRAIT_CELL: u64 = 66
+const PORTRAIT_SIDE: u64 = 8
+const PORTRAIT_SHEET_PX: u64 = 528
+const PORTRAIT_SHEET_MAX: u64 = 16
+priv const PORTRAIT_LOADS: u64 = 8
+priv const EXP_LOGO_LOADS: u64 = 6
+priv const MEDIA_RETRY_MS: i64 = 60_000
+priv const EXP_LOGO_MAX_BYTES: u64 = 256 * 1024
+
+struct PortraitSheet {
+    image: u32 = 0
+    used: u64 = 0
+    texels: Vec<u8> = []
+    changed: bool = false
+}
+
+struct ExpLogo {
+    image: u32 = 0
+    w: u32 = 0
+    h: u32 = 0
+    texels: Vec<u8> = []
+    changed: bool = false
+    absent: bool = false
+}
+
+struct MediaFetchItem {
+    key: str
+    url: str
+    outPath: str
+}
+
+struct MediaFetchJob {
+    items: Vec<MediaFetchItem>
+    log: str
+    until: i64
+}
+
+struct MediaStore {
+    host: u64 = 0
+    portraitCells: Map<i64, i64> = Map.new<i64, i64>()
+    portraitSheets: Vec<PortraitSheet> = []
+    portraitUrls: Map<i64, str> = Map.new<i64, str>()
+    portraitUrlsArea: str = ""
+    portraitUrlsGen: u64 = 0
+    portraitUrlsLoaded: bool = false
+    portraitJobs: Vec<MediaFetchJob> = []
+    portraitHold: i64 = 0
+
+    expLogos: Map<str, ExpLogo> = Map.new<str, ExpLogo>()
+    expJobs: Vec<MediaFetchJob> = []
+    expHold: i64 = 0
+
+    batch: u64 = 0
+}
+
+// --- Expansion identification & official WoW expansion logo URLs ---
+
+fn expansion_key(raw: str) -> str {
+    let low = raw.trim().lower()
+    if low == "midnight" || low == "11" { return "midnight" }
+    if low == "the war within" || low == "war within" || low == "tww" || low == "10" { return "tww" }
+    if low == "dragonflight" || low == "df" || low == "9" { return "df" }
+    if low == "shadowlands" || low == "sl" || low == "8" { return "sl" }
+    if low == "battle for azeroth" || low == "bfa" || low == "7" { return "bfa" }
+    if low == "legion" || low == "6" { return "legion" }
+    if low == "warlords of draenor" || low == "warlords" || low == "wod" || low == "5" { return "wod" }
+    if low == "mists of pandaria" || low == "mists" || low == "pandaria" || low == "pandarie" || low == "mop" || low == "4" { return "mop" }
+    if low == "cataclysm" || low == "cata" || low == "3" { return "cata" }
+    if low == "wrath of the lich king" || low == "wrath" || low == "wotlk" || low == "2" { return "wotlk" }
+    if low == "burning crusade" || low == "the burning crusade" || low == "tbc" || low == "bc" || low == "1" { return "tbc" }
+    if low == "classic" || low == "classique" || low == "world of warcraft" || low == "vanilla" || low == "0" { return "classic" }
+    ""
+}
+
+fn expansion_logo_url(key: str) -> str {
+    match key {
+        "classic" => "https://wow.zamimg.com/images/logos/other/classic-wow-156x76.png"
+        "tbc" => "https://wow.zamimg.com/images/icons/expansions/bc.gif"
+        "wotlk" => "https://wow.zamimg.com/images/icons/expansions/wotlk.gif"
+        "cata" => "https://wow.zamimg.com/images/icons/expansions/cata.gif"
+        "mop" => "https://wow.zamimg.com/images/icons/expansions/mop.png"
+        "wod" => "https://wow.zamimg.com/images/icons/expansions/wod.png"
+        "legion" => "https://wow.zamimg.com/images/icons/expansions/legion-2x.png"
+        "bfa" => "https://wow.zamimg.com/images/icons/expansions/bfa-2x.png"
+        "sl" => "https://wow.zamimg.com/images/icons/expansions/sl-2x.png"
+        "df" => "https://wow.zamimg.com/images/icons/expansions/df-2x.png"
+        "tww" => "https://wow.zamimg.com/images/icons/expansions/tww-2x.png"
+        "midnight" => "https://wow.zamimg.com/images/icons/expansions/midnight-2x.png"
+        _ => ""
+    }
+}
+
+// --- Pure-Blood raster decoding, square crop/resize, and tight alpha trim ---
+
+fn decode_raster(bytes: Vec<u8>) -> Option<image.Image> {
+    if bytes.len() < 8 { return .None }
+    let caps = image.Caps { max_pixels: 4_000_000, max_chunks: 1024 }
+    try image.decode(bytes.view_of(), caps)
+}
+
+fn prepare_portrait(move src: image.Image) -> Option<image.Image> {
+    if src.w == 0 || src.h == 0 || src.pixels.len() < src.w.to_u64() * src.h.to_u64() * 4 { return .None }
+    let side = std.num.min<u32>(src.w, src.h)
+    let square = if src.w == src.h {
+        move src
+    } else {
+        let ox = ((src.w - side) / 2).to_u64()
+        let oy = ((src.h - side) / 2).to_u64()
+        let sw = src.w.to_u64()
+        let s = side.to_u64()
+        let out = Vec.filled(s * s * 4, 0u8)
+        for y in 0..s {
+            let src_row = ((oy + y) * sw + ox) * 4
+            let dst_row = y * s * 4
+            for b in 0..s * 4 { out[dst_row + b] = src.pixels[src_row + b] }
+        }
+        image.Image { w: side, h: side, pixels: move out }
+    }
+    let want = PORTRAIT_PX.to_u32()
+    if square.w == want && square.h == want { return .Some(move square) }
+    try image.resize(square, want, want)
+}
+
+fn trim_transparent(move src: image.Image) -> Option<image.Image> {
+    let w = src.w.to_u64()
+    let h = src.h.to_u64()
+    if w == 0 || h == 0 || src.pixels.len() < w * h * 4 { return .None }
+    let min_x = w
+    let min_y = h
+    let max_x: u64 = 0
+    let max_y: u64 = 0
+    for y in 0..h {
+        let row = y * w * 4
+        for x in 0..w {
+            if src.pixels[row + x * 4 + 3] > 8u8 {
+                if x < min_x { min_x = x }
+                if y < min_y { min_y = y }
+                if x > max_x { max_x = x }
+                if y > max_y { max_y = y }
+            }
+        }
+    }
+    if min_x > max_x || min_y > max_y { return .None }
+    let cw = max_x - min_x + 1
+    let ch = max_y - min_y + 1
+    if cw == w && ch == h { return .Some(move src) }
+    let out = Vec.filled(cw * ch * 4, 0u8)
+    for y in 0..ch {
+        let src_row = ((min_y + y) * w + min_x) * 4
+        let dst_row = y * cw * 4
+        for b in 0..cw * 4 { out[dst_row + b] = src.pixels[src_row + b] }
+    }
+    .Some(image.Image { w: cw.to_u32(), h: ch.to_u32(), pixels: move out })
+}
+
+// --- Background detached curl fetching for portraits & expansion logos ---
+
+priv fn media_fetch_args(items: Vec<MediaFetchItem>, max_bytes: u64, together: bool) -> Vec<str> {
+    let args: Vec<str> = [
+        "-q", "--fail", "--silent", "--proto", "=https", "--connect-timeout", "10", "--max-time", "25",
+        "--max-filesize", "$max_bytes", "--write-out", "%{http_code} %{url_effective}\n",
+    ]
+    if together { args.push("--parallel") }
+    for it in items {
+        args.push("--output")
+        args.push(it.outPath.clone())
+        args.push("--url")
+        args.push(it.url.clone())
+    }
+    move args
+}
+
+priv fn spawn_media_job(mut jobs: Vec<MediaFetchJob>, dir: str, tag: str, move items: Vec<MediaFetchItem>,
+    max_bytes: u64, parallel: bool, now: i64) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if !(std.sys.Fs.exists(dir) ?? false) {
+        let made: Option<()> = try std.sys.Fs.make_dir_all(dir)
+        if made is .None { return false }
+    }
+    let slot: u64 = 0
+    while jobs.any(|j| j.log.ends_with(".fetch-$tag-$slot.log")) { slot += 1 }
+    let log = "$dir/.fetch-$tag-$slot.log"
+    let cmd = std.sys.command(curl_path())
+    cmd.args = media_fetch_args(items, max_bytes, parallel)
+    let child_opt: Option<std.sys.IoChild> = try std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+        stdin: .Null, stdout: .File { path: log.clone() }, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true,
+    })
+    let .Some(child) = child_opt else { return false }
+    match move child.detach() {
+        .Ok(_) => {}
+        .Err(e) => {
+            let std.sys.IoDetachError { child: kept, .. } = move e
+            kept.abort()
+        }
+    }
+    jobs.push(MediaFetchJob { items: move items, log, until: now + 45_000 })
+    true
+}
+
+priv fn collect_media_jobs(mut jobs: Vec<MediaFetchJob>, now: i64) -> (Vec<str>, bool) needs { std.sys.Fs } {
+    let absent: Vec<str> = []
+    let had_err = false
+    let kept: Vec<MediaFetchJob> = []
+    for job in jobs {
+        let text: Option<str> = try read_small_text(job.log, 262_144)
+        let done: u64 = 0
+        let failed = false
+        for line in std.text.split(text ?? "", "\n") {
+            let parts = std.text.split(line.trim(), " ")
+            if parts.len() != 2 { continue }
+            let code = literal(parts[0])
+            let url = parts[1]
+            let matched = ""
+            for it in job.items { if it.url == url { matched = it.key.clone(); break } }
+            if matched.is_empty() { continue }
+            done += 1
+            if code == 404 || code == 403 || code == 410 { absent.push(move matched) }
+            else if code != 200 { failed = true }
+        }
+        if done < job.items.len() && now < job.until { kept.push(job.clone()); continue }
+        let removed: Option<()> = try std.sys.Fs.remove(job.log)
+        if failed || removed is .None || done < job.items.len() { had_err = true }
+    }
+    jobs = move kept
+    (move absent, had_err)
+}
+
+priv fn media_job_busy(jobs: Vec<MediaFetchJob>, key: str) -> bool {
+    for j in jobs {
+        for it in j.items { if it.key == key { return true } }
+    }
+    false
+}
+
+// --- Portrait URL discovery from synced Battle.net character snapshots ---
+
+priv fn scan_portrait_urls(root: str, area: str) -> Map<i64, str> needs { std.sys.Fs } {
+    let out = Map.new<i64, str>()
+    let dir = "$root/bnet/chars/$area"
+    if !(std.sys.Fs.exists(dir) ?? false) { return move out }
+    let entries_opt: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+    let .Some(entries) = entries_opt else { return move out }
+    for e in entries {
+        if !e.name.ends_with(".json") || e.name.starts_with(".") { continue }
+        let raw_opt: Option<str> = try bounded_text("$dir/${e.name}")
+        let .Some(raw) = raw_opt else { continue }
+        let doc_opt: Option<std.json.Doc> = try std.json.Doc.parse(raw)
+        let .Some(doc) = doc_opt else { continue }
+        let rt = doc.root()
+        let bid: i64 = match rt.get("summary") {
+            .Some(sm) => match sm.get("blizzardId") { .Some(v) => v.as_i64() ?? 0, .None => 0 }
+            .None => 0
+        }
+        if bid <= 0 { continue }
+        let url = match rt.get("data") {
+            .Some(d) => match d.get("media") {
+                .Some(m) => match m.get("avatar") { .Some(v) => v.as_str() ?? "", .None => "" }
+                .None => ""
+            }
+            .None => ""
+        }
+        if valid_media_url(url) { out.insert(bid, move url) }
+    }
+    move out
+}
+
+// --- MediaStore methods ---
+
+priv fn MediaStore.ensure_batch(mut st: MediaStore) needs { std.sys.Env, std.sys.Process } {
+    if st.batch != 0 { return }
+    let probe = std.sys.command(curl_path())
+    probe.timeout_ns = 5_000_000_000
+    probe.args = ["-q", "--version"]
+    let said: Option<std.sys.Output> = try std.sys.Process.run(probe)
+    st.batch = curl_batch(match said { .Some(o) => o.stdout.clone(), .None => "" })
+}
+
+fn MediaStore.put_portrait(mut st: MediaStore, bid: i64, pic: image.Image) {
+    if st.portraitSheets.is_empty() || st.portraitSheets[st.portraitSheets.len() - 1].used >= PORTRAIT_SIDE * PORTRAIT_SIDE {
+        st.portraitSheets.push(PortraitSheet { texels: Vec.filled(PORTRAIT_SHEET_PX * PORTRAIT_SHEET_PX * 4, 0u8) })
+    }
+    let last = st.portraitSheets.len() - 1
+    let cell = st.portraitSheets[last].used
+    let left = cell % PORTRAIT_SIDE * PORTRAIT_CELL
+    let top = cell / PORTRAIT_SIDE * PORTRAIT_CELL
+    for y in 0..PORTRAIT_CELL {
+        let sy = if y == 0 { 0 } else { std.num.min<u64>(y - 1, PORTRAIT_PX - 1) }
+        for x in 0..PORTRAIT_CELL {
+            let sx = if x == 0 { 0 } else { std.num.min<u64>(x - 1, PORTRAIT_PX - 1) }
+            let from = (sy * PORTRAIT_PX + sx) * 4
+            let to = ((top + y) * PORTRAIT_SHEET_PX + left + x) * 4
+            for c in 0..4u64 { st.portraitSheets[last].texels[to + c] = pic.pixels[from + c] }
+        }
+    }
+    st.portraitSheets[last].used += 1
+    st.portraitSheets[last].changed = true
+    st.portraitCells.insert(bid, (last * PORTRAIT_SIDE * PORTRAIT_SIDE + cell).to_i64())
+}
+
+fn MediaStore.clear_portraits(mut st: MediaStore) needs { ui.WindowHost } {
+    for sheet in st.portraitSheets {
+        if sheet.image > 0 { let _ = ui.WindowHost.release_image(st.host, sheet.image.to_u64()) }
+    }
+    st.portraitSheets = []
+    st.portraitCells = Map.new<i64, i64>()
+    st.portraitUrlsLoaded = false
+}
+
+fn MediaStore.clear_expansions(mut st: MediaStore) needs { ui.WindowHost } {
+    for k in st.expLogos.keys_view() {
+        if st.expLogos.lookup(k) is .Some(logo) && logo.image > 0 {
+            let _ = ui.WindowHost.release_image(st.host, logo.image.to_u64())
+        }
+    }
+    st.expLogos = Map.new<str, ExpLogo>()
+}
+
+fn MediaStore.upload(mut st: MediaStore) needs { ui.WindowHost } {
+    if st.host == 0 { return }
+    for i in 0..st.portraitSheets.len() {
+        if !st.portraitSheets[i].changed { continue }
+        st.portraitSheets[i].changed = false
+        let id = ui.WindowHost.image(st.host, st.portraitSheets[i].image.to_u64(),
+            st.portraitSheets[i].texels.view_of(), PORTRAIT_SHEET_PX, PORTRAIT_SHEET_PX)
+        st.portraitSheets[i].image = id.to_u32()
+        if st.portraitSheets[i].used >= PORTRAIT_SIDE * PORTRAIT_SIDE { st.portraitSheets[i].texels = [] }
+    }
+    let exp_keys: Vec<str> = []
+    for k in st.expLogos.keys_view() { exp_keys.push(k.clone()) }
+    for k in exp_keys {
+        let Some(logo) = st.expLogos.lookup(k) else { continue }
+        if !logo.changed || logo.w == 0 || logo.h == 0 || logo.texels.is_empty() { continue }
+        let id = ui.WindowHost.image(st.host, logo.image.to_u64(), logo.texels.view_of(), logo.w.to_u64(), logo.h.to_u64())
+        st.expLogos.insert(k.clone(), ExpLogo {
+            image: id.to_u32(), w: logo.w, h: logo.h, texels: [], changed: false, absent: false,
+        })
+    }
+}
+
+fn MediaStore.portraits_due(st: MediaStore, bids: Vec<i64>, area: str, gen: u64) -> bool {
+    if st.host == 0 { return false }
+    if !st.portraitJobs.is_empty() { return true }
+    if st.portraitUrlsLoaded && (st.portraitUrlsArea != area || st.portraitUrlsGen != gen) { return true }
+    for bid in bids {
+        if bid > 0 && !st.portraitCells.contains(bid) { return true }
+    }
+    false
+}
+
+fn MediaStore.expansions_due(st: MediaStore, keys: Vec<str>, enabled: bool) -> bool {
+    if st.host == 0 { return false }
+    if !enabled { return !st.expLogos.is_empty() }
+    if !st.expJobs.is_empty() { return true }
+    for k in keys {
+        if !k.is_empty() && !st.expLogos.contains(k) { return true }
+    }
+    false
+}
+
+fn MediaStore.pass_portraits(mut st: MediaStore, root: str, area: str, gen: u64,
+    bids: Vec<i64>, allow_fetch: bool, now: i64) -> u64
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost } {
+    if st.host == 0 || root.is_empty() { return 0 }
+    if st.portraitUrlsArea != area {
+        st.clear_portraits()
+        st.portraitUrlsArea = area.clone()
+        st.portraitUrlsGen = gen
+    } else if st.portraitUrlsLoaded && st.portraitUrlsGen != gen {
+        // After a sync completes, forget absent marks so newly downloaded portraits load.
+        let retry_ids: Vec<i64> = []
+        for bid in st.portraitCells.keys_view() {
+            if (st.portraitCells.get(bid) ?? 0) < 0 { retry_ids.push(bid) }
+        }
+        for bid in retry_ids { let _ = st.portraitCells.remove(bid) }
+        st.portraitUrlsLoaded = false
+        st.portraitUrlsGen = gen
+    }
+    if st.portraitSheets.len() > PORTRAIT_SHEET_MAX { st.clear_portraits() }
+
+    let (absent, had_err) = collect_media_jobs(mut st.portraitJobs, now)
+    for k in absent {
+        let bid = literal(k)
+        if bid > 0 { st.portraitCells.insert(bid, -1) }
+    }
+    if had_err { st.portraitHold = now + MEDIA_RETRY_MS }
+
+    let dir = "$root/media/chars/$area"
+    let loaded: u64 = 0
+    let wanted: Vec<i64> = []
+    let more = for bid in bids {
+        if bid <= 0 || st.portraitCells.contains(bid) { continue }
+        if media_job_busy(st.portraitJobs, "$bid") { continue }
+        if loaded >= PORTRAIT_LOADS { break true }
+        let found = existing_media_file(dir, "${bid}_avatar")
+        if !found.is_empty() {
+            let raw_opt: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded(found, MEDIA_MAX_BYTES)
+            let decoded: Option<image.Image> = match raw_opt {
+                .Some(b) => match decode_raster(b.into_vec()) {
+                    .Some(img) => prepare_portrait(move img)
+                    .None => .None
+                }
+                .None => .None
+            }
+            match move decoded {
+                .Some(pic) => { st.put_portrait(bid, pic); loaded += 1 }
+                .None => { st.portraitCells.insert(bid, -1) }
+            }
+        } else if allow_fetch {
+            if !wanted.contains(bid) { wanted.push(bid) }
+        } else {
+            st.portraitCells.insert(bid, -1)
+        }
+    } else { false }
+
+    if !wanted.is_empty() && allow_fetch && now >= st.portraitHold {
+        if !st.portraitUrlsLoaded {
+            st.portraitUrls = scan_portrait_urls(root, area)
+            st.portraitUrlsArea = area.clone()
+            st.portraitUrlsGen = gen
+            st.portraitUrlsLoaded = true
+        }
+        let items: Vec<MediaFetchItem> = []
+        for bid in wanted {
+            match st.portraitUrls.lookup(bid) {
+                .Some(url) => {
+                    if valid_media_url(url) {
+                        items.push(MediaFetchItem { key: "$bid", url: url.clone(), outPath: "$dir/${bid}_avatar.jpg" })
+                    } else { st.portraitCells.insert(bid, -1) }
+                }
+                .None => { st.portraitCells.insert(bid, -1) }
+            }
+        }
+        if !items.is_empty() {
+            st.ensure_batch()
+            let lim: u64 = if st.batch > 12 { 16u64 } else { 8u64 }
+            let at: u64 = 0
+            while at < items.len() && st.portraitJobs.len() < 2 {
+                let end = std.num.min<u64>(at + lim, items.len())
+                let slice: Vec<MediaFetchItem> = []
+                for i in at..end { slice.push(items[i].clone()) }
+                if !spawn_media_job(mut st.portraitJobs, dir, "portrait", move slice, MEDIA_MAX_BYTES, st.batch > 12, now) {
+                    st.portraitHold = now + MEDIA_RETRY_MS
+                    break
+                }
+                at = end
+            }
+        }
+    }
+    if more { 8 } else if !st.portraitJobs.is_empty() { 60 } else { 0 }
+}
+
+fn MediaStore.pass_expansions(mut st: MediaStore, root: str, keys: Vec<str>, enabled: bool, now: i64) -> u64
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, ui.WindowHost } {
+    if st.host == 0 { return 0 }
+    if !enabled {
+        if !st.expLogos.is_empty() { st.clear_expansions() }
+        return 0
+    }
+    if root.is_empty() { return 0 }
+
+    let (absent, had_err) = collect_media_jobs(mut st.expJobs, now)
+    for k in absent { st.expLogos.insert(k.clone(), ExpLogo { absent: true }) }
+    if had_err { st.expHold = now + MEDIA_RETRY_MS }
+
+    let dir = "$root/media/expansions"
+    let loaded: u64 = 0
+    let wanted: Vec<MediaFetchItem> = []
+    let more = for key in keys {
+        if key.is_empty() || st.expLogos.contains(key) { continue }
+        if media_job_busy(st.expJobs, key) { continue }
+        let url = expansion_logo_url(key)
+        if url.is_empty() { continue }
+        if loaded >= EXP_LOGO_LOADS { break true }
+        let path = "$dir/$key.img"
+        if std.sys.Fs.exists(path) ?? false {
+            let raw_opt: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded(path, EXP_LOGO_MAX_BYTES)
+            let decoded: Option<image.Image> = match raw_opt {
+                .Some(b) => match decode_raster(b.into_vec()) {
+                    .Some(img) => trim_transparent(move img)
+                    .None => .None
+                }
+                .None => .None
+            }
+            match move decoded {
+                .Some(img) => {
+                    st.expLogos.insert(key.clone(), ExpLogo {
+                        w: img.w, h: img.h, texels: move img.pixels, changed: true, absent: false,
+                    })
+                    loaded += 1
+                }
+                .None => { st.expLogos.insert(key.clone(), ExpLogo { absent: true }) }
+            }
+        } else if !wanted.any(|it| it.key == key) && valid_media_url(url) {
+            wanted.push(MediaFetchItem { key: key.clone(), url: move url, outPath: move path })
+        }
+    } else { false }
+
+    if !wanted.is_empty() && now >= st.expHold && st.expJobs.is_empty() {
+        st.ensure_batch()
+        if !spawn_media_job(mut st.expJobs, dir, "exp", move wanted, EXP_LOGO_MAX_BYTES, st.batch > 12, now) {
+            st.expHold = now + MEDIA_RETRY_MS
+        }
+    }
+    if more { 8 } else if !st.expJobs.is_empty() { 60 } else { 0 }
+}

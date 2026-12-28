@@ -37,6 +37,8 @@ struct State {
     settings: LocalSettings = LocalSettings {}
     cache: UiCache = UiCache {}
     icons: IconStore = IconStore {}
+    media: MediaStore = MediaStore {}
+    collapsed_sections: Set<str> = Set.new<str>()
     // In-app Battle.net OAuth & sync UI fields
     bnet_id_input: str = ""
     bnet_secret_input: str = ""

@@ -71,8 +71,12 @@ jobs:
           .\build-windows.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $pe = [System.IO.File]::ReadAllBytes("$PWD\dist\wowthing.exe")
-          $sub = [BitConverter]::ToUInt16($pe, [BitConverter]::ToInt32($pe, 0x3C) + 92)
+          $peOff = [BitConverter]::ToInt32($pe, 0x3C)
+          $sub = [BitConverter]::ToUInt16($pe, $peOff + 92)
           if ($sub -ne 2) { throw "Expected Windows GUI subsystem (2), got $sub" }
+          $rsrcRva = [BitConverter]::ToUInt32($pe, $peOff + 136 + 16)
+          $rsrcSize = [BitConverter]::ToUInt32($pe, $peOff + 136 + 20)
+          if ($rsrcRva -eq 0 -or $rsrcSize -lt 50000) { throw "Expected embedded .ico in PE resources, got size $rsrcSize" }
           .\dist\wowthing.exe --import examples/collector.lua | Out-Host
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path "$env:LOCALAPPDATA\WoWthingDesktop\roster.sqlite3")) { throw 'Import failed' }

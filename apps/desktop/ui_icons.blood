@@ -1,6 +1,7 @@
 namespace wowthing
 
-// Game icons on screen: which ones the current page shows, and the tile that draws them.
+// Game icons, character portraits and official expansion logos on screen:
+// which ones the current page shows, and the widgets that draw them.
 
 // Part of the 56-pixel picture left visible; the game draws a dark frame around it.
 priv const ICON_VIEW: f32 = 50.0
@@ -36,6 +37,49 @@ fn icon_cell(mut v: ui.View<Msg>, icons: IconStore, key: str, name: str, size: f
     true
 }
 
+// Circular Blizzard character portrait clipped to a subtle class-colored ring.
+fn portrait_cell(mut v: ui.View<Msg>, media: MediaStore, key: str, bid: i64, ink: u32, size: f32) -> bool {
+    let at = media.portraitCells.get(bid) ?? -1
+    if bid <= 0 || at < 0 { return false }
+    let per = (PORTRAIT_SIDE * PORTRAIT_SIDE).to_i64()
+    let sheet = (at / per).to_u64()
+    if sheet >= media.portraitSheets.len() || media.portraitSheets[sheet].image == 0 { return false }
+    let cell = (at % per).to_u64()
+    let whole = PORTRAIT_SHEET_PX.to_f32()
+    let view_px = PORTRAIT_PX.to_f32()
+    let style = v.style(ui.Style {
+        scale: whole / view_px,
+        anchor_x: (cell % PORTRAIT_SIDE * PORTRAIT_CELL + 1).to_f32() / (whole - view_px),
+        anchor_y: (cell / PORTRAIT_SIDE * PORTRAIT_CELL + 1).to_f32() / (whole - view_px),
+    })
+    let ring = v.style(ui.Style {
+        bg: .Some(blend(ink, CARD, 0.20)),
+        border: .Some(blend(ink, CARD, 0.45)),
+        border_w: 1.0,
+        corners: .Circle,
+        clip_children: true,
+    })
+    v.stack(key, ui.Box { style: ring, w: .Fixed(size), h: .Fixed(size) }) { mut v =>
+        v.image_styled("p", ui.Size { w: size, h: size }, ui.ImageId { raw: media.portraitSheets[sheet].image }, style)
+    }
+    true
+}
+
+// Official World of Warcraft expansion logo scaled cleanly inside (max_w, max_h).
+fn expansion_logo(mut v: ui.View<Msg>, media: MediaStore, key: str, name: str, max_w: f32, max_h: f32) -> bool {
+    let exp = expansion_key(name)
+    if exp.is_empty() { return false }
+    let Some(logo) = media.expLogos.lookup(exp) else { return false }
+    if logo.absent || logo.image == 0 || logo.w == 0 || logo.h == 0 { return false }
+    let lw = logo.w.to_f32()
+    let lh = logo.h.to_f32()
+    let scale = std.num.min<f32>(max_w / lw, max_h / lh)
+    let dw = std.num.max<f32>(1.0, lw * scale)
+    let dh = std.num.max<f32>(1.0, lh * scale)
+    v.image(key, ui.Size { w: dw, h: dh }, ui.ImageId { raw: logo.image })
+    true
+}
+
 // Icons of the page on screen, first rows first.
 fn page_icons(s: State) -> Vec<str> {
     let out: Vec<str> = []
@@ -44,7 +88,33 @@ fn page_icons(s: State) -> Vec<str> {
         .Everything => hunt_icons(s.cache.hunt.report, .Now, s.cache.hunt, mut out)
         .Hunt => hunt_icons(s.cache.hunt.report, s.cache.hunt.tab, s.cache.hunt, mut out)
         .Roster => if s.char_tab == .Gear { for g in s.cache.charDetail.gear { out.push(item_icon(g.itemId)) } }
-        .Collections => for e in s.cache.collections.entries { out.push(e.icon.clone()) }
+        .Collections => {
+            let col = s.cache.collections
+            if col.kind == "sets" && !col.shownSetGroups.is_empty() {
+                // Prioritize piece icons of the open set sheet so all 9 slots appear immediately.
+                if col.openSetGroup >= 0 && col.openSetGroup.to_u64() < col.shownSetGroups.len() {
+                    let grp = col.shownSetGroups[col.openSetGroup.to_u64()]
+                    if col.openSetRow >= 0 && col.openSetRow.to_u64() < grp.rows.len() {
+                        let row = grp.rows[col.openSetRow.to_u64()]
+                        if col.openSetVariant >= 0 && col.openSetVariant.to_u64() < row.variants.len() {
+                            for p in row.variants[col.openSetVariant.to_u64()].pieces {
+                                if p.itemId > 0 { out.push(item_icon(p.itemId)) }
+                            }
+                        }
+                    }
+                }
+                if col.setGroups.any(|g| g.kind == "class" || g.kind == "armor") {
+                    for id in 1..14i64 { out.push(icon_of("class", id)) }
+                }
+                for grp in col.shownSetGroups {
+                    for row in grp.rows {
+                        if !row.icon.is_empty() { out.push(row.icon.clone()) }
+                    }
+                }
+            } else {
+                for e in col.entries { out.push(e.icon.clone()) }
+            }
+        }
         .World => {
             for ev in s.cache.world.events { for l in ev.lines { out.push(l.icon.clone()) } }
             for e in s.cache.world.entries { out.push(e.icon.clone()) }
@@ -62,6 +132,92 @@ fn page_icons(s: State) -> Vec<str> {
         .Inventory => for r in s.cache.inventory.rows { out.push(item_icon(r.itemId)) }
         .Auctions => for r in s.cache.auctions.rows { out.push(r.icon.clone()) }
         .Tasks | .Matrix | .Settings => {}
+    }
+    move out
+}
+
+priv fn push_char_bid(s: State, guid: str, mut out: Vec<i64>) {
+    if s.cache.meta.lookup(guid) is .Some(m) && m.blizzardId > 0 && !out.contains(m.blizzardId) {
+        out.push(m.blizzardId)
+    }
+}
+
+priv fn push_owner_bid(s: State, name: str, mut out: Vec<i64>) {
+    for c in s.library.rows {
+        if nick(c) == name {
+            push_char_bid(s, c.guid, mut out)
+            return
+        }
+    }
+}
+
+// Character Blizzard IDs whose portraits are shown on the active page.
+fn page_portraits(s: State) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if s.importing || s.demo { return move out }
+    match s.page {
+        .Roster => {
+            if s.selected < s.library.rows.len() { push_char_bid(s, s.library.rows[s.selected].guid, mut out) }
+            for idx in s.visible {
+                if idx < s.library.rows.len() { push_char_bid(s, s.library.rows[idx].guid, mut out) }
+            }
+        }
+        .Everything => {
+            for v in s.cache.home.vaults { push_char_bid(s, v.guid, mut out) }
+            for i in 0..std.num.min<u64>(16, s.library.rows.len()) {
+                push_char_bid(s, s.library.rows[i].guid, mut out)
+            }
+        }
+        .Tasks => {
+            for r in s.cache.tasks.charRows { push_owner_bid(s, r.name, mut out) }
+            for r in s.cache.tasks.progressRows { push_owner_bid(s, r.name, mut out) }
+        }
+        .Hunt => {
+            for pick in s.cache.hunt.report.picks {
+                let pv = pick_view(s, s.cache.hunt.report, pick)
+                if !pv.who.is_empty() { push_owner_bid(s, pv.who, mut out) }
+            }
+            for i in 0..std.num.min<u64>(24, s.library.rows.len()) {
+                push_char_bid(s, s.library.rows[i].guid, mut out)
+            }
+        }
+        _ => {}
+    }
+    move out
+}
+
+priv fn push_exp_key(raw: str, mut out: Vec<str>) {
+    let k = expansion_key(raw)
+    if !k.is_empty() && !out.contains(k) { out.push(move k) }
+}
+
+// Official WoW expansion keys shown in category sidebars on the active page.
+fn page_expansions(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.importing { return move out }
+    match s.page {
+        .Collections => for c in s.cache.collections.categories {
+            push_exp_key(c.section, mut out)
+            if c.section.is_empty() { push_exp_key(c.name, mut out) }
+        }
+        .World => for c in s.cache.world.categories {
+            push_exp_key(c.section, mut out)
+            if c.section.is_empty() { push_exp_key(c.name, mut out) }
+        }
+        .Tasks => if s.cache.tasks.tab == .ProgressSets {
+            for c in s.cache.tasks.progressCats { push_exp_key(c.section, mut out) }
+        }
+        .ProgressMeta => {
+            let mp = s.cache.metaPage
+            if mp.tab == .Achievements {
+                for c in mp.achCats {
+                    push_exp_key(c.section, mut out)
+                    if c.section.is_empty() && !c.nested { push_exp_key(c.name, mut out) }
+                }
+            }
+        }
+        .Hunt => for r in s.cache.hunt.report.raids { push_exp_key(r.era, mut out) }
+        _ => {}
     }
     move out
 }
@@ -103,38 +259,57 @@ priv fn offer_icons(offers: Vec<HuntOffer>, mut out: Vec<str>) {
     }
 }
 
-// The page shows an icon nobody has looked for yet.
+priv fn min_wait(a: u64, b: u64) -> u64 {
+    if a == 0 { b } else if b == 0 { a } else { std.num.min<u64>(a, b) }
+}
+
+// The page shows an icon, character portrait, or expansion logo not loaded yet.
 priv fn icons_due(s: State) -> bool {
-    if s.icons.host == 0 { return false }
-    if !s.settings.gameIcons { return !s.icons.sheets.is_empty() }
-    page_icons(s).any(|n| !n.is_empty() && !s.icons.cells.contains(n))
+    if s.icons.host == 0 && s.media.host == 0 { return false }
+    let icons_need = if s.icons.host == 0 { false }
+        else if !s.settings.gameIcons { !s.icons.sheets.is_empty() }
+        else { page_icons(s).any(|n| !n.is_empty() && !s.icons.cells.contains(n)) }
+    if icons_need { return true }
+    let area = state_region(s)
+    if s.media.portraits_due(page_portraits(s), area, s.generation) { return true }
+    s.media.expansions_due(page_expansions(s), s.settings.gameIcons)
 }
 
 // One step of the work; how long to wait before the next one, 0 when all is done.
 fn icon_pass(mut s: State) -> u64
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost } {
-    if s.icons.host == 0 { return 0 }
-    if !s.settings.gameIcons {
-        if !s.icons.sheets.is_empty() { s.icons.clear() }
-        return 0
-    }
     let root = state_root(s)
-    if root.is_empty() { return 0 }
-    let names = page_icons(s)
-    if !s.icons.book.ready && names.any(|n| n.starts_with("mount/") || n.starts_with("pet/") || n.starts_with("decor/")) {
-        if s.demo { s.icons.book = demo_icon_book() } else {
-            let known: Option<IconBook> = try read_icon_book(root)
-            s.icons.book = known ?? IconBook { ready: true }
+    let now_ms = std.sys.Clock.wall().ns / 1_000_000
+    let wait_icons: u64 = 0
+    if s.icons.host != 0 {
+        if !s.settings.gameIcons {
+            if !s.icons.sheets.is_empty() { s.icons.clear() }
+        } else if !root.is_empty() {
+            let names = page_icons(s)
+            if !s.icons.book.ready && names.any(|n| n.starts_with("mount/") || n.starts_with("pet/") || n.starts_with("decor/")) {
+                if s.demo { s.icons.book = demo_icon_book() } else {
+                    let known: Option<IconBook> = try read_icon_book(root)
+                    s.icons.book = known ?? IconBook { ready: true }
+                }
+            }
+            if s.icons.sheets.len() > ICON_SHEET_MAX { s.icons.clear() }
+            wait_icons = s.icons.pass("$root/media/icons", names, now_ms)
+            s.icons.upload()
         }
     }
-    if s.icons.sheets.len() > ICON_SHEET_MAX { s.icons.clear() }
-    let again = s.icons.pass("$root/media/icons", names, std.sys.Clock.wall().ns / 1_000_000)
-    s.icons.upload()
-    again
+    let wait_media: u64 = 0
+    if s.media.host != 0 && !root.is_empty() {
+        let area = state_region(s)
+        let wp = s.media.pass_portraits(root, area, s.generation, page_portraits(s), s.settings.gameIcons, now_ms)
+        let we = s.media.pass_expansions(root, page_expansions(s), s.settings.gameIcons, now_ms)
+        s.media.upload()
+        wait_media = min_wait(wp, we)
+    }
+    min_wait(wait_icons, wait_media)
 }
 
 // Runs after every message; `tick` when that message was an IconTick.
-// A page is drawn at once; its icons follow in small steps.
+// A page is drawn at once; its icons, portraits and logos follow in small steps.
 fn follow_icons(mut s: State, tick: bool, move out: ui.Cmds<Msg>) -> ui.Cmds<Msg>
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, ui.WindowHost } {
     let wait: u64 = if tick { icon_pass(mut s) } else if !s.icons.ticking && icons_due(s) { 1 } else { 0 }

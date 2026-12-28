@@ -55,7 +55,7 @@ priv fn media_kinds_for(kind: str) -> Vec<str> fails { ImportError } {
     }
 }
 
-priv fn existing_media_file(dir: str, prefix: str) -> str needs { std.sys.Fs } {
+fn existing_media_file(dir: str, prefix: str) -> str needs { std.sys.Fs } {
     for ext in ["jpg", "png", "webp"] {
         let p = "$dir/${prefix}.$ext"
         if std.sys.Fs.exists(p) ?? false { return move p }

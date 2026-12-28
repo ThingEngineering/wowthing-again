@@ -157,19 +157,32 @@ struct PaneRow {
 
 priv fn pane(s: State, mut v: ui.View<Msg>, title: str, rows: Vec<PaneRow>, active: i64, on_select: fn(i64) -> Msg) {
     let shell = card(mut v)
+    let scope = "hunt-$title"
     let tall: f32 = 54.0
     for i in 0..rows.len() {
+        let c = rows[i]
+        let new_sec = !c.section.is_empty() && (i == 0 || c.section != rows[i - 1].section)
+        let closed = !c.section.is_empty() && section_collapsed(s, scope, c.section)
+        if new_sec { tall += if i == 0 { 36.0 } else { 40.0 } }
+        if closed { continue }
         tall += 39.0
-        if !rows[i].sub.is_empty() { tall += 21.0 }
-        if rows[i].part >= 0 { tall += 11.0 }
-        if !rows[i].section.is_empty() && (i == 0 || rows[i].section != rows[i - 1].section) { tall += 30.0 }
+        if !c.sub.is_empty() { tall += 21.0 }
+        if c.part >= 0 { tall += 11.0 }
     }
     v.col("pane", ui.Box { style: shell, w: .Fixed(264.0), h: .Fill, max_h: tall }) { mut v =>
         v.col("h", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v => card_title(mut v, title, "", no_action) }
         v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 }, gap: 2.0 }) { mut v =>
             for i in 0..rows.len() {
                 let c = rows[i]
-                if !c.section.is_empty() && (i == 0 || c.section != rows[i - 1].section) { pane_heading(mut v, i, c.section) }
+                let new_sec = !c.section.is_empty() && (i == 0 || c.section != rows[i - 1].section)
+                let closed = !c.section.is_empty() && section_collapsed(s, scope, c.section)
+                if new_sec {
+                    let cnt: u64 = 0
+                    let j = i
+                    while j < rows.len() && rows[j].section == c.section { cnt += 1; j += 1 }
+                    pane_section_header(s, mut v, i, scope, c.section, "$cnt", closed)
+                }
+                if closed { continue }
                 let lit = c.id == active
                 let st = v.style(ui.Style { radius: 9.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if lit { RAISED } else { INSET })) })
                 v.col_ix(i, ui.Box { style: st, pad: ui.Insets.xy(10.0, 8.0), gap: 5.0 }) { mut v =>

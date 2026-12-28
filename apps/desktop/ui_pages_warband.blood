@@ -117,14 +117,29 @@ priv fn draw_sets(s: State, mut v: ui.View<Msg>, w: f32) {
     }
     v.row("split", ui.Box { h: .Fill, gap: GAP }) { mut v =>
         let shell = card(mut v)
+        let scope = "tasks-sets"
         let tall: f32 = 56.0
-        for i in 0..t.progressCats.len() { tall += if i == 0 || t.progressCats[i].section != t.progressCats[i - 1].section { 86.0 } else { 56.0 } }
+        for i in 0..t.progressCats.len() {
+            let c = t.progressCats[i]
+            let new_sec = !c.section.is_empty() && (i == 0 || c.section != t.progressCats[i - 1].section)
+            let closed = !c.section.is_empty() && section_collapsed(s, scope, c.section)
+            if new_sec { tall += if i == 0 { 36.0 } else { 40.0 } }
+            if !closed { tall += 56.0 }
+        }
         v.col("sets", ui.Box { style: shell, w: .Fixed(264.0), h: .Fill, max_h: tall }) { mut v =>
             v.col("h", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v => card_title(mut v, tr(s, "Sets", "Suivis"), "${t.progressCats.len()}", no_action) }
             v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 }, gap: 2.0 }) { mut v =>
                 for i in 0..t.progressCats.len() {
                     let c = t.progressCats[i]
-                    if !c.section.is_empty() && (i == 0 || c.section != t.progressCats[i - 1].section) { pane_heading(mut v, i, c.section) }
+                    let new_sec = !c.section.is_empty() && (i == 0 || c.section != t.progressCats[i - 1].section)
+                    let closed = !c.section.is_empty() && section_collapsed(s, scope, c.section)
+                    if new_sec {
+                        let cnt: u64 = 0
+                        let j = i
+                        while j < t.progressCats.len() && t.progressCats[j].section == c.section { cnt += 1; j += 1 }
+                        pane_section_header(s, mut v, i, scope, c.section, "$cnt", closed)
+                    }
+                    if closed { continue }
                     let lit = c.slug == t.selectedSlug
                     let st = v.style(ui.Style { radius: 9.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if lit { RAISED } else { INSET })) })
                     v.col_ix(i, ui.Box { style: st, gap: 1.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>

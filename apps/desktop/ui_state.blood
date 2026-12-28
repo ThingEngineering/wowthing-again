@@ -52,7 +52,7 @@ enum SyncAction {
 enum Msg {
     // Core actions
     Idle, Tick, IconTick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
-    Search(str), Path(str), Choose(u64), Order(Sort), DismissNotice, ClosePromo,
+    Search(str), Path(str), Choose(u64), Order(Sort), DismissNotice, ClosePromo, ToggleSection(str),
     // Dashboard
     PollLoads, SetHomeRange(i64), OpenCharacter(str),
     // Command palette
@@ -72,6 +72,8 @@ enum Msg {
     SetColFilter(str),
     SetColCategory(str),
     SetColSearch(str),
+    SetColClassFilter(i64),
+    OpenColSet(i64, i64, i64),
     ToggleColComp,
     MoreColItems,
     // World & Journal
@@ -125,6 +127,7 @@ enum Msg {
 
 struct RosterMeta {
     guid: str = ""
+    blizzardId: i64 = 0
     classId: i64 = 0
     realmName: str = ""
     realmSlug: str = ""
@@ -328,6 +331,49 @@ struct UiCollectionEntry {
     icon: str = ""
 }
 
+struct UiSetPiece {
+    slot: i64 = 0
+    itemId: i64 = 0
+    modifier: i64 = 0
+    name: str = ""
+    owned: bool = false
+    extraCount: i64 = 0
+}
+
+struct UiSetVariant {
+    col: u64 = 0
+    label: str = ""
+    shortLabel: str = ""
+    side: str = ""
+    setId: i64 = 0
+    name: str = ""
+    owned: i64 = 0
+    total: i64 = 0
+    status: str = ""
+    icon: str = ""
+    unavailable: bool = false
+    pieces: Vec<UiSetPiece> = []
+}
+
+struct UiSetRow {
+    key: str = ""
+    label: str = ""
+    setName: str = ""
+    classId: i64 = 0
+    icon: str = ""
+    variants: Vec<UiSetVariant> = []
+}
+
+struct UiSetGroup {
+    name: str = ""
+    subtitle: str = ""
+    kind: str = ""
+    columns: Vec<str> = []
+    owned: i64 = 0
+    total: i64 = 0
+    rows: Vec<UiSetRow> = []
+}
+
 struct UiCollectionsData {
     loaded: bool = false
     error: str = ""
@@ -342,6 +388,12 @@ struct UiCollectionsData {
     categories: Vec<UiCatSummary> = []
     allEntries: Vec<UiCollectionEntry> = []
     entries: Vec<UiCollectionEntry> = []
+    setGroups: Vec<UiSetGroup> = []
+    shownSetGroups: Vec<UiSetGroup> = []
+    setClassFilter: i64 = 0
+    openSetGroup: i64 = -1
+    openSetRow: i64 = -1
+    openSetVariant: i64 = -1
     totalFiltered: u64 = 0
     limit: u64 = 120
 }
