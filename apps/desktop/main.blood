@@ -2,7 +2,7 @@ namespace wowthing
 
 @derive(Eq)
 enum Msg {
-    Tick, Open, Cancel, Browse, Import, Refresh, ToggleKeys, Clear,
+    Tick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
     Search(str), Path(str), Choose(u64), Order(Sort)
 }
 
@@ -27,14 +27,15 @@ priv fn sync_file(mut s: State, file: str) needs { std.sys.Fs, std.sys.Env, std.
 priv fn refresh(mut s: State, force: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
     if s.library.source.is_empty() { return }
     let path = s.library.source.clone()
-    let stamp = last_change(path) catch { err => { s.warning = describe(err); return } }
+    let stamp = last_change(path) catch { err => { s.warning = describe(err, s.french); return } }
     if !force && stamp == s.modified { s.warning = ""; return }
-    sync_file(mut s, path) catch { err => s.warning = describe(err) }
+    sync_file(mut s, path) catch { err => s.warning = describe(err, s.french) }
 }
 
 priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Host } {
+    let title = tr(s, "Choose WoWthing_Collector.lua", "Choisir WoWthing_Collector.lua")
     let choice = try ui.desktop.open_files(ui.desktop.OpenFileOptions {
-        title: .Some("Choose WoWthing_Collector.lua"), allowed_extensions: ["lua"]
+        title: .Some(title.clone()), allowed_extensions: ["lua"]
     })
     if choice is .Ok(files) {
         if files is .Some(paths) && !paths.is_empty() { s.path = paths[0].clone() }
@@ -43,16 +44,17 @@ priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Hos
     // Blood's Linux host currently lacks a native picker. Do not pass user input to a shell.
     let cmd = std.sys.command("/usr/bin/zenity")
     if std.sys.Fs.exists("/usr/bin/zenity") ?? false {
-        cmd.args = ["--file-selection", "--title=Choose WoWthing_Collector.lua", "--file-filter=*.lua"]
+        cmd.args = ["--file-selection", "--title=$title", "--file-filter=*.lua"]
     } else if std.sys.Fs.exists("/usr/bin/kdialog") ?? false {
         cmd = std.sys.command("/usr/bin/kdialog")
         cmd.args = ["--getopenfilename", ".", "*.lua"]
     } else {
-        s.form_error = "No file picker found. Paste the path to your Collector file below."
+        s.form_error = tr(s, "No file picker found. Paste the path to your Collector file.",
+            "Sélecteur de fichiers indisponible. Collez le chemin du fichier Collector.")
         return
     }
     let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
-    if result is .Some(out) { s.path = out.stdout.trim() }
+    if result is .Some(out) && !out.stdout.trim().is_empty() { s.path = out.stdout.trim() }
 }
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
@@ -77,17 +79,19 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
                 .Ok(_) => {
                     s.importing = false
                     s.search = ""
-                    s.keys_only = false
+                    s.section = .All
                     filter_rows(mut s)
                 }
-                .Err(err) => s.form_error = describe(err)
+                .Err(err) => s.form_error = describe(err, s.french)
             }
         }
         .Refresh => refresh(mut s, true)
         .Choose(i) => { if i < s.library.rows.len() { s.selected = i } }
-        .ToggleKeys => { s.keys_only = !s.keys_only; filter_rows(mut s) }
+        .Menu => s.menu = !s.menu
+        .Language => { s.french = !s.french; s.form_error = "" }
+        .Filter(which) => { s.importing = false; s.section = move which; s.search = ""; filter_rows(mut s) }
         .Search(text) => { s.search = move text; filter_rows(mut s) }
-        .Clear => { s.search = ""; s.keys_only = false; filter_rows(mut s) }
+        .Clear => { s.search = ""; s.section = .All; filter_rows(mut s) }
         .Order(by) => {
             s.descending = if s.sort == by { !s.descending } else { by != .Name }
             s.sort = by
@@ -98,11 +102,12 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
 }
 
 priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    let s = State { now: clock_seconds() }
+    let locale = std.sys.Env.var("LANG") ?? ""
+    let s = State { now: clock_seconds(), french: args.contains("--fr") || (locale.starts_with("fr") && !args.contains("--en")) }
     if !args.contains("--demo") {
-        s.library = restore(database_path()) catch { err => { s.warning = describe(err); Library {} } }
+        s.library = restore(database_path()) catch { err => { s.warning = describe(err, s.french); Library {} } }
         if !args.is_empty() && !args[0].starts_with("-") {
-            sync_file(mut s, args[0]) catch { err => s.warning = describe(err) }
+            sync_file(mut s, args[0]) catch { err => s.warning = describe(err, s.french) }
         } else {
             refresh(mut s, true)
         }
@@ -118,17 +123,19 @@ pub fn main() -> u8 {
         if !args.is_empty() && args[0] == "--import" {
             if args.len() != 2 { std.sys.Stdio.eprintln("Usage: wowthing --import PATH"); return 1 }
             let s = State { now: clock_seconds() }
-            sync_file(mut s, args[1]) catch { err => { std.sys.Stdio.eprintln(describe(err)); return 1 } }
-            std.sys.Stdio.write_out("Saved roster (characters: ${s.library.rows.len()})\n") catch { _ => return 1 }
+            sync_file(mut s, args[1]) catch { err => { std.sys.Stdio.eprintln(describe(err, s.french)); return 1 } }
+            std.sys.Stdio.write_out("Saved roster (characters: ${s.library.rows.len()})\n") catch {
+                _ => { std.sys.Stdio.eprintln("Could not print import summary."); return 1 }
+            }
             return 0
         }
         let state = start(args)
         provide { ui.WindowHost, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
-            let win = ui.Window.open(1120.0, 756.0, "WoWthing Desktop", .Dark, .Standard {})
+            let win = ui.Window.open(1220.0, 772.0, "WoWthing Desktop", .Dark, .Standard {})
             if !win.is_open() { std.sys.Stdio.eprintln("Cannot open a native window."); return 2 }
             defer win.close()
             let _ = win.set_min_size(760.0, 560.0)
-            let scene = ui.Scene.open<Msg>(512, 1120.0, 756.0)
+            let scene = ui.Scene.open<Msg>(512, 1220.0, 772.0)
             ui.dispatch_with(mut scene, mut state, .Tick, draw, on)
             win.run_with(mut scene, mut state, 16, draw, on)
         }

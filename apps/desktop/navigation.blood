@@ -1,0 +1,123 @@
+namespace wowthing
+
+fn section_title(s: State, section: Section) -> str {
+    match section {
+        .All => tr(s, "All characters", "Personnages")
+        .Keys => tr(s, "Mythic+ keys", "Clés mythiques")
+        .Recent => tr(s, "Last 24 hours", "Dernières 24 h")
+        .Guild(guild) => if guild.is_empty() { tr(s, "No guild", "Sans guilde") } else { guild.clone() }
+    }
+}
+
+priv fn nav_item(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, move which: Section, count: u64) {
+    let selected = s.section == which && !s.importing
+    let fill = if selected { 0x28282d } else { RAIL }
+    let ink = if selected { WHITE } else { 0xb4b4bd }
+    let style = v.style(ui.Style {
+        radius: 7.0, bg: .Some(rgb(fill)), hover_bg: .Some(rgb(0x252529))
+    })
+    let name = section_title(s, which)
+    v.row(key, ui.Box { style, align: .Center, pad: ui.Insets.xy(10.0, 0.0), h: .Fixed(36.0), gap: 9.0 }) { mut v =>
+        v.on_click(.Filter(which.clone()))
+        let color = if glyph == .Guild && count > 0 { tint(name) } else if selected { MINT } else { SOFT }
+        icon(mut v, "icon", glyph, color)
+        cell(mut v, "name", name, .Fill, 13.0, ink, ui.FACE_MEDIUM)
+        label(mut v, "count", "$count", 12.0, SOFT, ui.FACE_MEDIUM)
+    }
+}
+
+fn sidebar(s: State, mut v: ui.View<Msg>) {
+    let rail = v.style(ui.Style { bg: .Some(rgb(RAIL)) })
+    v.col("nav", ui.Box { w: .Fixed(208.0), h: .Fill, style: rail, pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
+        v.row("brand", ui.Box { h: .Fixed(68.0), align: .Center, gap: 9.0, pad: ui.Insets.xy(7.0, 0.0) }) { mut v =>
+            v.canvas_static("compass", ui.Size { w: 34.0, h: 34.0 }, compass)
+            label(mut v, "title", "WoWthing", 18.0, WHITE, ui.FACE_SEMIBOLD)
+        }
+        let keys: u64 = 0
+        let last_day: u64 = 0
+        let guilds = Map.new<str, u64>()
+        for c in s.library.rows {
+            if active_key(c, s.now) > 0 { keys += 1 }
+            if recent(c, s.now) { last_day += 1 }
+            let count = guilds.get(c.guild) ?? 0
+            guilds.insert(c.guild.clone(), count + 1)
+        }
+        v.scroll("filters", ui.Box { h: .Fill, gap: 4.0 }) { mut v =>
+            v.row("group", ui.Box { h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                label(mut v, "caption", tr(s, "WARBAND", "BATAILLON"), 10.5, SOFT, ui.FACE_SEMIBOLD)
+            }
+            nav_item(s, mut v, "all", .People, .All, s.library.rows.len())
+            nav_item(s, mut v, "keys", .Key, .Keys, keys)
+            nav_item(s, mut v, "recent", .Time, .Recent, last_day)
+            v.spacer("pad", .Fill, .Fixed(13.0))
+            rule_line(mut v, "line")
+            v.row("guilds", ui.Box { h: .Fixed(42.0), align: .Center, pad: ui.Insets { left: 10.0, top: 10.0 } }) { mut v =>
+                label(mut v, "caption", tr(s, "GUILDS", "GUILDES"), 10.5, SOFT, ui.FACE_SEMIBOLD)
+            }
+            for guild in guilds.keys_view() {
+                if !guild.is_empty() { nav_item(s, mut v, "guild-$guild", .Guild, .Guild(guild.clone()), guilds.get(guild) ?? 0) }
+            }
+            let unguilded = guilds.get("") ?? 0
+            if unguilded > 0 { nav_item(s, mut v, "none", .Guild, .Guild(""), unguilded) }
+        }
+        rule_line(mut v, "source-line")
+        let data = v.style(ui.Style { hover_bg: .Some(rgb(0x202024)), radius: 7.0 })
+        v.row("source", ui.Box { h: .Fixed(72.0), style: data, align: .Center, gap: 10.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.on_click(.Open)
+            icon(mut v, "folder", .Folder, SOFT)
+            v.col("status", ui.Box { gap: 5.0 }) { mut v =>
+                label(mut v, "title", tr(s, "Data source", "Source locale"), 13.0, WHITE, ui.FACE_MEDIUM)
+                let demo = s.library.source.is_empty()
+                let issue = !s.warning.is_empty()
+                let caption = if issue { tr(s, "Check file", "Fichier à vérifier") }
+                    else if demo { tr(s, "Demo data", "Démo") }
+                    else { tr(s, "Auto-sync on", "Suivi actif") }
+                v.row("mode", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                    dot(mut v, "dot", if issue || demo { GOLD } else { MINT }, 6.0)
+                    label(mut v, "status", caption, 12.0, SOFT, ui.FACE_REGULAR)
+                }
+            }
+        }
+    }
+    let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
+    v.rect("rail-divider", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
+}
+
+priv fn action(mut v: ui.View<Msg>, key: str, glyph: Glyph, text: str, primary: bool, move msg: Msg) {
+    let style = v.style(ui.Style {
+        bg: .Some(rgb(if primary { WHITE } else { BG })),
+        hover_bg: .Some(rgb(if primary { 0xd8dbe0 } else { 0x29292e })),
+        border_w: if primary { 0.0 } else { 1.0 }, border: .Some(rgb(LINE)), radius: 7.0
+    })
+    let ink = if primary { RAIL } else { WHITE }
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(33.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style }) { mut v =>
+        icon(mut v, "glyph", glyph, ink)
+        if !text.is_empty() { label(mut v, "label", text, 12.5, ink, ui.FACE_SEMIBOLD) }
+    }
+    v.on_click(move msg)
+}
+
+fn header(s: State, mut v: ui.View<Msg>, side: bool, w: f32) {
+    v.row("top", ui.Box { align: .Center, gap: 10.0, h: .Fixed(64.0), pad: ui.Insets.xy(21.0, 0.0) }) { mut v =>
+        action(mut v, "toggle", .Split, "", false, .Menu)
+        if w > 700.0 {
+            label(mut v, "home", if side { tr(s, "Warband", "Bataillon") } else { "WoWthing" }, 13.0, SOFT, ui.FACE_MEDIUM)
+            label(mut v, "slash", "/", 14.0, 0x62626b, ui.FACE_REGULAR)
+        }
+        let page = if s.importing { tr(s, "Data source", "Source locale") } else { section_title(s, s.section) }
+        cell(mut v, "page", page, .Fill, 13.5, WHITE, ui.FACE_MEDIUM)
+        if !side && s.library.source.is_empty() {
+            label(mut v, "demo", tr(s, "Demo", "Démo"), 12.0, GOLD, ui.FACE_MEDIUM)
+        }
+        button(mut v, "locale", if s.french { "EN" } else { "FR" }, 45.0, false, .Language)
+        if s.importing {
+            button(mut v, "back", tr(s, "Back", "Retour"), 86.0, false, .Cancel)
+        } else {
+            if !s.library.source.is_empty() {
+                action(mut v, "refresh", .Refresh, tr(s, "Refresh", "Actualiser"), false, .Refresh)
+            }
+            action(mut v, "import", .Upload, tr(s, "Import file", "Importer"), true, .Open)
+        }
+    }
+    rule_line(mut v, "header-line")
+}

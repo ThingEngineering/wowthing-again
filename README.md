@@ -1,5 +1,9 @@
 # WoWthing (again)
 
+This fork adds [WoWthing Desktop](apps/desktop/README.md), a local character dashboard for Linux and Windows written in Blood.
+Try the [latest successful Desktop build](https://github.com/HussonAxel/wowthing-again/actions/workflows/desktop.yml)
+or [preview the interface](apps/desktop/docs/dashboard.png). The original web project is documented below.
+
 WoWthing is a web tool to help manage your [World of Warcraft](https://worldofwarcraft.com/en-us/)
 characters. It makes extensive use of:
  

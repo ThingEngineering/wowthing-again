@@ -10,6 +10,7 @@
 *.sqlite*
 *.db*
 *.lua
-!examples/*.lua
+!examples/collector.lua
 *.lua.bak
+*.tar.gz
 /dist/

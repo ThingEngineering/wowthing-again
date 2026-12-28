@@ -74,6 +74,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path "$env:LOCALAPPDATA\WoWthingDesktop\roster.sqlite3")) { throw 'Import failed' }
           Copy-Item ../../LICENSE, README.md, "$env:RUNNER_TEMP\toolchain\THIRD-PARTY-NOTICES.md", "$env:RUNNER_TEMP\toolchain\UNICODE-LICENSE.txt" dist/
+          Copy-Item docs -Recurse -Destination dist/docs
           Copy-Item "$env:RUNNER_TEMP\toolchain\LICENSE" dist/BLOOD-LICENSE.txt
       - name: Build and verify Linux import and rendering
         if: runner.os == 'Linux'
@@ -81,12 +82,13 @@ jobs:
           mkdir dist
           blood --frozen build --dev -o dist/wowthing
           cp /usr/local/lib/libwgpu_native.so ../../LICENSE README.md "$RUNNER_TEMP"/toolchain/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/
+          cp -r docs dist/
           cp "$RUNNER_TEMP/toolchain/LICENSE" dist/BLOOD-LICENSE.txt
           curl -fsSL https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/LICENSE.MIT -o dist/WGPU-LICENSE.txt
           patchelf --set-rpath '$ORIGIN' dist/wowthing
           dist/wowthing --import examples/collector.lua
-          dist/wowthing --demo --headless-render dashboard.png --frames 2
-          test -s dashboard.png
+          dist/wowthing --demo --headless-render "$RUNNER_TEMP/dashboard.png" --frames 2
+          test -s "$RUNNER_TEMP/dashboard.png"
           tar -C dist -czf wowthing-linux-x64.tar.gz .
       - uses: actions/upload-artifact@v4
         with:

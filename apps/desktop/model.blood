@@ -3,6 +3,9 @@ namespace wowthing
 @derive(Copy, Eq)
 enum Sort { Name, Level, Gold, Key, Seen }
 
+@derive(Eq)
+enum Section { All, Keys, Recent, Guild(str) }
+
 struct State {
     library: Library = Library {}
     now: i64 = 0
@@ -12,23 +15,40 @@ struct State {
     sort: Sort = .Seen
     descending: bool = true
     search: str = ""
-    keys_only: bool = false
+    section: Section = .All
+    menu: bool = false
+    french: bool = false
     importing: bool = false
     path: str = ""
     warning: str = ""
     form_error: str = ""
 }
 
+fn tr(s: State, english: str, french: str) -> str {
+    if s.french { french.clone() } else { english.clone() }
+}
+
+fn recent(c: Character, now: i64) -> bool { c.seen > 0 && c.seen >= now - 86400 }
+
+fn in_section(c: Character, which: Section, now: i64) -> bool {
+    match which {
+        .All => true
+        .Keys => active_key(c, now) > 0
+        .Recent => recent(c, now)
+        .Guild(guild) => c.guild == guild
+    }
+}
+
 fn sample(now: i64) -> Library {
     let reset = now + 2 * 86400
     Library { rows: [
-        Character { guid: "Player-1-A4", name: "Elowen", location: "Silvermoon City", hearth: "Dalaran",
+        Character { guid: "Player-1-A6", name: "Elowen", location: "Silvermoon City", hearth: "Dalaran",
             guild: "Frostlight", level: 90, copper: 1384217526, keystone: 12, seen: now - 240, reset, played: 5240000 },
-        Character { guid: "Player-1-3B", name: "Kaelor", location: "Eversong Woods", hearth: "Silvermoon City",
+        Character { guid: "Player-1-30", name: "Kaelor", location: "Eversong Woods", hearth: "Silvermoon City",
             guild: "Frostlight", level: 90, copper: 840297110, keystone: 10, seen: now - 3000, reset, played: 1810000 },
-        Character { guid: "Player-1-CA", name: "Nyxara", location: "Zul'Aman", hearth: "Orgrimmar",
+        Character { guid: "Player-1-C2", name: "Nyxara", location: "Zul'Aman", hearth: "Orgrimmar",
             guild: "After Hours", level: 90, copper: 297914036, keystone: 8, seen: now - 7200, reset, played: 2486000 },
-        Character { guid: "Player-1-ED", name: "Thorin", location: "Ironforge", hearth: "Stormwind City",
+        Character { guid: "Player-1-E6", name: "Thorin", location: "Ironforge", hearth: "Stormwind City",
             level: 87, copper: 161092346, seen: now - 21600, played: 400000 },
         Character { guid: "Player-1-11", name: "Sylvara", location: "Harandar", hearth: "Dornogal",
             guild: "Frostlight", level: 90, copper: 587715047, keystone: 6, seen: now - 92400, reset, played: 3570000 },
@@ -45,20 +65,20 @@ fn active_key(c: Character, now: i64) -> i64 {
     if c.reset > 0 && c.reset <= now { 0 } else { c.keystone }
 }
 
-fn elapsed(seen: i64, now: i64) -> str {
-    if seen == 0 { return "Unknown" }
-    let delta = now - seen
-    if delta < 60 { return "Just now" }
-    if delta < 3600 { return "${delta / 60}m ago" }
-    if delta < 86400 { return "${delta / 3600}h ago" }
-    "${delta / 86400}d ago"
+fn elapsed(s: State, seen: i64) -> str {
+    if seen == 0 { return tr(s, "Unknown", "Inconnu") }
+    let delta = s.now - seen
+    if delta < 60 { return tr(s, "Just now", "À l’instant") }
+    if delta < 3600 { return tr(s, "${delta / 60}m ago", "Il y a ${delta / 60} min") }
+    if delta < 86400 { return tr(s, "${delta / 3600}h ago", "Il y a ${delta / 3600} h") }
+    tr(s, "${delta / 86400}d ago", "Il y a ${delta / 86400} j")
 }
 
-fn grouped(n: i64) -> str {
+fn grouped(s: State, n: i64) -> str {
     let digits = "$n"
     let out = ""
     for i in 0..digits.len() {
-        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(if s.french { " " } else { "," }) }
         out.push(digits[i..i+1])
     }
     move out
@@ -79,7 +99,7 @@ fn filter_rows(mut s: State) {
     let ids = Vec.new<u64>()
     for i in 0..s.library.rows.len() {
         let c = s.library.rows[i]
-        if s.keys_only && active_key(c, s.now) == 0 { continue }
+        if !in_section(c, s.section, s.now) { continue }
         if needle.is_empty() || display_name(c).lower().contains(needle)
             || c.location.lower().contains(needle) || c.guild.lower().contains(needle) {
             ids.push(i)
@@ -94,7 +114,17 @@ fn filter_rows(mut s: State) {
     s.visible = move ids
 }
 
-fn describe(e: ImportError) -> str {
+fn describe(e: ImportError, french: bool) -> str {
+    if french {
+        return match e {
+            .Invalid => "Fichier invalide ou incomplet. Choisissez WoWthing_Collector.lua après déconnexion."
+            .Empty => "Aucun personnage trouvé. Connectez-vous avec l’addon actif, puis déconnectez-vous."
+            .TooLarge => "Le fichier dépasse les limites d’import."
+            .Unreadable => "Lecture impossible. Vérifiez le chemin du fichier et les permissions."
+            .Changed => "Le fichier a changé pendant l’import. Réessayez après la sauvegarde."
+            .Storage => "Impossible de lire ou d’écrire dans la base locale."
+        }
+    }
     match e {
         .Invalid => "Invalid or incomplete file. Choose WoWthing_Collector.lua after logging out."
         .Empty => "No characters found. Log in with Collector enabled, then log out."

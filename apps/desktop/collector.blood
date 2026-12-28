@@ -21,6 +21,7 @@ struct Character {
 @derive(Copy, Eq, Show)
 enum ImportError { Invalid, Empty, TooLarge, Unreadable, Changed, Storage }
 
+@derive(Copy)
 priv struct Reader { pos: u64 = 0 }
 
 priv fn Reader.peek(r: Reader, src: str) -> u8 {
@@ -209,7 +210,8 @@ priv fn Reader.character(mut r: Reader, src: str, move guid: str) -> Character f
 
 fn parse_collector(src: str) -> Vec<Character> fails { ImportError } {
     let r = Reader {}
-    if src.starts_with("﻿") { r.pos = 3 }
+    // UTF-8 byte order mark.
+    if src.len() >= 3 && src.byte(0) == 239 && src.byte(1) == 187 && src.byte(2) == 191 { r.pos = 3 }
     r.space(src)
     if r.word(src)? != "WWTCSaved" { fail .Invalid }
     r.expect(src, '=')?

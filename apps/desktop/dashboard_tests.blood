@@ -1,0 +1,65 @@
+namespace wowthing
+
+test "search, sorting, selection and weekly expiry use the character records" {
+    let now: i64 = 1798243010
+    let s = State { library: sample(now), now, section: .Keys }
+    filter_rows(mut s)
+    assert s.visible.len() == 4
+    s.search = "after HOURS"
+    filter_rows(mut s)
+    assert s.visible.len() == 1 && s.library.rows[s.selected].name == "Nyxara"
+    s.search = ""
+    s.now = now + 2 * 86400
+    filter_rows(mut s)
+    assert s.visible.is_empty()
+    s.section = .All
+    s.sort = .Gold
+    s.descending = false
+    filter_rows(mut s)
+    assert s.library.rows[s.visible[0]].name == "Rime"
+    assert grouped(s, 0) == "0" && grouped(s, 1012345) == "1,012,345"
+    assert elapsed(s, s.now - 3601) == "1h ago"
+    s.section = .Guild("Frostlight")
+    s.french = true
+    filter_rows(mut s)
+    assert s.visible.len() == 3 && grouped(s, 1012345) == "1 012 345"
+    assert elapsed(s, s.now - 3601) == "Il y a 1 h"
+    assert display_name(Character { guid: "Player-1-A" }) == "Player-1-A"
+}
+
+test "the native roster opens import and Escape returns to the same selection" {
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let s = State { library: sample(1798243010), now: 1798243010, selected: 2 }
+        filter_rows(mut s)
+        let scene = ui.Scene.open<Msg>(512, 1120.0, 756.0)
+        let sh = ui.FakeShell {}
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let import_id = ui.key("frame").child("main").child("top").child("import")
+        scene.input_with(mut s, .Activate { id: import_id }, draw, on)
+        assert s.importing
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        scene.input_with(mut s, .Key { key: .Escape }, draw, on)
+        assert !s.importing && s.selected == 2
+    }
+}
+
+test "selecting Mythic+ from the sidebar closes import and clears search" {
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let s = State { library: sample(1798243010), now: 1798243010, search: "Rime", importing: true, french: true }
+        filter_rows(mut s)
+        let scene = ui.Scene.open<Msg>(512, 1220.0, 772.0)
+        let sh = ui.FakeShell {}
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let keys = ui.key("frame").child("nav").child("filters").child("keys")
+        scene.input_with(mut s, .Activate { id: keys }, draw, on)
+        assert !s.importing && s.search.is_empty()
+        assert s.section == .Keys && s.visible.len() == 4
+        assert active_key(s.library.rows[s.selected], s.now) > 0
+    }
+}
+
+test "the profile artwork fits the Blood canvas budget" {
+    let canvas = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, 480.0, 152.0), 0)
+    skyline(mut canvas)
+    assert canvas.dropped() == 0
+}
