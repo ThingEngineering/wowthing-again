@@ -1,0 +1,88 @@
+namespace wowthing
+
+// The site serves these three datasets separately from the roster.
+fn site_history(raw: std.json.Value) -> std.json.Value {
+    let rows = std.buf.new<std.json.Value>()
+    if jget(raw, "goldRaw") is .List { items } {
+        for i in 0..items.len() {
+            let item = std.json.object()
+            item.push("time", element(items.get(i), 0))
+            item.push("entries", column_rows(element(items.get(i), 1), ["accountId", "realmId", "gold"]))
+            rows.push(item.finish())
+        }
+    }
+    let report = std.json.object()
+    report.push("history", .List { items: move rows })
+    report.finish()
+}
+
+fn site_quests(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let result = std.json.object()
+    result.push("account", jget(raw, "account"))
+    let characters = std.json.object()
+    if jget(raw, "characters") is .Object { keys, values } {
+        for i in 0..values.len() {
+            let c = values.get(i)
+            let row = std.json.object()
+            row.push("scannedAt", jget(c, "scannedAt"))
+            row.push("completed", site_deltas(jget(c, "questList"))?)
+            row.push("goldWorldQuests", jget(c, "goldWorldQuests"))
+            let progress = std.json.object()
+            if jget(c, "rawProgressQuests") is .Object { keys: names, values: entries } {
+                for j in 0..entries.len() {
+                    let quest = std.json.object()
+                    let q = entries.get(j)
+                    quest.push("id", element(q, 0))
+                    quest.push("status", element(q, 1))
+                    quest.push("expires", element(q, 2))
+                    quest.push("name", element(q, 3))
+                    quest.push("objectives", column_rows(element(q, 4), ["type", "have", "need", "text"]))
+                    progress.push(names.get(j), quest.finish())
+                }
+            }
+            row.push("progress", progress.finish())
+            characters.push(keys.get(i), row.finish())
+        }
+    }
+    result.push("characters", characters.finish())
+    result.finish()
+}
+
+fn site_achievements(raw: std.json.Value) -> std.json.Value {
+    let report = std.json.object()
+    for key in ["achievements", "accountAddonAchievements", "addonAchievements"] {
+        report.push(key, jget(raw, key))
+    }
+    let criteria = std.json.object()
+    if jget(raw, "rawCriteria") is .List { items } {
+        for i in 0..items.len() {
+            let id = element(items.get(i), 0).as_i64() ?? 0
+            let by_char = std.json.object()
+            if items.get(i) is .List { items: groups } {
+                for j in 1..groups.len() {
+                    if groups.get(j) is .List { items: entries } {
+                        for k in 1..entries.len() {
+                            if entries.get(k).as_i64() is .Some(character) {
+                                by_char.push("$character", entries.get(0))
+                            }
+                        }
+                    }
+                }
+            }
+            criteria.push("$id", by_char.finish())
+        }
+    }
+    report.push("criteriaByCharacter", criteria.finish())
+    let totals = std.json.object()
+    if jget(raw, "statistics") is .Object { keys, values } {
+        for i in 0..values.len() {
+            let total: f64 = 0.0
+            if values.get(i) is .List { items } {
+                for j in 0..items.len() { total += element(items.get(j), 1).as_f64() ?? 0.0 }
+            }
+            totals.push(keys.get(i), std.json.Value.from_f64(total))
+        }
+    }
+    report.push("statistics", totals.finish())
+    report.finish()
+}

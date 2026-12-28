@@ -12,5 +12,7 @@
 *.lua
 !examples/collector.lua
 *.lua.bak
+*.json
+!examples/site.json
 *.tar.gz
 /dist/

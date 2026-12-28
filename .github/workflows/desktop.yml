@@ -76,8 +76,12 @@ jobs:
           $report = (.\dist\wowthing.exe --report all Player-42-0AF1 | Out-String) | ConvertFrom-Json
           if ($report.owners[0].data.items.countByItemId.'5678' -ne 10) { throw 'Inventory mismatch' }
           if ($report.owners[0].data.equipmentV2.s1.itemLevel -ne 271) { throw 'Equipment mismatch' }
+          $site = (.\dist\wowthing.exe --site examples/site.json | Out-String) | ConvertFrom-Json
+          if ($site.account.mountIds[1] -ne 300) { throw 'Site collections mismatch' }
           Copy-Item ../../LICENSE, README.md, "$env:RUNNER_TEMP\toolchain\THIRD-PARTY-NOTICES.md", "$env:RUNNER_TEMP\toolchain\UNICODE-LICENSE.txt" dist/
           Copy-Item docs -Recurse -Destination dist/docs
+          New-Item -ItemType Directory dist/examples | Out-Null
+          Copy-Item examples/collector.lua, examples/site.json dist/examples/
           Copy-Item "$env:RUNNER_TEMP\toolchain\LICENSE" dist/BLOOD-LICENSE.txt
       - name: Build and verify Linux import and rendering
         if: runner.os == 'Linux'
@@ -86,11 +90,14 @@ jobs:
           blood --frozen build --dev -o dist/wowthing
           cp /usr/local/lib/libwgpu_native.so ../../LICENSE README.md "$RUNNER_TEMP"/toolchain/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/
           cp -r docs dist/
+          mkdir dist/examples
+          cp examples/collector.lua examples/site.json dist/examples/
           cp "$RUNNER_TEMP/toolchain/LICENSE" dist/BLOOD-LICENSE.txt
           curl -fsSL https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/LICENSE.MIT -o dist/WGPU-LICENSE.txt
           patchelf --set-rpath '$ORIGIN' dist/wowthing
           dist/wowthing --import examples/collector.lua
           dist/wowthing --report all Player-42-0AF1 | jq -e '.owners[0].data | .items.countByItemId."5678" == 10 and .equipmentV2.s1.itemLevel == 271'
+          dist/wowthing --site examples/site.json | jq -e '.account.mountIds[1] == 300 and .characters[0].data.classId == 8'
           dist/wowthing --demo --headless-render "$RUNNER_TEMP/dashboard.png" --frames 2
           test -s "$RUNNER_TEMP/dashboard.png"
           tar -C dist -czf wowthing-linux-x64.tar.gz .

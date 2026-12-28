@@ -1,0 +1,74 @@
+namespace wowthing
+
+// IDs are the axes present in the site response. Connected realms and
+// localized race slugs require the separate static-data catalogue.
+@derive(std.Json)
+priv struct MatrixCharacter { id: i64, name: str, level: i64 }
+
+@derive(std.Json)
+priv struct MatrixCell {
+    x: i64
+    y: i64
+    count: i64 = 0
+    characters: Vec<MatrixCharacter> = []
+}
+
+priv fn dimensions(row: std.json.Value, axis: str) -> Vec<i64> fails { ImportError } {
+    if axis == "profession" {
+        let ids = Vec.new<i64>()
+        if element(row, 41) is .Object { keys, .. } {
+            for i in 0..keys.len() {
+                let id = literal(keys.get(i))
+                if id > 0 && id != 794 && id != 185 && id != 356 && !ids.contains(id) { ids.push(id) }
+                if ids.len() == 2 { break }
+            }
+        }
+        if ids.is_empty() { ids.push(0) }
+        return move ids
+    }
+    let index: u64 = match axis {
+        "account" => 4
+        "faction" => 11
+        "realm" => 16
+        "class" => 9
+        "gender" => 12
+        "race" => 15
+        _ => fail .Invalid
+    }
+    [element(row, index).as_i64() ?? 0]
+}
+
+fn matrix(data: std.json.Value, x_axis: str, y_axis: str) -> std.json.Value fails { ImportError } {
+    if x_axis == y_axis { fail .Invalid }
+    let cells = Vec.new<MatrixCell>()
+    let index = Map.new<str, u64>()
+    let .List { items } = jget(data, "charactersRaw") else { fail .Invalid }
+    if items.len() > 1024 { fail .TooLarge }
+    for i in 0..items.len() {
+        let row = items.get(i)
+        if !row.is_array() || row.len() != 54 { fail .Invalid }
+        let id = element(row, 0).as_i64() ?? 0
+        let name = element(row, 1).as_str() ?? ""
+        let level = element(row, 6).as_i64() ?? 0
+        let xs = dimensions(row, x_axis)?
+        let ys = dimensions(row, y_axis)?
+        for x in xs {
+            for y in ys {
+                let key = "$x/$y"
+                let n = index.get(key) ?? cells.len()
+                if n == cells.len() {
+                    index.insert(move key, n)
+                    cells.push(MatrixCell { x, y })
+                }
+                cells[n].characters.push(MatrixCharacter { id, name: name.clone(), level })
+                cells[n].count += 1
+            }
+        }
+    }
+    for i in 0..cells.len() { cells[i].characters.sort_by { left, right => right.level.cmp(left.level) } }
+    let result = std.json.object()
+    result.push("xAxis", jtext(x_axis))
+    result.push("yAxis", jtext(y_axis))
+    result.push("cells", std.json.Value.parse(std.json.encode(cells)) catch { _ => fail .Invalid })
+    result.finish()
+}

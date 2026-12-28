@@ -1,0 +1,233 @@
+namespace wowthing
+
+// Saved responses from WoWthing.Web. Site character IDs are internal database
+// keys, not Player GUIDs. Never coalesce these records by name or numeric ID.
+fn element(row: std.json.Value, index: u64) -> std.json.Value { row.at(index) ?? .Null }
+
+fn columns(row: std.json.Value, labels: Vec<str>) -> std.json.Value {
+    let result = std.json.object()
+    if row is .List { items } {
+        for i in 0..std.num.min<u64>(items.len(), labels.len()) {
+            if !labels[i].is_empty() { result.push(labels[i], items.get(i)) }
+        }
+    }
+    result.finish()
+}
+
+fn column_rows(rows: std.json.Value, labels: Vec<str>) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    if rows is .List { items } {
+        for i in 0..items.len() { out.push(columns(items.get(i), labels)) }
+    }
+    .List { items: move out }
+}
+
+priv fn named_fields(data: std.json.Value, labels: Vec<str>, grouped: bool) -> std.json.Value {
+    let out = std.json.object()
+    if data is .Object { keys, values } {
+        for i in 0..values.len() {
+            if grouped { out.push(keys.get(i), column_rows(values.get(i), labels)) }
+            else { out.push(keys.get(i), columns(values.get(i), labels)) }
+        }
+    }
+    out.finish()
+}
+
+fn site_ids(packed: std.json.Value) -> std.json.Value fails { ImportError } {
+    if packed.is_null() { return .Null }
+    let .Some(s) = packed.as_str() else { fail .Invalid }
+    if s.len() > 2_000_000 { fail .TooLarge }
+    let bytes = std.enc.base64_decode_vec(s, .Standard) catch { _ => fail .Invalid }
+    if bytes.len() % 2 != 0 { fail .Invalid }
+    let ids = std.buf.new<std.json.Value>()
+    for i in 0..bytes.len()/2 {
+        ids.push(jint(bytes[i*2].to_i64() + bytes[i*2+1].to_i64() * 256))
+    }
+    .List { items: move ids }
+}
+
+fn site_deltas(data: std.json.Value) -> std.json.Value fails { ImportError } {
+    if data.is_null() { return .Null }
+    let ids = std.buf.new<std.json.Value>()
+    let last: i64 = 0
+    if data is .List { items } {
+        for i in 0..items.len() {
+            let diff = items.get(i).as_i64() ?? -1
+            if diff < 0 || diff > 2_147_483_647 - last { fail .Invalid }
+            last += diff
+            ids.push(jint(last))
+        }
+    } else { fail .Invalid }
+    .List { items: move ids }
+}
+
+priv fn web_items(data: std.json.Value, first: str) -> std.json.Value {
+    column_rows(data, [first.clone(), "containerId", "slot", "itemId", "count", "context",
+        "craftedQuality", "enchantId", "itemLevel", "quality", "suffixId", "bonusIds", "gems"])
+}
+
+priv fn web_vault(weekly: std.json.Value) -> std.json.Value {
+    let obj = std.json.object()
+    obj.push("scannedAt", element(weekly, 7))
+    obj.push("availableRewards", element(weekly, 8))
+    obj.push("generatedRewards", element(weekly, 9))
+    let tracks: [str; 3] = ["dungeons", "raids", "world"]
+    for i in 0..3u64 {
+        let t = std.json.object()
+        t.push("tiers", column_rows(element(weekly, i+10), ["level","tier","progress","threshold","itemLevel","upgradeItemLevel","rewards"]))
+        t.push("activities", column_rows(element(weekly, i+13), ["id","level","amount"]))
+        obj.push(tracks[i], t.finish())
+    }
+    obj.finish()
+}
+
+fn requested(topic: str, section: str) -> bool { topic == "all" || topic == section }
+
+// Keep this order aligned with ApiUserCharacterConverter.Write. Refuse a
+// changed tuple layout rather than reporting fields at the wrong positions.
+priv fn web_character(row: std.json.Value, topic: str, public_data: bool) -> std.json.Value fails { ImportError } {
+    if !row.is_array() || row.len() != 54 || !element(row, 0).is_number() || !element(row, 1).is_str() { fail .Invalid }
+    let out = std.json.object()
+    out.push("siteId", element(row, 0))
+    out.push("name", element(row, 1))
+    out.push("realmId", element(row, 16))
+    let data = std.json.object()
+    if requested(topic, "home") {
+        let labels: Vec<str> = ["", "", "isResting", "isWarMode", "accountId", "activeSpecId", "level",
+            "levelXp", "chromieTime", "classId", "equippedItemLevel", "faction", "gender", "guildId",
+            "playedTotal", "raceId", "", "restedExperience", "gold", "bankTabs", "currentLocation",
+            "hearthLocation", "lastApiModified", "lastSeenAddon", "dailyReset", "weeklyReset"]
+        for i in 0..labels.len() {
+            if labels[i].is_empty() { continue }
+            if public_data && (i == 2 || i == 3 || i == 8 || i == 14 || (i >= 17 && i <= 21) || i == 23) { continue }
+            data.push(labels[i], element(row, i))
+        }
+        let stats = element(row, 53)
+        data.push("attributes", column_rows(element(stats, 0), ["type", "base", "effective"]))
+        data.push("misc", column_rows(element(stats, 1), ["type", "value"]))
+        data.push("ratings", column_rows(element(stats, 2), ["type", "rating", "ratingBonus", "value"]))
+        data.push("specializations", element(row, 52))
+    }
+    if requested(topic, "gear") {
+        data.push("equippedItems", named_fields(element(row, 30), ["context", "craftedQuality", "itemId",
+            "itemLevel", "quality", "bonusIds", "enchantmentIds", "gemIds"], false))
+        data.push("highestItemLevel", element(row, 33))
+    }
+    if requested(topic, "items") { data.push("items", web_items(element(row, 50), "location")) }
+    if requested(topic, "currencies") {
+        data.push("scannedAt", element(row, 26))
+        data.push("transferredAt", element(row, 27))
+        data.push("currencies", column_rows(element(row, 49), ["id", "quantity", "max", "totalEarned",
+            "useTotal", "isWeekly", "thisWeek", "weekMax"]))
+    }
+    let weekly = element(row, 48)
+    if requested(topic, "mythic-plus") {
+        data.push("keystoneScannedAt", element(weekly, 4))
+        data.push("keyMapId", element(weekly, 5))
+        data.push("keyLevel", element(weekly, 6))
+        data.push("profile", element(row, 36))
+        data.push("addon", element(row, 37))
+        data.push("seasons", element(row, 38))
+        data.push("raiderIo", element(row, 45))
+        data.push("weeks", named_fields(element(row, 51), ["mapId", "level", "score", "completed"], true))
+    }
+    if requested(topic, "vault") { data.push("vault", web_vault(weekly)) }
+    if requested(topic, "lockouts") { data.push("lockouts", element(row, 35)) }
+    if requested(topic, "professions") {
+        data.push("professions", element(row, 41))
+        data.push("patronOrders", element(row, 40))
+        data.push("professionCooldowns", element(row, 42))
+        data.push("professionSpecializations", element(row, 43))
+        data.push("professionTraits", element(row, 44))
+    }
+    if requested(topic, "reputations") {
+        data.push("reputations", element(row, 46))
+        data.push("paragons", element(row, 39))
+    }
+    if requested(topic, "progress") {
+        data.push("auras", element(row, 29))
+        data.push("garrisons", element(row, 31))
+        data.push("garrisonTrees", element(row, 32))
+        data.push("knownSpells", element(row, 34))
+        data.push("shadowlands", element(row, 47))
+        data.push("delves", columns(weekly, ["week","gilded","levels","maps"]))
+    }
+    out.push("data", data.finish())
+    out.finish()
+}
+
+priv fn web_account(raw: std.json.Value, topic: str, public_data: bool) -> std.json.Value fails { ImportError } {
+    let obj = std.json.object()
+    if requested(topic, "home") {
+        for key in ["honorCurrent", "honorLevel", "honorMax", "currentPeriod", "lastApiCheck"] {
+            obj.push(key, jget(raw, key))
+        }
+        obj.push("guilds", column_rows(jget(raw, "guildsRaw"), ["id", "realmId", "name", "slug"]))
+    }
+    if requested(topic, "items") && !public_data {
+        obj.push("warbankGold", jget(raw, "warbankGold"))
+        obj.push("warbankScannedAt", jget(raw, "warbankScannedAt"))
+        obj.push("warbankItems", web_items(jget(raw, "rawWarbankItems"), "region"))
+        obj.push("guildBanks", column_rows(jget(raw, "guildsRaw"), ["id", "realmId", "name", "slug", "items"]))
+    }
+    if requested(topic, "collections") {
+        obj.push("mountIds", site_ids(jget(raw, "mountsPacked"))?)
+        obj.push("toyIds", site_ids(jget(raw, "toysPacked"))?)
+        obj.push("petsBySpecies", named_fields(jget(raw, "petsRaw"), ["level", "quality", "breedId"], true))
+        obj.push("heirlooms", jget(raw, "heirlooms"))
+        obj.push("illusionIds", jget(raw, "illusionIds"))
+    }
+    if requested(topic, "appearances") {
+        obj.push("appearanceIds", site_deltas(jget(raw, "rawAppearanceIds"))?)
+        let by_modifier = std.json.object()
+        if jget(raw, "rawAppearanceSources") is .Object { keys, values } {
+            for i in 0..values.len() { by_modifier.push(keys.get(i), site_deltas(values.get(i))?) }
+        }
+        obj.push("itemIdsByModifier", by_modifier.finish())
+    }
+    if requested(topic, "housing") {
+        obj.push("decor", named_fields(jget(raw, "decor"), ["available", "placed"], false))
+    }
+    if requested(topic, "reputations") {
+        obj.push("reputations", jget(raw, "reputations"))
+        obj.push("paragons", jget(raw, "paragons"))
+    }
+    if requested(topic, "world-quests") { obj.push("globalDailies", jget(raw, "globalDailies")) }
+    if requested(topic, "mythic-plus") { obj.push("raiderIoScoreTiers", jget(raw, "raiderIoScoreTiers")) }
+    obj.finish()
+}
+
+fn site_report(raw: std.json.Value, topic: str) -> std.json.Value fails { ImportError } {
+    if !topics().contains(topic) || topic == "black-market" { fail .Invalid }
+    if jget(raw, "goldRaw").is_array() && requested(topic, "history") { return site_history(raw) }
+    if jget(raw, "characters").is_object() && requested(topic, "quests") { return site_quests(raw)? }
+    if jget(raw, "achievements").is_object() && requested(topic, "achievements") { return site_achievements(raw) }
+    if topic == "history" || topic == "quests" || topic == "achievements" { fail .Invalid }
+    let data = std.json.object()
+    let public_data = jget(raw, "public").as_bool() ?? false
+    data.push("source", jtext("WoWthing Web"))
+    data.push("public", jbool(public_data))
+    data.push("topic", jtext(topic))
+    let chars = std.buf.new<std.json.Value>()
+    if jget(raw, "charactersRaw") is .List { items } {
+        if items.len() > 1024 { fail .TooLarge }
+        for i in 0..items.len() { chars.push(web_character(items.get(i), topic, public_data)?) }
+    } else { fail .Invalid }
+    data.push("characters", .List { items: move chars })
+    data.push("account", web_account(raw, topic, public_data)?)
+    data.finish()
+}
+
+struct SiteQuery {
+    topic: str = "all"
+    x: str = "class"
+    y: str = "race"
+}
+
+fn site_file(path: str, query: SiteQuery) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let _ = last_change(path)?
+    let bytes = std.sys.Fs.read_regular_bounded(path, 64 * 1024 * 1024) catch { _ => fail .Unreadable }
+    let data = std.json.Value.parse_bytes(bytes) catch { _ => fail .Invalid }
+    if query.topic == "matrix" { return matrix(data, query.x, query.y)? }
+    site_report(data, query.topic)?
+}

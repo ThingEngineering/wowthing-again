@@ -1,6 +1,6 @@
 namespace wowthing
 
-priv fn at_path(obj: std.json.Value, path: str) -> std.json.Value {
+fn at_path(obj: std.json.Value, path: str) -> std.json.Value {
     let v = obj.clone()
     for part in path.split("/") {
         if v.is_array() { v = v.at(std.num.parse_u64(part) ?? 0) ?? .Null }

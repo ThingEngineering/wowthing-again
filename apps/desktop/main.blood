@@ -117,23 +117,39 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
     move s
 }
 
+priv fn print_report(data: std.json.Value) -> u8 needs { std.sys.Stdio } {
+    let json = std.json.encode_pretty(data)
+    std.sys.Stdio.write_out("$json\n") catch { _ => { std.sys.Stdio.eprintln("Cannot write report."); return 1 } }
+    0
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if !args.is_empty() && args[0] == "--site" {
+            let axes = args.len() == 5 && args[2] == "matrix"
+            if args.len() < 2 || (args.len() > 3 && !axes) { std.sys.Stdio.eprintln("Usage: wowthing --site PATH [TOPIC | matrix X Y]"); return 1 }
+            let query = SiteQuery {}
+            if args.len() >= 3 { query.topic = args[2].clone() }
+            if axes { query.x = args[3].clone(); query.y = args[4].clone() }
+            let data = site_file(args[1], query) catch { err => {
+                std.sys.Stdio.eprintln("Cannot read the WoWthing Web JSON for '${query.topic}' ($err). Use a saved user, history, quest or achievement response.")
+                return 1
+            } }
+            return print_report(data)
+        }
         if !args.is_empty() && (args[0] == "--help" || args[0] == "--report") {
             if args[0] == "--help" || args.len() < 2 || args.len() > 3 || !topics().contains(args[1]) {
                 let names = std.text.join(topics(), ", ")
-                std.sys.Stdio.eprintln("wowthing [PATH] [--fr|--en] [--demo]\nwowthing --import PATH\nwowthing --report TOPIC [NAME|GUID|ACCOUNT]\nTopics: $names")
+                std.sys.Stdio.eprintln("wowthing [PATH] [--fr|--en] [--demo]\nwowthing --import PATH\nwowthing --report TOPIC [NAME|GUID|ACCOUNT]\nwowthing --site PATH [TOPIC | matrix X Y]\nTopics: $names")
                 return if args[0] == "--help" { 0 } else { 1 }
             }
             let filter = if args.len() == 3 { args[2].clone() } else { "" }
             let result = report(database_path(), args[1], filter, clock_seconds()) catch {
                 err => { std.sys.Stdio.eprintln(describe(err, false)); return 1 }
             }
-            if jget(result, "owners").len() == 0 { std.sys.Stdio.eprintln("No matching characters."); return 1 }
-            let json = std.json.encode_pretty(result)
-            std.sys.Stdio.write_out("$json\n") catch { _ => { std.sys.Stdio.eprintln("Cannot write report."); return 1 } }
-            return 0
+            if result.get_view("owners") is .Some(owners) && owners.len() == 0 { std.sys.Stdio.eprintln("No matching characters."); return 1 }
+            return print_report(result)
         }
         if !args.is_empty() && args[0] == "--import" {
             if args.len() != 2 { std.sys.Stdio.eprintln("Usage: wowthing --import PATH"); return 1 }
