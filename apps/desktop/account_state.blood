@@ -11,6 +11,8 @@ struct AccountState {
     mounts: Ownership = Ownership {}
     pets: Ownership = Ownership {}
     toys: Ownership = Ownership {}
+    // Battle.net lists toys by toy ID, the catalog by the item that teaches them.
+    toyItems: Map<i64, i64> = Map.new<i64, i64>()
     heirlooms: Ownership = Ownership {}
     illusions: Ownership = Ownership {}
     appearances: Ownership = Ownership {}
@@ -60,6 +62,13 @@ fn load_account_state(root: str, area: str, now: i64) -> AccountState
     let st = AccountState { area: area.clone(), locale: cat.locale.clone(), folder: folder.clone(), settings }
     let items_opt: Option<Vec<ItemDef>> = try catalog_items(folder)
     let items = items_opt ?? Vec.new<ItemDef>()
+    let toy_rows: Option<std.json.Value> = try catalog_rows(folder, "toys")
+    if toy_rows is .Some(rows) && rows is .List { items: toys } {
+        for i in 0..toys.len() {
+            let iid = number(toys.get(i), "itemId")
+            if iid > 0 { st.toyItems.insert(iid, number(toys.get(i), "id")) }
+        }
+    }
 
     // 1. Battle.net account collections (mounts, pets, toys, heirlooms, appearances).
     let bnet_opt: Option<std.json.Value> = try bnet_cache(root, area)
@@ -233,6 +242,13 @@ fn load_account_state(root: str, area: str, now: i64) -> AccountState
     move st
 }
 
+// Accepts the item that teaches the toy or the toy's own ID.
+fn toy_state(st: AccountState, id: i64) -> str {
+    let named = st.toyItems.get(id) ?? id
+    if st.toys.ids.contains(id) { return "owned" }
+    owned_state(st.toys, named)
+}
+
 @derive(Copy)
 struct RewardCheck {
     rewardType: i64
@@ -248,7 +264,7 @@ fn reward_ownership_status(st: AccountState, chk: RewardCheck, items: Vec<ItemDe
         1 => owned_state(st.pets, chk.id)
         2 => owned_state(st.mounts, chk.id)
         3 | 101 | 102 => if chk.id > 0 && st.completedQuests.contains(chk.id) { "owned" } else { "missing" }
-        4 => owned_state(st.toys, chk.id)
+        4 => toy_state(st, chk.id)
         8 => if chk.id > 0 && st.achievements.contains(chk.id) { "owned" } else { "missing" }
         10 => owned_state(st.illusions, chk.id)
         14 => if chk.id > 0 && st.knownRecipes.contains(chk.id) { "owned" } else { "missing" }

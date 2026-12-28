@@ -103,6 +103,8 @@ jobs:
           if ($dataSt.catalog.loadedCount -ne 10 -or $dataSt.auctions.marketCount -ne 1) { throw 'Data status mismatch' }
           $evOut = (.\dist\wowthing.exe --everything eu | Out-String) | ConvertFrom-Json
           if ($evOut.sections.mounts.total -lt 1) { throw 'Everything summary mismatch' }
+          $near = (.\dist\wowthing.exe --opportunities eu | Out-String) | ConvertFrom-Json
+          if ($near.ready[0] -ne 1 -or $near.purses[0].offers[0].name -ne 'Example Griffon') { throw 'Opportunities mismatch' }
           $jrnOut = (.\dist\wowthing.exe --journal eu summary | Out-String) | ConvertFrom-Json
           if ($jrnOut.tiers.Count -lt 1) { throw 'Journal eval mismatch' }
           $achOut = (.\dist\wowthing.exe --achievements eu summary | Out-String) | ConvertFrom-Json
@@ -173,6 +175,7 @@ jobs:
           dist/wowthing --settings set locale frFR | jq -e '.locale == "frFR"'
           dist/wowthing --data-status | jq -e '.catalog.loadedCount == 10 and .auctions.marketCount == 1 and .collector.characters == 2'
           dist/wowthing --everything eu | jq -e '.sections.mounts.total >= 1 and .sections.sets.total >= 1'
+          dist/wowthing --opportunities eu | jq -e '.ready[0] == 1 and .purses[0].offers[0].name == "Example Griffon" and .picks[0].part == "offer"'
           dist/wowthing --journal eu summary | jq -e '(.tiers | length) >= 1'
           dist/wowthing --achievements eu summary | jq -e '(.categories | length) >= 1'
           dist/wowthing --auctions-missing eu all | jq -e '.cachedMarkets >= 1'
@@ -198,7 +201,7 @@ jobs:
           dist/wowthing --collection pets owned --bnet eu | jq -e '.locale == "enUS" and .collections[0].results[0].copies == 2'
           dist/wowthing --demo --headless-render "$RUNNER_TEMP/dashboard.png" --frames 2
           test -s "$RUNNER_TEMP/dashboard.png"
-          for page in dashboard roster gear tasks sets matrix collections world vendors professions achievements inventory auctions settings sync search; do
+          for page in dashboard opportunities near-sets tokens raid-tokens currencies renown roster gear tasks sets matrix collections world vendors professions achievements inventory auctions settings sync search; do
             dist/wowthing --page "$page" --headless-render "$RUNNER_TEMP/$page.png" --frames 2
             test -s "$RUNNER_TEMP/$page.png"
           done

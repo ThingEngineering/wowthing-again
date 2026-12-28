@@ -1,0 +1,355 @@
+namespace wowthing
+
+// Two characters and a small catalog where every figure can be checked by hand:
+// a mage and an evoker each one mythic piece short of a set, tokens in bags,
+// currencies that travel or not, and reputations on both sides of a step.
+
+// One item: ID, name, class mask and slot, all but the ID by position.
+@derive(Copy)
+priv struct FakeItem { id: i64, name: i64, mask: i64 = 0, kind: i64 = 9 }
+
+priv fn packed_items(rows: Vec<FakeItem>) -> str {
+    let out = Vec.new<str>()
+    let last: i64 = 0
+    for r in rows {
+        let look = r.id * 10
+        // Armour comes in four variants: normal, heroic, mythic and raid finder.
+        let looks = if r.kind < 9 { "$look,0,${look + 1},1,${look + 3},3,${look + 4},4" } else if r.kind == 10 { "$look,0" } else { "" }
+        out.push("[${r.id - last},${r.name},${r.mask},0,${r.kind},4,0,0,9,200,0,0,[],[$looks]]")
+        last = r.id
+    }
+    std.text.join(out, ",")
+}
+
+priv fn boss_loot() -> str {
+    let out = Vec.new<str>()
+    for (first, mask) in [(100i64, 128i64), (110i64, 4096i64)] {
+        for id in first..first + 5 {
+            let look = id * 10
+            out.push("[6,$id,4,4,1,$mask,[[$look,0,[14]],[${look + 1},1,[15]],[${look + 3},3,[16]],[${look + 4},4,[17]]]]")
+        }
+    }
+    std.text.join(out, ",")
+}
+
+priv fn write_hunt_catalog(cat: str) needs { std.sys.Fs } fails { std.sys.IoError, ImportError } {
+    std.sys.Fs.make_dir_all(cat)?
+    std.sys.write_text("$cat/static.json", r#"{
+        "rawRealms":[[1621,3,1302,"Archimonde","archimonde","frFR","Archimonde"]],
+        "rawMounts":[[10,0,100,"Destrier",[5010]],[11,0,101,"Griffon",[5011]],[12,0,102,"Loup",[5012]],[13,0,103,"Kodo",[5013]],
+            [14,0,104,"Talbuk",[5014]],[15,0,105,"Aile-tempête",[5015]],[16,0,106,"Drake",[5016]]],
+        "rawPets":[[47,0,0,1,200,300,"Chaton",[5047]],[48,0,0,1,201,301,"Chiot",[5048]],[49,0,0,1,202,302,"Faon",[5049]]],
+        "rawToys":[[301,0,5301,"Tambour"],[302,0,5302,"Sifflet"]],
+        "rawCurrencies":[[3000,0,0,0,0,0,0,50,"Marne",""],[3001,0,0,0,0,0,0,0,"Éclat",""],[2032,0,8,0,0,0,0,0,"Ducat",""],[3465,0,0,0,0,0,0,0,"Catalyseur",""]],
+        "rawReputations":[[2600,8,0,0,0,0,0,0,false,"Tribu",[],[42000]],[2601,11,0,0,0,0,0,3900,true,"Singularité",[],[2500]],[2603,8,0,0,0,0,0,0,false,"Garde",[],[42000]]],
+        "reputationTiers":{"0":{"names":["Amical","Honoré","Révéré","Exalté"],"minValues":[3000,9000,21000,42000]}},
+        "instancesRaw":[[1200,9,"Vieux raid","VR"],[1320,11,"Raid du moment","RM"]],
+        "heirlooms":[],"illusions":{},"characterClasses":{},"characterRaces":{},"rawCampaigns":[],"rawQuestLines":[],
+        "rawTransmogSets":[
+            [800,"Arsenal",0,0,0,[[0,300,1]]],
+            [901,"Atours",128,0,50,[[0,10000100,1,1,1,1]]],[900,"Atours",128,0,50,[[4,10000100,1,1,1,1]]],
+            [902,"Atours",128,0,50,[[1,10000100,1,1,1,1]]],[903,"Atours",128,0,50,[[3,10000100,1,1,1,1]]],
+            [911,"Écailles",4096,0,51,[[0,10000110,1,1,1,1]]],[910,"Écailles",4096,0,51,[[4,10000110,1,1,1,1]]],
+            [912,"Écailles",4096,0,51,[[1,10000110,1,1,1,1]]],[913,"Écailles",4096,0,51,[[3,10000110,1,1,1,1]]],
+            [920,"Veille",128,0,52,[[0,10000130,1,1,1,1]]],[921,"Veille",128,0,52,[[3,10000130,1,1,1,1]]],
+            [930,"Arène",128,16,53,[[0,10000100,1,1,1,1]]],[931,"Commun",0,0,54,[[0,10000100,1,1,1,1]]]
+        ]
+    }"#)?
+    let rows = Vec.new<FakeItem>()
+    for i in 0..5i64 { rows.push(FakeItem { id: 100 + i, name: 0, mask: 1, kind: i }) }
+    for i in 0..5i64 { rows.push(FakeItem { id: 110 + i, name: 0, mask: 2, kind: i }) }
+    rows.push(FakeItem { id: 120, name: 1, mask: 3 })
+    rows.push(FakeItem { id: 121, name: 2, mask: 3 })
+    rows.push(FakeItem { id: 130, name: 0, mask: 1, kind: 0 })
+    for i in 1..5i64 { rows.push(FakeItem { id: 130 + i, name: 0, mask: 1, kind: 4 + i }) }
+    rows.push(FakeItem { id: 210, name: 3 })
+    rows.push(FakeItem { id: 300, name: 4, kind: 10 })
+    rows.push(FakeItem { id: 301, name: 0, kind: 10 })
+    rows.push(FakeItem { id: 310, name: 5 })
+    for id in 5010..5017i64 { rows.push(FakeItem { id, name: 6 }) }
+    for id in 5047..5050i64 { rows.push(FakeItem { id, name: 6 }) }
+    rows.push(FakeItem { id: 5301, name: 7 })
+    rows.push(FakeItem { id: 5302, name: 8 })
+    rows.push(FakeItem { id: 270914, name: 9, mask: 1 })
+    let kinds = "[4,1,1],[4,1,3],[4,1,20],[4,1,10],[4,1,7],[4,1,6],[4,1,9],[4,1,8],[4,1,16],[15,0,0],[4,1,5]"
+    let raw_item = std.text.join([
+        r#"{"names":["Pièce","Jeton de tête","Jeton de torse","Fragment","Tunique","Arsenal","Selle","Tambour","Sifflet","Effigie"],"#,
+        r#""classMasks":[0,128,4096,4224],"itemConversionEntries":{"13":[130,131,132,133,134]},"teachesTransmog":{"310":800},"#,
+        r#""classIdSubclassIdInventoryTypes":["#, kinds, r#"],"rawItems":["#, packed_items(rows), "]}",
+    ], "")
+    std.sys.write_text("$cat/item.json", raw_item)?
+    write_item_index(cat, raw_item)?
+    std.sys.write_text("$cat/journal.json", std.text.join([
+        r#"{"itemExpansion":{"120":[100,110],"121":[102,112]},"tiers":[null,{"id":503,"name":"Dragonflight","slug":"dragonflight","instances":["#,
+        r#"{"id":1200,"name":"Vieux raid","slug":"vieux-raid","encountersRaw":[[2800,0,"Boss Un",[["Armor",["#, boss_loot(), r#"]]]]]}]},"#,
+        r#"{"id":516,"name":"Midnight","slug":"midnight","instances":[{"id":1320,"name":"Raid du moment","slug":"raid","encountersRaw":[[2887,0,"Boss Deux",[]]]}]}]}"#,
+    ], ""))?
+    std.sys.write_text("$cat/manual.json", r#"{
+        "progressSets":[],"rawZoneMapSets":[],
+        "rawReputationSets":[["Legion",["Legion",[["both",2600,"icon","Tribu",[[2,15]]]]]]],
+        "rawSharedVendors":[
+            [1,"Naleidea",[],{"11-midnight/silver_city":[["50","50"]]},[
+                [10,2,0,4,0,[[0,1]]],[11,2,0,4,0,[[3000,1300]]],[12,2,0,4,0,[[3001,100]]],[13,2,0,4,0,[[3001,1000]]],
+                [5014,9,0,4,0,[[0,100]],[2600,4]],[5016,9,0,4,0,[[0,100]],[2603,4]],
+                [48,1,0,3,0,[[1000210,5]]],[5301,4,0,3,0,[[0,1]]],[5302,4,0,3,0,[[0,400]]],
+                [310,100,0,3,0,[[2032,10]]],[300,5,0,3,4096,[[0,1]]]
+            ],[]]
+        ]
+    }"#)?
+    std.sys.write_text("$cat/db.json", r#"{
+        "mapsById":{"7":"11-midnight/void_storm"},"requirementsById":{"1":"reputation 2601 renown-10"},"tagsById":{},
+        "rawThings":[[6,900,0,0,0,0,0,0,"Ennis",0,[1],[],[[7,[]]],[[2,49,0,0,[],0,[[3001,10]]]],[]]]
+    }"#)?
+}
+
+priv fn write_hunt_fixture(root: str) needs { std.sys.Host } fails { std.sys.IoError, ImportError } {
+    write_hunt_catalog("$root/catalog/v1-1")?
+    std.sys.Fs.make_dir_all("$root/bnet")?
+    std.sys.write_text("$root/catalog/active.json", r#"{"locale":"frFR","generation":1}"#)?
+    std.sys.write_text("$root/bnet/eu.json", r#"{"source":"Battle.net","region":"eu","importedAt":1798450000,"characters":[],"account":{
+        "mountIds":[10],"toyIds":[301],"heirlooms":{},"petsBySpecies":{"47":[{"level":25,"quality":"RARE","breedId":3}]},
+        "appearanceIds":[1003,1013,1033,1043, 1104,1114,1124,1134,1144, 1110,1120, 1101,1111,1121,1131,1141, 1113,1123,1133,1143,
+            1300,1320,1330,1340, 1323,1333,1343, 3010]
+    }}"#)?
+    std.sys.write_text("$root/collector.lua", """
+        WWTCSaved = {
+            reputations = { "2601:24000" },
+            warbank = { copper = 1000000, items = { b13 = { s1 = "3:210:0:0:1:1:0:::" } } },
+            chars = {
+                ["Player-1302-0AAA"] = {
+                    lastSeen = 1798450500, level = 90, copper = 5000000, weeklyReset = 1798603199,
+                    currencies = { [3000] = "600:0:0:0:0:0:600", [3001] = "80:0:0:0:0:0:80", [2032] = "50:0:0:0:0:0:50", [3465] = "3:0:0:0:0:0:3" },
+                    equipmentV2 = { s1 = "1:100:0:0:271:4:0::::0:0" },
+                    items = { b0 = {
+                        s1 = "1:120:6:0:1:4:0::::1:5", s2 = "1:120:3:0:1:4:0::::1:6",
+                        s3 = "1:121:6:0:1:4:0::::1:6", s4 = "2:210:0:0:1:1:0::::1:6"
+                    } }
+                },
+                ["Player-1302-0BBB"] = {
+                    lastSeen = 1798450500, level = 80, copper = 0, weeklyReset = 1798603199,
+                    currencies = { [3000] = "1000:0:0:0:0:0:1000", [3001] = "20:0:0:0:0:0:20" },
+                    equipmentV2 = { s1 = "1:110:0:0:271:4:0::::0:0" },
+                    reputationsV2 = { "2600:41000", "2603:42000" }, paragons = { [2600] = "19500:10000:0" }
+                }
+            }
+        }
+        """)?
+}
+
+// An empty state means the offer is not listed.
+priv fn deal_named(r: HuntReport, name: str) -> HuntOffer {
+    for p in r.purses { for o in p.offers { if o.name == name { return o.clone() } } }
+    HuntOffer { kind: "", id: 0, state: "" }
+}
+
+priv fn set_named(r: HuntReport, name: str) -> HuntSet {
+    for s in r.sets { if s.name == name { return s.clone() } }
+    HuntSet { name: "", classId: 0, raidId: 0 }
+}
+
+priv fn rank(level: i64, owned: i64, total: i64, gain: i64) -> HuntRank { HuntRank { level, setId: level, owned, total, gain } }
+
+test "classes, difficulties and shares are read from the game's numbers" {
+    assert class_bit(1) == 1 && class_bit(8) == 128 && lone_class(128) == 8 && lone_class(4096) == 13
+    // Several classes, or none, name nobody.
+    assert lone_class(4224) == 0 && lone_class(0) == 0
+    assert context_level(4) == 1 && context_level(3) == 2 && context_level(5) == 3 && context_level(6) == 4 && context_level(99) == 0
+    assert level_modifier(1) == 4 && level_modifier(2) == 0 && level_modifier(3) == 1 && level_modifier(4) == 3
+    assert part_of(80, 100) == 800 && part_of(120, 100) == 1000 && part_of(-5, 100) == 0 && part_of(0, 0) == 1000
+    assert map_title("11-midnight/silver_city") == "Silver City" && map_title("dalaran") == "Dalaran"
+}
+
+test "the difficulty to aim for is the nearest one that unlocks the most" {
+    let set = HuntSet { name: "", classId: 8, raidId: 1, ranks: [rank(1, 2, 9, 7), rank(2, 1, 9, 15), rank(3, 3, 9, 21), rank(4, 7, 9, 23)] }
+    choose_rank(mut set)
+    assert set.near && set.best == 3
+    // One piece left in normal beats a far mythic, however much it unlocks.
+    let low = HuntSet { name: "", classId: 8, raidId: 1, ranks: [rank(2, 8, 9, 1), rank(4, 0, 9, 10)] }
+    choose_rank(mut low)
+    assert low.near && low.best == 0
+    let far = HuntSet { name: "", classId: 8, raidId: 1, ranks: [rank(1, 0, 9, 9), rank(4, 3, 9, 15)] }
+    choose_rank(mut far)
+    assert !far.near && far.best == 1
+    // A finished difficulty is never the goal.
+    let done = HuntSet { name: "", classId: 8, raidId: 1, ranks: [rank(1, 0, 9, 9), rank(4, 9, 9, 9)] }
+    choose_rank(mut done)
+    assert !done.near && done.best == 0
+}
+
+test "sets count the pieces left and what the whole cascade unlocks" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-sets-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_hunt_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r = hunt_report(root, "eu", 1798450600)?
+        assert r.looksKnown && r.mountsKnown && r.petsKnown && r.toysKnown
+        // Worn class pieces reveal both classes without Battle.net.
+        assert r.characters == 2 && r.classed == 2
+        // Arena sets and sets open to every class are left out.
+        assert r.sets.len() == 3 && r.nearSets == 3
+
+        let mage = set_named(r, "Atours")
+        assert mage.classId == 8 && mage.raidId == 1200 && mage.who.len() == 1 && mage.who[0] == "#0AAA"
+        let top = mage.ranks[mage.best.to_u64()]
+        assert mage.ranks.len() == 4 && mage.ranks[0].level == 1 && top.level == 4 && top.owned == 4 && top.total == 5
+        // One mythic piece also brings the fifteen of the lower difficulties.
+        assert top.gain == 16 && mage.ranks[0].gain == 5
+        assert top.missing.len() == 1 && top.missing[0].itemId == 102 && top.missing[0].slot == 5
+        assert top.missing[0].via == "token" && top.missing[0].boss == "Boss Un"
+
+        let evoker = set_named(r, "Écailles")
+        assert evoker.classId == 13 && evoker.ranks[evoker.best.to_u64()].gain == 4
+
+        // Pieces of the season the journal does not list: token boss and Catalyst.
+        let fresh = set_named(r, "Veille")
+        let aim = fresh.ranks[fresh.best.to_u64()]
+        assert fresh.raidId == 1320 && fresh.charges == 3 && aim.level == 4 && aim.gain == 3
+        assert aim.missing[0].via == "token" && aim.missing[0].boss == "Boss Deux" && aim.missing[1].via == "catalyst"
+
+        assert r.raids.len() == 2 && r.raids[0].id == 1320 && !r.raids[0].legacy && r.raids[1].legacy && r.raids[1].near == 2
+    }
+}
+
+test "tokens go to the class that gains the most and respect who may use them" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-tokens-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_hunt_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r = hunt_report(root, "eu", 1798450600)?
+        assert r.tokens.len() == 3 && r.usefulTokens == 3
+        // The chest token ends the mage set: sixteen appearances.
+        let chest = r.tokens[0]
+        assert chest.itemId == 121 && chest.level == 4 && !chest.free && chest.raidId == 1200
+        assert chest.uses.len() == 1 && chest.uses[0].classId == 8 && chest.uses[0].gain == 16 && chest.uses[0].who[0] == "#0AAA"
+        // Bound to the warband, the head token can reach the evoker.
+        let head = r.tokens[1]
+        assert head.itemId == 120 && head.free && head.holder == "#0AAA" && head.uses.len() == 1
+        assert head.uses[0].classId == 13 && head.uses[0].gain == 4 && head.uses[0].who[0] == "#0BBB"
+        // The soulbound one stays with the mage, though the evoker misses it too.
+        let own = r.tokens[2]
+        assert own.level == 2 && !own.free && own.uses.len() == 1 && own.uses[0].classId == 8 && own.uses[0].gain == 1
+
+        let seen: i64 = 0
+        for d in r.drops {
+            if d.itemId == 120 {
+                seen += 1
+                assert d.raidId == 1200 && d.boss == "Boss Un" && d.slot == 1 && d.needs.len() == 2
+                for n in d.needs {
+                    if n.classId == 8 { assert n.levels.len() == 3 && !n.levels.contains(4) }
+                    else { assert n.classId == 13 && n.levels.len() == 2 && n.levels.contains(2) && n.levels.contains(4) }
+                }
+            }
+            if d.itemId == 270914 {
+                seen += 1
+                assert d.raidId == 1320 && d.boss == "Boss Deux" && d.needs.len() == 1 && !d.needs[0].levels.contains(2)
+            }
+        }
+        assert seen == 2
+
+        // The advice names the tokens and not the raids they make useless.
+        assert r.picks[0].part == "token" && r.picks[0].at == 0
+        for p in r.picks { if p.part == "set" { assert r.sets[p.at.to_u64()].name == "Veille" } }
+    }
+}
+
+test "currencies, items and gold are weighed against what is still missing" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-shop-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_hunt_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r = hunt_report(root, "eu", 1798450600)?
+        // Half of a transferable currency survives the trip: 1000 + 600 / 2.
+        let griffon = deal_named(r, "Griffon")
+        assert griffon.state == "ready" && griffon.sure && griffon.who == "#0BBB" && griffon.prices[0].have == 1300
+        assert griffon.vendor == "Naleidea" && griffon.place == "Silver City"
+        // 80 + 20 held by two characters do not add up when nothing can be sent.
+        let wolf = deal_named(r, "Loup")
+        assert wolf.state == "near" && wolf.part == 800 && wolf.who == "#0AAA"
+        // Too far, or already owned.
+        assert deal_named(r, "Kodo").state.is_empty() && deal_named(r, "Destrier").state.is_empty()
+        // Three in the warband bank and two bound to the mage.
+        let puppy = deal_named(r, "Chiot")
+        assert puppy.state == "ready" && puppy.who == "#0AAA" && puppy.prices[0].id == 1000210 && puppy.prices[0].have == 5
+        // Gold is shared by everyone, warband bank included.
+        let whistle = deal_named(r, "Sifflet")
+        assert whistle.kind == "toys" && whistle.state == "ready" && whistle.sure && whistle.prices[0].have == 600
+        // Battle.net names toy 301, the vendor sells item 5301: the same toy, already owned.
+        assert deal_named(r, "Tambour").state.is_empty()
+        // Only the evoker may buy it.
+        let tunic = deal_named(r, "Tunique")
+        assert tunic.classId == 13 && tunic.who == "#0BBB"
+        // The Trading Post changes its stock: affordable is not enough.
+        let set = deal_named(r, "Arsenal")
+        assert set.state == "ready" && !set.sure && set.note == "trading-post" && set.gain == 1
+        let ready: Vec<i64> = [2, 1, 1, 0, 0, 0, 1]
+        let unsure: Vec<i64> = [0, 0, 0, 1, 0, 0, 0]
+        assert r.ready == ready && r.unsure == unsure
+    }
+}
+
+test "reputations open rewards, or tell how far the next step is" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-rep-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_hunt_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r = hunt_report(root, "eu", 1798450600)?
+        // Exalted with one character: that one buys the mount.
+        let drake = deal_named(r, "Drake")
+        assert drake.state == "ready" && drake.who == "#0BBB" && drake.standings[0].level == 4 && drake.standings[0].name == "Garde"
+        let talbuk = deal_named(r, "Talbuk")
+        assert talbuk.state == "near" && talbuk.part == 976
+        // Renown is shared, so either character may go.
+        let fawn = deal_named(r, "Faon")
+        assert fawn.state == "near" && fawn.standings[0].level == 110 && fawn.standings[0].need == 25000 && fawn.place == "Void Storm"
+
+        assert r.factions.len() == 3
+        assert r.factions[0].name == "Tribu" && r.factions[0].who == "#0BBB" && r.factions[0].need - r.factions[0].have == 1000
+        assert r.factions[1].name == "Singularité" && r.factions[1].shared && r.factions[1].who.is_empty() && r.factions[1].level == 110 && r.factions[1].behind == 1
+        assert r.factions[2].name == "Garde" && r.factions[2].need == 0 && r.factions[2].open == 1 && r.factions[2].ready == 1
+
+        assert r.chests.len() == 1 && r.chests[0].name == "Tribu" && !r.chests[0].pending && r.chests[0].current == 9500
+        assert r.chests[0].gifts.len() == 1 && r.chests[0].gifts[0].name == "Aile-tempête"
+    }
+}
+
+test "without a scan nothing is called missing, and the search is kept until data changes" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-cache-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_hunt_fixture(root)?
+        let (lib, _) = import_file(root, "$root/collector.lua")?
+        let s = State { library: move lib, now: 1798450600, data_root: root.clone(), french: true }
+        load_hunt(mut s)
+        assert s.cache.hunt.error.is_empty() && !s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3
+        assert std.sys.Fs.exists("$root/opportunities-eu.json") ?? false
+        s.cache.hunt.report = HuntReport {}
+        load_hunt(mut s, false)
+        assert !s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3 && s.cache.hunt.report.picks.len() > 0
+
+        std.sys.Fs.remove("$root/bnet/eu.json")?
+        // The former result stays on screen while a new search is due.
+        load_hunt(mut s, false)
+        assert s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3
+        load_hunt(mut s)
+        let r = s.cache.hunt.report
+        assert !s.cache.hunt.pending && !r.looksKnown && !r.mountsKnown && r.sets.is_empty() && r.drops.is_empty()
+        for t in r.tokens { assert t.state == "unknown" && t.uses.is_empty() }
+        let sure: i64 = 0
+        for n in r.ready { sure += n }
+        assert sure == 0 && r.unsure[0] == 3 && r.unsure[1] == 1 && r.unsure[2] == 2
+        for p in r.picks { assert p.part != "set" && p.part != "token" }
+
+        // One section at a time for the command line.
+        assert jget(hunt_section(r, "purses"), "purses").len() > 0 && jget(hunt_section(r, "purses"), "factions").len() == 0
+        assert jget(hunt_section(r, "reputations"), "purses").len() == 0 && jget(hunt_section(r, "all"), "unsure").len() == 7
+    }
+}

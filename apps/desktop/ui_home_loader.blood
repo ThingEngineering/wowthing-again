@@ -64,7 +64,7 @@ fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
 
 // The recount walks the whole catalog, so its result is kept beside the data it
 // was made from and reused until one of those files changes.
-priv fn summary_stamp(s: State, root: str, area: str) -> str needs { std.sys.Fs } {
+fn summary_stamp(s: State, root: str, area: str) -> str needs { std.sys.Fs } {
     let parts = Vec.new<str>()
     for path in ["roster.sqlite3", "catalog/active.json", "bnet/$area.json", "bnet/chars/$area", "settings.json"] {
         let mark: i64 = match try std.sys.Fs.stat("$root/$path") { .Ok(st) => st.modified.ns, .Err(_) => 0 }

@@ -1,0 +1,635 @@
+namespace wowthing
+
+// Opportunities: what the account can finish, hand over or buy right now.
+
+priv fn hunt_tab_name(s: State, tab: HuntTab) -> str {
+    match tab {
+        .Now => tr(s, "Within reach", "À saisir")
+        .Sets => tr(s, "Class sets", "Ensembles")
+        .Tokens => tr(s, "Raid tokens", "Jetons de raid")
+        .Coins => tr(s, "Currencies", "Monnaies")
+        .Standing => tr(s, "Reputations", "Réputations")
+    }
+}
+
+priv fn payable(r: HuntReport) -> i64 {
+    let n: i64 = 0
+    for x in r.ready { n += x }
+    n
+}
+
+fn draw_hunt_page(s: State, mut v: ui.View<Msg>, w: f32) {
+    let hunt = s.cache.hunt
+    let r = hunt.report
+    page_head(mut v, tr(s, "Opportunities", "Opportunités"), tr(s, "What your characters can finish, hand over or buy now", "Ce que vos personnages peuvent finir, s’échanger ou acheter maintenant")) { mut v =>
+        if !r.picks.is_empty() && !(r.mountsKnown && r.toysKnown) && w >= 760.0 {
+            button(mut v, "bnet", .Some(.Cloud), tr(s, "Confirm mounts and toys", "Confirmer montures et jouets"), .Plain, .Open)
+        }
+    }
+    tab_bar(mut v, "tabs") { mut v =>
+        for (key, tab, glyph) in [
+            ("now", HuntTab.Now, Glyph.Target), ("sets", HuntTab.Sets, Glyph.Shirt), ("tokens", HuntTab.Tokens, Glyph.Tag),
+            ("coins", HuntTab.Coins, Glyph.Gold), ("standing", HuntTab.Standing, Glyph.Heart),
+        ] { tab_button(s, mut v, key, glyph, tab, hunt.tab == tab, w >= 760.0) }
+    }
+    if !hunt.error.is_empty() {
+        need_data(s, mut v, .Target, tr(s, "Nothing to compare yet", "Rien à comparer pour l’instant"), hunt.error)
+        return
+    }
+    if r.characters == 0 {
+        empty_rows(mut v, if hunt.pending { tr(s, "Comparing your bags with your collections…", "Comparaison de vos sacs et de vos collections…") }
+            else { tr(s, "Import a Collector file to start.", "Importez un fichier Collector pour commencer.") })
+        return
+    }
+    match hunt.tab {
+        .Now => now_view(s, mut v, w)
+        .Sets => sets_view(s, mut v, w)
+        .Tokens => tokens_view(s, mut v, w)
+        .Coins => coins_view(s, mut v, w)
+        .Standing => standing_view(s, mut v, w)
+    }
+}
+
+priv fn tab_button(s: State, mut v: ui.View<Msg>, key: str, glyph: Glyph, which: HuntTab, active: bool, roomy: bool) {
+    tab(mut v, key, if roomy { .Some(glyph) } else { .None }, hunt_tab_name(s, which), active, .SetHuntTab(which))
+}
+
+// --- Overview ---
+
+priv fn now_view(s: State, mut v: ui.View<Msg>, w: f32) {
+    let r = s.cache.hunt.report
+    let side: f32 = if w >= 1000.0 { 344.0 } else { 0.0 }
+    let main = if side > 0.0 { w - side - GAP } else { w }
+    let close: i64 = 0
+    for f in r.factions { if f.need > 0 { close += 1 } }
+    v.scroll("now", ui.Box { h: .Fill }) { mut v =>
+        v.col("stack", ui.Box { gap: GAP, pad: ui.Insets { bottom: 4.0 } }) { mut v =>
+            v.row("kpis", ui.Box { gap: GAP }) { mut v =>
+                let unsure: i64 = 0
+                for x in r.unsure { unsure += x }
+                kpi(mut v, KpiSpec { key: "pay", title: tr(s, "Affordable now", "Payables maintenant"), value: grouped(s, payable(r)), unit: if w >= 1000.0 && unsure > 0 { tr(s, "+ ${grouped(s, unsure)} to confirm", "+ ${grouped(s, unsure)} à confirmer") } else { "" } }, .SetHuntTab(.Coins), no_action)
+                kpi(mut v, KpiSpec { key: "sets", title: tr(s, "Sets nearly done", "Ensembles presque finis"), value: "${r.nearSets}", unit: tr(s, "of ${r.sets.len()}", "sur ${r.sets.len()}") }, .SetHuntTab(.Sets), no_action)
+                kpi(mut v, KpiSpec { key: "tok", title: tr(s, "Tokens to use", "Jetons à utiliser"), value: "${r.usefulTokens}" }, .SetHuntTab(.Tokens), no_action)
+                kpi(mut v, KpiSpec { key: "rep", title: tr(s, "Reputations close", "Réputations proches"), value: "$close" }, .SetHuntTab(.Standing), no_action)
+            }
+            v.row("main", ui.Box { gap: GAP }) { mut v =>
+                let st = card(mut v)
+                v.col("best", ui.Box { style: st, w: .Fixed(main), pad: ui.Insets { top: 14.0, bottom: 8.0 } }) { mut v =>
+                    v.col("h", ui.Box { pad: ui.Insets { left: 18.0, right: 18.0, bottom: 8.0 } }) { mut v =>
+                        card_title(mut v, tr(s, "Best opportunities", "Meilleures opportunités"), tr(s, "rarest and closest first", "les plus rares et les plus proches"), no_action)
+                    }
+                    rule_line(mut v, "l")
+                    v.col("rows", ui.Box { pad: ui.Insets.xy(8.0, 8.0) }) { mut v =>
+                        for i in 0..std.num.min<u64>(16, r.picks.len()) { pick_row(s, mut v, i, pick_view(s, r, r.picks[i]), main >= 600.0) }
+                        if r.picks.is_empty() { empty_rows(mut v, tr(s, "Nothing within reach right now.", "Rien à portée pour l’instant.")) }
+                    }
+                }
+                if side > 0.0 {
+                    v.col("side", ui.Box { w: .Fixed(side), gap: GAP }) { mut v =>
+                        kinds_card(s, mut v, side)
+                        purses_card(s, mut v, side)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn kinds_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let r = s.cache.hunt.report
+    let st = card(mut v)
+    v.col("kinds", ui.Box { style: st, w: .Fixed(w), gap: 4.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 14.0 } }) { mut v =>
+        card_title(mut v, tr(s, "Affordable by kind", "Payables par type"), "", no_action)
+        let kinds = offer_kinds()
+        for i in 0..std.num.min<u64>(kinds.len(), r.ready.len()) {
+            if r.ready[i] + r.unsure[i] == 0 { continue }
+            v.row_ix(i, ui.Box { align: .Center, gap: 10.0, h: .Fixed(30.0) }) { mut v =>
+                icon(mut v, "g", hunt_kind_glyph(kinds[i]), hunt_kind_ink(kinds[i]), 15.0)
+                cell(mut v, "n", hunt_kind_name(s, kinds[i]), .Fill, 13.0, 0xd6d6da, F_TEXT)
+                if r.unsure[i] > 0 { label(mut v, "u", tr(s, "${grouped(s, r.unsure[i])} to confirm", "${grouped(s, r.unsure[i])} à confirmer"), 12.0, MUTED, F_TEXT) }
+                if r.ready[i] > 0 { cell_right(mut v, "c", grouped(s, r.ready[i]), .Fixed(48.0), 13.0, WHITE, F_MED) }
+            }
+        }
+    }
+}
+
+priv fn purses_card(s: State, mut v: ui.View<Msg>, w: f32) {
+    let r = s.cache.hunt.report
+    let st = card(mut v)
+    v.col("purses", ui.Box { style: st, w: .Fixed(w), pad: ui.Insets { top: 14.0, bottom: 8.0 } }) { mut v =>
+        v.col("h", ui.Box { pad: ui.Insets { left: 18.0, right: 10.0, bottom: 6.0 } }) { mut v =>
+            card_title(mut v, tr(s, "Currencies to spend", "Monnaies à dépenser"), "") { mut v => button(mut v, "all", .Some(.ArrowUpRight), "", .Ghost, .SetHuntTab(.Coins)) }
+        }
+        rule_line(mut v, "l")
+        v.col("rows", ui.Box { pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+            for i in 0..std.num.min<u64>(8, r.purses.len()) {
+                let p = r.purses[i]
+                let hover = v.style(ui.Style { radius: 9.0, hover_bg: .Some(rgb(INSET)) })
+                v.row_ix(i, ui.Box { style: hover, align: .Center, gap: 10.0, h: .Fixed(44.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                    v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                        cell(mut v, "n", purse_name(s, p), .Fill, 13.0, WHITE, F_MED)
+                        cell(mut v, "b", tr(s, "covers ${grouped(s, p.buys)} of ${grouped(s, p.ready)}", "de quoi en payer ${grouped(s, p.buys)} sur ${grouped(s, p.ready)}"), .Fill, 11.5, MUTED, F_TEXT)
+                    }
+                    label(mut v, "q", compact(s, p.have), 13.0, SOFT, F_MED)
+                }
+                v.on_click(.SetHuntPurse(i.to_i64()))
+            }
+        }
+    }
+}
+
+priv fn purse_name(s: State, p: HuntPurse) -> str { if p.kind == "gold" { tr(s, "Gold", "Or") } else { p.name.clone() } }
+
+// --- Left lists ---
+
+struct PaneRow {
+    id: i64
+    name: str
+    count: str = ""
+    sub: str = ""
+    section: str = ""
+    // Thousandths, or -1 for no bar.
+    part: i64 = -1
+}
+
+priv fn pane(mut v: ui.View<Msg>, title: str, rows: Vec<PaneRow>, active: i64, on_select: fn(i64) -> Msg) {
+    let shell = card(mut v)
+    let tall: f32 = 54.0
+    for i in 0..rows.len() {
+        tall += 39.0
+        if !rows[i].sub.is_empty() { tall += 21.0 }
+        if rows[i].part >= 0 { tall += 11.0 }
+        if !rows[i].section.is_empty() && (i == 0 || rows[i].section != rows[i - 1].section) { tall += 30.0 }
+    }
+    v.col("pane", ui.Box { style: shell, w: .Fixed(264.0), h: .Fill, max_h: tall }) { mut v =>
+        v.col("h", ui.Box { pad: ui.Insets { left: 16.0, right: 16.0, top: 10.0, bottom: 6.0 } }) { mut v => card_title(mut v, title, "", no_action) }
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 8.0 }, gap: 2.0 }) { mut v =>
+            for i in 0..rows.len() {
+                let c = rows[i]
+                if !c.section.is_empty() && (i == 0 || c.section != rows[i - 1].section) { pane_heading(mut v, i, c.section) }
+                let lit = c.id == active
+                let st = v.style(ui.Style { radius: 9.0, bg: .Some(if lit { rgb(RAISED) } else { ui.Color.clear() }), hover_bg: .Some(rgb(if lit { RAISED } else { INSET })) })
+                v.col_ix(i, ui.Box { style: st, pad: ui.Insets.xy(10.0, 8.0), gap: 5.0 }) { mut v =>
+                    v.row("t", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                        cell(mut v, "n", c.name, .Fill, 13.0, if lit { WHITE } else { 0xd6d6da }, F_MED)
+                        if !c.count.is_empty() { label(mut v, "c", c.count, 11.5, MUTED, F_TEXT) }
+                    }
+                    if c.part >= 0 { bar(mut v, "b", ratio(c.part, 1000), if c.part >= 1000 { GREEN } else { AMBER }, 226.0, 4.0) }
+                    if !c.sub.is_empty() { cell(mut v, "x", c.sub, .Fill, 11.5, MUTED, F_TEXT) }
+                }
+                v.on_click(on_select(c.id))
+            }
+        }
+    }
+}
+
+priv fn pick_raid(id: i64) -> Msg { .SetHuntRaid(id) }
+priv fn pick_purse(id: i64) -> Msg { .SetHuntPurse(id) }
+priv fn pick_faction(id: i64) -> Msg { .SetHuntFaction(id) }
+
+// --- Class sets ---
+
+priv fn raid_rows(s: State, first: str, count: str, r: HuntReport, drops: bool) -> Vec<PaneRow> {
+    let out = Vec.new<PaneRow>()
+    if !first.is_empty() { out.push(PaneRow { id: 0, name: first.clone(), count: count.clone() }) }
+    for raid in r.raids {
+        let n: i64 = raid.near
+        if drops {
+            n = 0
+            for d in r.drops { if d.raidId == raid.id { n += 1 } }
+            if n == 0 { continue }
+        }
+        out.push(PaneRow {
+            id: raid.id, name: raid.name.clone(), section: raid.era.clone(),
+            count: if drops || n > 0 { "$n" } else { "" }, sub: if raid.legacy && !drops { tr(s, "Can be cleared alone", "Faisable en solo") } else { "" },
+        })
+    }
+    move out
+}
+
+priv fn sets_view(s: State, mut v: ui.View<Msg>, w: f32) {
+    let hunt = s.cache.hunt
+    let r = hunt.report
+    if !r.looksKnown { need_data(s, mut v, .Shirt, tr(s, "Appearances not scanned yet", "Apparences pas encore relevées"), tr(s, "Open the transmog window with the Collector addon, or sync Battle.net.", "Ouvrez la fenêtre de transmogrification avec l’addon Collector, ou synchronisez Battle.net.")); return }
+    let open = hunt.open >= 0 && hunt.open.to_u64() < r.sets.len()
+    let rows = Vec.new<u64>()
+    for i in 0..r.sets.len() { if (hunt.raid == 0 && r.sets[i].near) || r.sets[i].raidId == hunt.raid { rows.push(i) } }
+    v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+        let left = w >= 860.0 && !(open && w < 1180.0)
+        if left { pane(mut v, tr(s, "Raids", "Raids"), raid_rows(s, tr(s, "Nearly done", "Presque finis"), "${r.nearSets}", r, false), hunt.raid, pick_raid) }
+        let room = w - (if left { 264.0 + GAP } else { 0.0 }) - (if open { 328.0 + GAP } else { 0.0 })
+        table(mut v, "sets", rows_height(rows.len(), 54.0)) { mut v =>
+            table_head(mut v) { mut v =>
+                th(mut v, "n", tr(s, "Class", "Classe"), .Fill)
+                if room < SETS_SLIM { th(mut v, "aim", tr(s, "Aim for", "Objectif"), .Fixed(94.0)) }
+                else { for l in 1..5i64 { v.row("l$l", ui.Box { w: .Fixed(58.0), pad: ui.Insets { left: 8.0 } }) { mut v => label(mut v, "t", level_tag(s, l), 12.0, MUTED, F_MED) } } }
+                th(mut v, "g", tr(s, "Unlocks", "Débloque"), .Fixed(64.0))
+                if room >= 660.0 { th(mut v, "w", tr(s, "With", "Avec"), .Fixed(120.0)) }
+            }
+            v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+                if rows.is_empty() { empty_rows(mut v, tr(s, "No class set left here.", "Aucun ensemble de classe à finir ici.")) }
+                for i in 0..rows.len() {
+                    set_row(s, mut v, i, rows[i], room)
+                    if i + 1 < rows.len() { rule_line(mut v, "r$i") }
+                }
+            }
+        }
+        if open { set_sheet(s, mut v, r.sets[hunt.open.to_u64()]) }
+    }
+}
+
+// Under this width a table of sets only shows the difficulty to aim for.
+const SETS_SLIM: f32 = 540.0
+
+priv fn set_row(s: State, mut v: ui.View<Msg>, i: u64, at: u64, room: f32) {
+    let r = s.cache.hunt.report
+    let set = r.sets[at]
+    let st = row_style(mut v, s.cache.hunt.open == at.to_i64())
+    v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(54.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+        v.row("n", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
+            icon_tile(mut v, "g", .Shirt, wow_class_color(set.classId), 30.0)
+            v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                cell(mut v, "c", wow_class_name(set.classId, s.french), .Fill, 13.0, WHITE, F_MED)
+                cell(mut v, "r", if s.cache.hunt.raid == 0 { raid_name(r, set.raidId) } else { set.name }, .Fill, 11.5, MUTED, F_TEXT)
+            }
+        }
+        if room < SETS_SLIM {
+            let rank = set.ranks[set.best.to_u64()]
+            v.col("aim", ui.Box { w: .Fixed(94.0), gap: 5.0 }) { mut v =>
+                cell(mut v, "t", "${level_name(s, rank.level)} ${rank.owned}/${rank.total}", .Fill, 12.5, WHITE, F_MED)
+                bar(mut v, "b", ratio(rank.owned, rank.total), level_ink(rank.owned, rank.total), 90.0, 3.0)
+            }
+        } else { for l in 1..5i64 { rank_cell(mut v, set, l) } }
+        v.row("g", ui.Box { w: .Fixed(64.0) }) { mut v => pill(mut v, "p", "+${set.ranks[set.best.to_u64()].gain}", if set.near { GREEN } else { MUTED }) }
+        if room >= 660.0 { person(s, mut v, "w", if set.who.is_empty() { "" } else { set.who[0].clone() }, 120.0) }
+    }
+    v.on_click(.OpenHuntSet(at.to_i64()))
+}
+
+// "7/9" over a thin bar; the difficulty to aim for sits on a lighter tile.
+priv fn rank_cell(mut v: ui.View<Msg>, set: HuntSet, level: i64) {
+    let at: i64 = -1
+    for i in 0..set.ranks.len() { if set.ranks[i].level == level { at = i.to_i64() } }
+    let aim = at >= 0 && at == set.best
+    let st = v.style(ui.Style { radius: 8.0, bg: .Some(if aim { rgb(RAISED) } else { ui.Color.clear() }) })
+    v.col("rank-$level", ui.Box { style: st, w: .Fixed(58.0), h: .Fixed(38.0), justify: .Center, gap: 4.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        if at < 0 { label(mut v, "none", "—", 12.5, FAINT, F_TEXT); return }
+        let rank = set.ranks[at.to_u64()]
+        let done = rank.owned >= rank.total
+        cell(mut v, "t", "${rank.owned}/${rank.total}", .Fill, 12.5, if aim { WHITE } else if done { GREEN } else { SOFT }, F_MED)
+        bar(mut v, "b", ratio(rank.owned, rank.total), level_ink(rank.owned, rank.total), 42.0, 3.0)
+    }
+}
+
+// Side sheet: what is missing, where it drops and who can go.
+priv fn set_sheet(s: State, mut v: ui.View<Msg>, set: HuntSet) {
+    let r = s.cache.hunt.report
+    let rank = set.ranks[set.best.to_u64()]
+    let left = rank.total - rank.owned
+    let ink = wow_class_color(set.classId)
+    let st = card(mut v)
+    v.col("sheet", ui.Box { style: st, w: .Fixed(328.0), h: .Fill }) { mut v =>
+        v.col("top", ui.Box { gap: 10.0, pad: ui.Insets { left: 18.0, right: 14.0, top: 14.0, bottom: 14.0 } }) { mut v =>
+            v.row("h", ui.Box { align: .Center }) { mut v =>
+                icon_tile(mut v, "g", .Shirt, ink, 36.0)
+                v.space()
+                button(mut v, "close", .Some(.Close), "", .Ghost, .OpenHuntSet(-1))
+            }
+            label(mut v, "n", set.name, 16.0, WHITE, F_SEMI)
+            label(mut v, "r", "${wow_class_name(set.classId, s.french)} · ${raid_name(r, set.raidId)}", 13.0, SOFT, F_TEXT)
+            v.row("p", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                pill(mut v, "lv", "${level_name(s, rank.level)} ${rank.owned}/${rank.total}", if set.near { GREEN } else { AMBER })
+                for raid in r.raids { if raid.id == set.raidId && raid.legacy { pill(mut v, "solo", "Solo", BLUE) } }
+            }
+            label(mut v, "why", if rank.level > 1 {
+                tr(s, "${plural(s, left, "piece", "pièce")} left to unlock ${gain_text(s, rank.gain)}, lower difficulties included.",
+                    "Encore ${plural(s, left, "piece", "pièce")} pour débloquer ${gain_text(s, rank.gain)}, difficultés inférieures comprises.")
+            } else {
+                tr(s, "${plural(s, left, "piece", "pièce")} left in this difficulty.", "Encore ${plural(s, left, "piece", "pièce")} dans cette difficulté.")
+            }, 13.0, SOFT, F_TEXT)
+        }
+        rule_line(mut v, "l")
+        v.scroll("body", ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+            label(mut v, "ml", tr(s, "Missing in ${level_name(s, rank.level)}", "Manque en ${level_name(s, rank.level).lower()}"), 12.0, MUTED, F_MED)
+            v.col("miss", ui.Box { gap: 10.0 }) { mut v =>
+                for k in 0..rank.missing.len() {
+                    let p = rank.missing[k]
+                    v.row_ix(k, ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+                        icon(mut v, "g", if p.via == "catalyst" { .Sparkle } else if p.via == "token" { .Tag } else { .Skull }, if p.via == "catalyst" { ACCENT } else { SOFT }, 14.0)
+                        cell(mut v, "s", slot_label(s, p.slot), .Fixed(74.0), 13.0, WHITE, F_MED)
+                        cell(mut v, "b", source_text(s, p), .Fill, 12.5, SOFT, F_TEXT)
+                    }
+                }
+            }
+            if set.charges > 0 { label(mut v, "ch", tr(s, "Catalyst charges: ${set.charges}", "Charges de Catalyseur : ${set.charges}"), 12.5, ACCENT, F_MED) }
+            rule_line(mut v, "l2")
+            label(mut v, "rl", tr(s, "Every difficulty", "Toutes les difficultés"), 12.0, MUTED, F_MED)
+            v.col("ranks", ui.Box { gap: 9.0 }) { mut v =>
+                for k in 0..set.ranks.len() {
+                    let x = set.ranks[set.ranks.len() - 1 - k]
+                    v.row_ix(k, ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+                        cell(mut v, "n", level_name(s, x.level), .Fill, 12.5, 0xd6d6da, F_TEXT)
+                        bar(mut v, "b", ratio(x.owned, x.total), level_ink(x.owned, x.total), 96.0, 4.0)
+                        cell_right(mut v, "t", "${x.owned}/${x.total}", .Fixed(34.0), 12.5, SOFT, F_MED)
+                    }
+                }
+            }
+            rule_line(mut v, "l3")
+            label(mut v, "wl", tr(s, "Who can go", "Qui peut y aller"), 12.0, MUTED, F_MED)
+            v.col("who", ui.Box { gap: 8.0 }) { mut v =>
+                if set.who.is_empty() { label(mut v, "none", tr(s, "No known character of this class", "Aucun personnage connu de cette classe"), 12.5, SOFT, F_TEXT) }
+                for k in 0..set.who.len() { person(s, mut v, "p$k", set.who[k], 240.0) }
+            }
+        }
+    }
+}
+
+// --- Raid tokens ---
+
+priv fn tokens_view(s: State, mut v: ui.View<Msg>, w: f32) {
+    let hunt = s.cache.hunt
+    let r = hunt.report
+    v.row("mode", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+        segments(mut v, "seg") { mut v =>
+            segment(mut v, "held", tr(s, "In your bags", "Dans vos sacs"), !hunt.drops, .SetHuntDrops(false))
+            segment(mut v, "raid", tr(s, "To collect in raids", "À récupérer en raid"), hunt.drops, .SetHuntDrops(true))
+        }
+        cell(mut v, "hint", if hunt.drops { tr(s, "Classes that still miss the piece, by difficulty", "Classes à qui la pièce manque, par difficulté") }
+            else { tr(s, "Who should use each token, best use first", "À qui donner chaque jeton, le plus rentable en premier") }, .Fill, 12.5, MUTED, F_TEXT)
+    }
+    if hunt.drops { drops_view(s, mut v, w); return }
+    let roomy = w >= 820.0
+    table(mut v, "held", rows_height(r.tokens.len(), 56.0)) { mut v =>
+        table_head(mut v) { mut v =>
+            th(mut v, "n", tr(s, "Token", "Jeton"), .Fill)
+            if roomy { th(mut v, "h", tr(s, "Held by", "Chez"), .Fixed(150.0)) }
+            th(mut v, "w", tr(s, "Give it to", "À donner à"), .Fixed(232.0))
+            th(mut v, "g", tr(s, "Unlocks", "Débloque"), .Fixed(150.0))
+        }
+        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+            if r.tokens.is_empty() { empty_rows(mut v, tr(s, "No raid token in your bags.", "Aucun jeton de raid dans vos sacs.")) }
+            for i in 0..r.tokens.len() {
+                token_row(s, mut v, i, r.tokens[i], roomy)
+                if i + 1 < r.tokens.len() { rule_line(mut v, "l$i") }
+            }
+        }
+    }
+}
+
+priv fn token_row(s: State, mut v: ui.View<Msg>, i: u64, t: HuntToken, roomy: bool) {
+    let r = s.cache.hunt.report
+    let st = row_style(mut v, false)
+    v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(56.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+        v.row("n", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
+            icon_tile(mut v, "g", .Tag, if t.state == "use" { AMBER } else { MUTED }, 32.0)
+            v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                cell(mut v, "n", if t.count > 1 { "${t.name} ×${t.count}" } else { t.name }, .Fill, 13.0, if t.state == "use" { WHITE } else { SOFT }, F_MED)
+                let about = Vec.new<str>()
+                if t.level > 0 { about.push(level_name(s, t.level)) }
+                let raid = raid_name(r, t.raidId)
+                if !raid.is_empty() { about.push(move raid) }
+                about.push(if t.free { tr(s, "can change hands", "transférable") } else { tr(s, "soulbound", "lié au personnage") })
+                cell(mut v, "s", std.text.join(about, " · "), .Fill, 11.5, MUTED, F_TEXT)
+            }
+        }
+        if roomy { person(s, mut v, "h", if t.holder.is_empty() { tr(s, "Warband bank", "Banque") } else { t.holder.clone() }, 150.0) }
+        if t.uses.is_empty() {
+            cell(mut v, "none", if t.state == "unknown" { tr(s, "Appearances not scanned", "Apparences non relevées") } else { tr(s, "Nothing new to unlock", "Plus rien à débloquer") }, .Fixed(394.0), 12.5, MUTED, F_TEXT)
+            return
+        }
+        let use = t.uses[0]
+        v.row("w", ui.Box { w: .Fixed(232.0), align: .Center, gap: 9.0 }) { mut v =>
+            if use.who.is_empty() { dot(mut v, "d", wow_class_color(use.classId), 9.0) } else { avatar(s, mut v, "a", row_owner(s, use.who[0]), 26.0) }
+            v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                cell(mut v, "n", if use.who.is_empty() { wow_class_name(use.classId, s.french) } else { use.who[0].clone() }, .Fill, 12.5, WHITE, F_MED)
+                let extra = t.uses.len() - 1
+                let class = if use.classId > 0 { wow_class_name(use.classId, s.french) } else { tr(s, "Any class", "Toutes classes") }
+                cell(mut v, "c", if extra > 0 { tr(s, "$class, or $extra more", "$class, ou $extra autre${if extra > 1 { "s" } else { "" }}") } else { class }, .Fill, 11.5, MUTED, F_TEXT)
+            }
+        }
+        v.col("g", ui.Box { w: .Fixed(150.0), gap: 2.0 }) { mut v =>
+            let last = use.total > 0 && use.owned + 1 >= use.total
+            if last { pill(mut v, "p", tr(s, "Set complete · +${use.gain}", "Ensemble fini · +${use.gain}"), GREEN) }
+            else {
+                cell(mut v, "s", slot_label(s, use.slot), .Fill, 12.5, 0xd6d6da, F_MED)
+                cell(mut v, "p", if use.total > 0 { tr(s, "set ${use.owned}/${use.total}", "ensemble ${use.owned}/${use.total}") } else { tr(s, "new appearance", "nouvelle apparence") }, .Fill, 11.5, MUTED, F_TEXT)
+            }
+        }
+    }
+}
+
+priv fn drops_view(s: State, mut v: ui.View<Msg>, w: f32) {
+    let r = s.cache.hunt.report
+    let raids = raid_rows(s, "", "", r, true)
+    let active = s.cache.hunt.raid
+    let known = false
+    for x in raids { if x.id == active { known = true } }
+    if !known && !raids.is_empty() { active = raids[0].id }
+    let rows = Vec.new<u64>()
+    for i in 0..r.drops.len() { if r.drops[i].raidId == active { rows.push(i) } }
+    v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+        pane(mut v, "Raids", raids, active, pick_raid)
+        let room = w - 264.0 - GAP - 34.0
+        let per = chips_per_line(room)
+        let tall: f32 = 0.0
+        for i in rows {
+            let lines = (r.drops[i].needs.len() + per - 1) / per
+            tall += 49.0 + lines.to_f32() * 35.0
+        }
+        // No header here: the frame alone, without the 41 units a header takes.
+        table(mut v, "drops", if rows.is_empty() { 110.0 } else { tall - 40.0 }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+                if rows.is_empty() { empty_rows(mut v, tr(s, "No token left to collect.", "Plus aucun jeton à récupérer.")) }
+                for i in 0..rows.len() {
+                    drop_row(s, mut v, i, r.drops[rows[i]], per)
+                    if i + 1 < rows.len() { rule_line(mut v, "l$i") }
+                }
+            }
+        }
+    }
+}
+
+priv fn chips_per_line(room: f32) -> u64 { std.num.max<u64>(1, std.num.clamp<f32>(room / 212.0, 1.0, 6.0).to_u64()) }
+
+// Token on one line, then one tag per class with the difficulties it lacks.
+priv fn drop_row(s: State, mut v: ui.View<Msg>, i: u64, d: HuntDrop, per: u64) {
+    v.col_ix(i, ui.Box { gap: 9.0, pad: ui.Insets.xy(16.0, 12.0) }) { mut v =>
+        v.row("t", ui.Box { align: .Center, gap: 10.0 }) { mut v =>
+            cell(mut v, "n", d.name, .Fill, 13.0, WHITE, F_MED)
+            label(mut v, "b", if d.slot > 0 && !d.boss.is_empty() { "${slot_label(s, d.slot)} · ${d.boss}" } else if d.slot > 0 { slot_label(s, d.slot) } else { d.boss.clone() }, 12.0, MUTED, F_TEXT)
+        }
+        let at: u64 = 0
+        while at < d.needs.len() {
+            v.row_at("line", at, ui.Box { gap: 6.0 }) { mut v =>
+                for k in at..std.num.min<u64>(at + per, d.needs.len()) {
+                    let need = d.needs[k]
+                    let tags = Vec.new<str>()
+                    let order = need.levels.clone()
+                    order.sort()
+                    for l in order { tags.push(level_tag(s, l)) }
+                    let st = v.style(ui.Style { bg: .Some(rgb(INSET)), border: .Some(rgb(LINE)), border_w: 1.0, corners: .Capsule })
+                    v.row_ix(k, ui.Box { style: st, w: .Fixed(206.0), h: .Fixed(26.0), align: .Center, gap: 6.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                        dot(mut v, "d", wow_class_color(need.classId), 7.0)
+                        cell(mut v, "c", wow_class_name(need.classId, s.french), .Fill, 12.0, 0xd6d6da, F_MED)
+                        label(mut v, "l", std.text.join(tags, " "), 11.5, MUTED, F_TEXT)
+                    }
+                }
+            }
+            at += per
+        }
+    }
+}
+
+// --- Currencies and reputations ---
+
+priv fn coins_view(s: State, mut v: ui.View<Msg>, w: f32) {
+    let hunt = s.cache.hunt
+    let r = hunt.report
+    if r.purses.is_empty() { empty_rows(mut v, tr(s, "Nothing missing is within reach of your currencies.", "Rien de manquant n’est à portée de vos monnaies.")); return }
+    let at = std.num.clamp<i64>(hunt.purse, 0, r.purses.len().to_i64() - 1).to_u64()
+    let p = r.purses[at]
+    let rows = Vec.new<PaneRow>()
+    for i in 0..r.purses.len() {
+        let x = r.purses[i]
+        rows.push(PaneRow { id: i.to_i64(), name: purse_name(s, x), count: compact(s, x.have), sub: tr(s, "${grouped(s, x.ready)} affordable, ${x.near} close", "${plural(s, x.ready, "payable", "payable")}, ${x.near} proche${if x.near > 1 { "s" } else { "" }}") })
+    }
+    v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+        pane(mut v, tr(s, "Currencies", "Monnaies"), rows, at.to_i64(), pick_purse)
+        v.col("right", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+            let st = card(mut v)
+            v.row("purse", ui.Box { style: st, h: .Fixed(74.0), align: .Center, gap: 18.0, pad: ui.Insets { left: 18.0, right: 14.0 } }) { mut v =>
+                v.col("n", ui.Box { gap: 2.0 }) { mut v =>
+                    v.row("q", ui.Box { align: .Baseline, gap: 7.0 }) { mut v =>
+                        label(mut v, "a", grouped(s, p.have), 24.0, WHITE, F_DISP)
+                        cell(mut v, "b", purse_name(s, p), .Fill, 13.0, SOFT, F_TEXT)
+                    }
+                    cell(mut v, "o", purse_owner(s, p), .Fill, 12.0, MUTED, F_TEXT)
+                }
+                state_filter(s, mut v)
+            }
+            offers_table(s, mut v, p.offers, w - 264.0 - GAP, false)
+        }
+    }
+}
+
+priv fn purse_owner(s: State, p: HuntPurse) -> str {
+    let covers = tr(s, "covers ${grouped(s, p.buys)} of ${grouped(s, p.ready)}", "de quoi en payer ${grouped(s, p.buys)} sur ${grouped(s, p.ready)}")
+    if p.who.is_empty() { return tr(s, "Shared by the warband · $covers", "Commun au bataillon · $covers") }
+    if p.pooled && p.total > p.have { return tr(s, "${p.who}, transfers included · $covers", "${p.who}, transferts compris · $covers") }
+    if p.total > p.have { return tr(s, "${p.who} holds the most (${grouped(s, p.total)} in all) · $covers", "${p.who} en a le plus (${grouped(s, p.total)} en tout) · $covers") }
+    "${p.who} · $covers"
+}
+
+priv fn state_filter(s: State, mut v: ui.View<Msg>) {
+    let st = s.cache.hunt.state
+    segments(mut v, "flt") { mut v =>
+        segment(mut v, "all", tr(s, "All", "Tout"), st == "all", .SetHuntState("all"))
+        segment(mut v, "ready", tr(s, "Ready", "Payables"), st == "ready", .SetHuntState("ready"))
+        segment(mut v, "near", tr(s, "Close", "Proches"), st == "near", .SetHuntState("near"))
+    }
+}
+
+priv fn offers_table(s: State, mut v: ui.View<Msg>, offers: Vec<HuntOffer>, w: f32, standing: bool) {
+    let want = s.cache.hunt.state
+    let rows = Vec.new<u64>()
+    for i in 0..offers.len() { if want == "all" || standing || offers[i].state == want { rows.push(i) } }
+    let price_w = std.num.clamp<f32>(w * 0.26, 130.0, 230.0)
+    let roomy = w >= 640.0
+    table(mut v, "offers", rows_height(rows.len(), 54.0)) { mut v =>
+        table_head(mut v) { mut v =>
+            th(mut v, "n", tr(s, "Reward", "Récompense"), .Fill)
+            if standing && roomy { th(mut v, "l", tr(s, "Standing", "Palier"), .Fixed(82.0)) }
+            th(mut v, "p", tr(s, "Price", "Prix"), .Fixed(price_w))
+            if roomy { th(mut v, "w", tr(s, "Buyer", "Acheteur"), .Fixed(116.0)) }
+            th(mut v, "s", tr(s, "State", "État"), .Fixed(96.0))
+        }
+        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+            if rows.is_empty() { empty_rows(mut v, tr(s, "Nothing matches this filter.", "Rien ne correspond à ce filtre.")) }
+            for i in 0..rows.len() {
+                let o = offers[rows[i]]
+                let st = row_style(mut v, false)
+                v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(54.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
+                    v.row("n", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
+                        icon_tile(mut v, "g", hunt_kind_glyph(o.kind), hunt_kind_ink(o.kind), 30.0)
+                        v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+                            cell(mut v, "n", if o.kind == "ensembles" && o.gain > 0 { "${o.name} · +${o.gain}" } else { o.name }, .Fill, 13.0, WHITE, F_MED)
+                            cell(mut v, "v", if standing && !roomy { "${standing_label(s, first_step(o))} · ${vendor_text(s, o)}" } else { vendor_text(s, o) }, .Fill, 11.5, MUTED, F_TEXT)
+                        }
+                    }
+                    if standing && roomy { cell(mut v, "l", standing_label(s, first_step(o)), .Fixed(82.0), 12.5, SOFT, F_TEXT) }
+                    cell(mut v, "p", price_text(s, o), .Fixed(price_w), 12.5, 0xd6d6da, F_TEXT)
+                    if roomy { person(s, mut v, "w", o.who, 116.0) }
+                    let mark = offer_mark(s, o)
+                    v.row("s", ui.Box { w: .Fixed(96.0) }) { mut v => pill(mut v, "p", mark.text, mark.ink) }
+                }
+                if i + 1 < rows.len() { rule_line(mut v, "l$i") }
+            }
+        }
+    }
+}
+
+priv fn first_step(o: HuntOffer) -> i64 { if o.standings.is_empty() { 0 } else { o.standings[0].level } }
+
+priv fn chest_strip(s: State, mut v: ui.View<Msg>, w: f32) {
+    let r = s.cache.hunt.report
+    if r.chests.is_empty() { return }
+    let n = std.num.min<u64>(r.chests.len(), if w >= 1000.0 { 3 } else { 2 })
+    let each = (w - GAP * (n - 1).to_f32()) / n.to_f32()
+    v.row("chests", ui.Box { gap: GAP }) { mut v =>
+        for i in 0..n {
+            let c = r.chests[i]
+            let st = card(mut v)
+            v.row_ix(i, ui.Box { style: st, w: .Fixed(each), h: .Fixed(66.0), align: .Center, gap: 12.0, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                icon_tile(mut v, "g", .Gift, if c.pending { GREEN } else { AMBER }, 34.0)
+                v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+                    cell(mut v, "n", c.name, .Fill, 13.0, WHITE, F_MED)
+                    cell(mut v, "s", if !c.gifts.is_empty() { tr(s, "May hold ${c.gifts[0].name}", "Peut contenir ${c.gifts[0].name}") } else { tr(s, "Reputation cache", "Coffre de réputation") }, .Fill, 11.5, MUTED, F_TEXT)
+                }
+                pill(mut v, "p", if c.pending { tr(s, "To open", "À ouvrir") } else { "${part_of(c.current, c.max) / 10}${if s.french { " %" } else { "%" }}" }, if c.pending { GREEN } else { AMBER })
+            }
+        }
+    }
+}
+
+priv fn standing_view(s: State, mut v: ui.View<Msg>, w: f32) {
+    let hunt = s.cache.hunt
+    let r = hunt.report
+    chest_strip(s, mut v, w)
+    if r.factions.is_empty() { empty_rows(mut v, tr(s, "No reputation is close to a missing reward.", "Aucune réputation proche d’une récompense manquante.")); return }
+    let at = std.num.clamp<i64>(hunt.faction, 0, r.factions.len().to_i64() - 1).to_u64()
+    let f = r.factions[at]
+    let rows = Vec.new<PaneRow>()
+    for i in 0..r.factions.len() {
+        let x = r.factions[i]
+        rows.push(PaneRow {
+            id: i.to_i64(), name: x.name.clone(), part: if x.need > 0 { part_of(x.have, x.need) } else { -1 }, section: if x.need > 0 { tr(s, "Close to a step", "Palier proche") } else { tr(s, "Shelves already open", "Déjà accessibles") },
+            count: "${if x.need > 0 { x.behind } else { x.open }}",
+        })
+    }
+    v.row("body", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+        pane(mut v, tr(s, "Factions", "Factions"), rows, at.to_i64(), pick_faction)
+        v.col("right", ui.Box { h: .Fill, gap: GAP }) { mut v =>
+            let st = card(mut v)
+            v.row("fac", ui.Box { style: st, h: .Fixed(74.0), align: .Center, gap: 18.0, pad: ui.Insets { left: 18.0, right: 18.0 } }) { mut v =>
+                v.col("n", ui.Box { gap: 3.0 }) { mut v =>
+                    cell(mut v, "a", f.name, .Fill, 16.0, WHITE, F_SEMI)
+                    cell(mut v, "b", faction_note(s, f, w >= 900.0), .Fill, 12.5, MUTED, F_TEXT)
+                }
+                if f.need > 0 {
+                    v.col("p", ui.Box { w: .Fixed(170.0), gap: 7.0 }) { mut v =>
+                        cell_right(mut v, "t", "${grouped(s, f.have)} / ${grouped(s, f.need)}", .Fill, 12.5, SOFT, F_MED)
+                        bar(mut v, "b", ratio(f.have, f.need), AMBER, 170.0, 6.0)
+                    }
+                } else { pill(mut v, "p", tr(s, "${f.ready} affordable", "${plural(s, f.ready, "payable", "payable")}"), GREEN) }
+            }
+            offers_table(s, mut v, f.offers, w - 264.0 - GAP, true)
+        }
+    }
+}
+
+priv fn faction_note(s: State, f: HuntFaction, roomy: bool) -> str {
+    let who = if f.shared || f.who.is_empty() { tr(s, "Shared by the warband", "Commune au bataillon") } else { f.who.clone() }
+    if f.need <= 0 { return tr(s, "$who · ${plural(s, f.open, "missing reward", "récompense")} already unlocked", "$who · ${plural(s, f.open, "missing reward", "récompense")} déjà accessible${if f.open > 1 { "s" } else { "" }}") }
+    if !roomy { return tr(s, "${grouped(s, f.need - f.have)} points to ${standing_label(s, f.level)}", "Encore ${grouped(s, f.need - f.have)} points avant ${standing_label(s, f.level)}") }
+    tr(s, "$who · ${grouped(s, f.need - f.have)} points to ${standing_label(s, f.level)}", "$who · encore ${grouped(s, f.need - f.have)} points avant ${standing_label(s, f.level)}")
+}

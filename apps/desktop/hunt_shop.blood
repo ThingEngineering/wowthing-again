@@ -1,0 +1,744 @@
+namespace wowthing
+
+// What the account can already pay for, or nearly: vendor offers weighed
+// against each character's currencies, items, gold and reputations.
+
+@derive(std.Json)
+struct HuntPrice {
+    // 0 gold, above one million an item, otherwise a currency.
+    id: i64
+    name: str = ""
+    amount: i64
+    have: i64 = 0
+}
+
+@derive(std.Json)
+struct HuntStanding {
+    id: i64
+    name: str = ""
+    // 1 friendly to 4 exalted, or 100 + the renown level.
+    level: i64
+    have: i64 = 0
+    need: i64 = 0
+}
+
+@derive(std.Json)
+struct HuntOffer {
+    // mounts, pets, toys, ensembles, illusions, decor or appearances
+    kind: str
+    id: i64
+    itemId: i64 = 0
+    name: str = ""
+    quality: i64 = 1
+    // ready, near or far
+    state: str = "far"
+    // False when no scan proves the reward is missing.
+    sure: bool = true
+    // Thousandths of the scarcest condition.
+    part: i64 = 0
+    prices: Vec<HuntPrice> = []
+    standings: Vec<HuntStanding> = []
+    vendor: str = ""
+    place: str = ""
+    who: str = ""
+    guid: str = ""
+    classId: i64 = 0
+    // Appearances an ensemble adds.
+    gain: i64 = 0
+    // When or how it is sold: trading-post, timewalking, darkmoon, or a raw condition.
+    note: str = ""
+}
+
+// One currency (or item, or gold) and what it can still buy.
+@derive(std.Json)
+struct HuntPurse {
+    id: i64
+    name: str
+    // currency, item or gold
+    kind: str
+    who: str = ""
+    guid: str = ""
+    have: i64 = 0
+    // Sum over the account, and whether it can be gathered on one character.
+    total: i64 = 0
+    pooled: bool = false
+    ready: i64 = 0
+    near: i64 = 0
+    unsure: i64 = 0
+    // Rewards the best purse really covers, cheapest first.
+    buys: i64 = 0
+    offers: Vec<HuntOffer> = []
+}
+
+@derive(std.Json)
+struct HuntFaction {
+    id: i64
+    name: str
+    renown: bool = false
+    shared: bool = false
+    who: str = ""
+    guid: str = ""
+    have: i64 = 0
+    // Next threshold that sells something, and its level.
+    need: i64 = 0
+    level: i64 = 0
+    // Rewards behind that threshold, and those already open.
+    behind: i64 = 0
+    open: i64 = 0
+    // Of those, payable right now.
+    ready: i64 = 0
+    offers: Vec<HuntOffer> = []
+}
+
+@derive(std.Json)
+struct HuntGift {
+    kind: str
+    id: i64
+    name: str
+    sure: bool = true
+}
+
+// A reputation cache: ready to open, or nearly full, with rewards still missing.
+@derive(std.Json)
+struct HuntChest {
+    faction: i64
+    name: str
+    who: str = ""
+    guid: str = ""
+    pending: bool = false
+    current: i64 = 0
+    max: i64 = 0
+    gifts: Vec<HuntGift> = []
+}
+
+struct HuntShop {
+    purses: Vec<HuntPurse> = []
+    factions: Vec<HuntFaction> = []
+    chests: Vec<HuntChest> = []
+    // Rewards payable now, by kind: proven missing, then unproven.
+    ready: Vec<i64> = []
+    unsure: Vec<i64> = []
+}
+
+fn offer_kinds() -> Vec<str> { ["mounts", "pets", "toys", "ensembles", "illusions", "decor", "appearances"] }
+
+// Rarest first; ties keep the cheapest.
+fn kind_rank(kind: str) -> i64 {
+    match kind {
+        "mounts" => 0
+        "pets" => 1
+        "toys" => 2
+        "ensembles" => 3
+        "illusions" => 4
+        "decor" => 5
+        _ => 6
+    }
+}
+
+fn state_rank(state: str) -> i64 { match state { "ready" => 0, "near" => 1, _ => 2 } }
+
+priv struct Deal {
+    code: i64
+    id: i64
+    classMask: i64 = 0
+    looks: Vec<i64> = []
+    costs: Vec<(i64, i64)> = []
+    reps: Vec<(i64, i64)> = []
+    minLevel: i64 = 0
+    note: str = ""
+    // The note may stand in the way; an event only sets the date.
+    doubt: bool = false
+    vendor: str = ""
+    place: str = ""
+}
+
+priv struct Ledger {
+    names: Map<str, str> = Map.new<str, str>()
+    mountOf: Map<i64, i64> = Map.new<i64, i64>()
+    petOf: Map<i64, i64> = Map.new<i64, i64>()
+    decorOf: Map<i64, i64> = Map.new<i64, i64>()
+    ensemble: Map<i64, i64> = Map.new<i64, i64>()
+    sets: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
+    illusionOf: Map<i64, i64> = Map.new<i64, i64>()
+    canon: Map<i64, i64> = Map.new<i64, i64>()
+    factions: Map<i64, FactionDef> = Map.new<i64, FactionDef>()
+    // Holdings per cost, one entry per character.
+    purses: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
+    offers: Vec<HuntOffer> = []
+    seen: Map<str, u64> = Map.new<str, u64>()
+}
+
+priv struct FactionDef {
+    name: str
+    renown: i64 = 0
+    shared: bool = false
+    step: i64 = 2500
+    marks: Vec<i64> = []
+}
+
+priv fn learn(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
+    let folder = w.st.folder
+    for kind in ["mounts", "pets"] {
+        let rows: Option<std.json.Value> = try catalog_rows(folder, kind)
+        if rows is .Some(doc) && doc is .List { items } {
+            for i in 0..items.len() {
+                let id = number(items.get(i), "id")
+                book.names.insert("$kind/$id", field_text(items.get(i), "name"))
+                let ids = jget(items.get(i), "itemIds")
+                for j in 0..ids.len() {
+                    let item = element(ids, j).as_i64() ?? 0
+                    if kind == "mounts" { book.mountOf.insert(item, id) } else { book.petOf.insert(item, id) }
+                }
+            }
+        }
+    }
+    let decor: Option<std.json.Value> = try catalog_data(folder, "static", "rawDecor")
+    if decor is .Some(cats) && cats is .List { items } {
+        for i in 0..items.len() {
+            let subs = element(items.get(i), 3)
+            for j in 0..subs.len() {
+                let rows = element(element(subs, j), 3)
+                for k in 0..rows.len() {
+                    let row = element(rows, k)
+                    book.decorOf.insert(row_num(row, 2), row_num(row, 0))
+                    book.names.insert("decor/${row_num(row, 0)}", row_str(row, 3))
+                }
+            }
+        }
+    }
+    read_teachers(mut book.ensemble, folder, "teachesTransmog")
+    read_teachers(mut book.illusionOf, folder, "teachesIllusion")
+    read_teachers(mut book.canon, folder, "appearanceMap")
+    let wanted = Set.new<i64>()
+    for item in book.ensemble.keys_view() { let _ = wanted.insert(book.ensemble.get(item) ?? 0) }
+    let sets: Option<std.json.Value> = try catalog_data(folder, "static", "rawTransmogSets")
+    if sets is .Some(rows) && rows is .List { items } {
+        for i in 0..items.len() {
+            if !wanted.contains(row_num(items.get(i), 0)) { continue }
+            let pieces = Vec.new<i64>()
+            let groups = element(items.get(i), 5)
+            for g in 0..groups.len() {
+                let sum: i64 = 0
+                for j in 1..element(groups, g).len() {
+                    sum += row_num(element(groups, g), j)
+                    pieces.push(sum % 10_000_000 * 1000 + row_num(element(groups, g), 0))
+                }
+            }
+            book.sets.insert(row_num(items.get(i), 0), move pieces)
+        }
+    }
+    learn_factions(mut book, folder)
+}
+
+// Plain map of numbers, or the first entry of a list of them.
+priv fn read_teachers(mut into: Map<i64, i64>, folder: str, field: str) needs { std.sys.Fs } {
+    let rows: Option<std.json.Value> = try catalog_data(folder, "item", field)
+    if rows is .Some(doc) && doc is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let target = values.get(i).as_i64() ?? row_num(values.get(i), 0)
+            if target > 0 { into.insert(literal(keys.get(i)), target) }
+        }
+    }
+}
+
+priv fn learn_factions(mut book: Ledger, folder: str) needs { std.sys.Fs } {
+    let tiers = std.json.Value.Null
+    let found: Option<std.json.Value> = try catalog_data(folder, "static", "reputationTiers")
+    if found is .Some(doc) { tiers = move doc }
+    let rows: Option<std.json.Value> = try catalog_rows(folder, "reputations")
+    if rows is .Some(doc) && doc is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let def = FactionDef {
+                name: field_text(row, "name"), renown: number(row, "renownCurrencyId"), shared: jget(row, "accountWide").as_bool() ?? false,
+            }
+            let step = row_num(jget(row, "maxValues"), 0)
+            if step > 0 { def.step = step }
+            let marks = jget(jget(tiers, "${number(row, "tierId")}"), "minValues")
+            for j in 0..marks.len() { def.marks.push(row_num(marks, j)) }
+            book.factions.insert(number(row, "id"), move def)
+        }
+    }
+}
+
+// Points a level asks for; -1 when the catalog cannot tell.
+priv fn points_for(def: FactionDef, level: i64) -> i64 {
+    if level > 100 { return if def.renown > 0 { (level - 100) * def.step } else { -1 } }
+    let n = def.marks.len().to_i64()
+    // Exalted is the last mark, friendly the fourth from the end.
+    let at = n - 5 + level
+    if level < 1 || at < 0 || at >= n { return -1 }
+    def.marks[at.to_u64()]
+}
+
+priv fn standing_of(w: HuntWorld, def: FactionDef, faction: i64, who: u64) -> i64 {
+    let own = w.crew[who].reps.get(faction) ?? -42000
+    let all = w.reps.get(faction) ?? -42000
+    if def.shared { return std.num.max<i64>(own, all) }
+    if w.crew[who].reps.contains(faction) { own } else { all }
+}
+
+// Vendor places are map paths such as "11-midnight/silvermoon_city".
+fn map_title(path: str) -> str {
+    let parts = path.split("/")
+    let out = ""
+    for word in parts[parts.len() - 1].replace("_", " ").split(" ") {
+        if word.is_empty() { continue }
+        if !out.is_empty() { out.push(" ") }
+        out.push(word[0..1].upper())
+        out.push(word[1..word.len()])
+    }
+    move out
+}
+
+// Kind and identity of a reward; an item is what it teaches.
+priv fn identify(book: Ledger, w: HuntWorld, code: i64, id: i64) -> (str, i64) {
+    match code {
+        1 => ("pets", id)
+        2 => ("mounts", id)
+        4 => ("toys", id)
+        5 | 6 | 7 => ("appearances", id)
+        10 => ("illusions", id)
+        16 => ("decor", id)
+        100 => ("ensembles", id)
+        9 => {
+            if book.mountOf.lookup(id) is .Some(mount) { return ("mounts", mount) }
+            if book.petOf.lookup(id) is .Some(pet) { return ("pets", pet) }
+            if w.st.toyItems.contains(id) { return ("toys", id) }
+            if book.decorOf.lookup(id) is .Some(decor) { return ("decor", decor) }
+            if book.ensemble.contains(id) { return ("ensembles", id) }
+            if book.illusionOf.contains(id) { return ("illusions", id) }
+            if item_pos(w.items, id) is .Some(at) {
+                let item = w.items[at]
+                if (item.itemClass == 2 || item.itemClass == 4) && item.appearances.len() > 1 { return ("appearances", id) }
+            }
+            ("", id)
+        }
+        _ => ("", id)
+    }
+}
+
+// Owned, missing or unknown, plus how many appearances the reward adds.
+priv fn reward_state(book: Ledger, w: HuntWorld, kind: str, id: i64, looks: Vec<i64>) -> (str, i64) {
+    match kind {
+        "pets" => (owned_state(w.st.pets, id), 0)
+        "mounts" => (owned_state(w.st.mounts, id), 0)
+        "toys" => (toy_state(w.st, id), 0)
+        "illusions" => (owned_state(w.st.illusions, book.illusionOf.get(id) ?? id), 0)
+        "decor" => (reward_ownership_status(w.st, RewardCheck { rewardType: 16, id }, w.items), 0)
+        "ensembles" => {
+            let pieces = book.sets.lookup(book.ensemble.get(id) ?? 0) ?? Vec.new<i64>()
+            if pieces.is_empty() { return ("unknown", 0) }
+            let left = Set.new<i64>()
+            for p in pieces { if !piece_owned(w, p / 1000, p % 1000) { let _ = left.insert(look_of(w, p / 1000, p % 1000)) } }
+            if left.len() == 0 { return ("owned", 0) }
+            (if w.st.appearances.known { "missing" } else { "unknown" }, left.len().to_i64())
+        }
+        "appearances" => {
+            if piece_owned(w, id, 0) { return ("owned", 0) }
+            let all = !looks.is_empty()
+            for look in looks { if !w.st.appearances.ids.contains(book.canon.get(look) ?? look) { all = false } }
+            if all { return ("owned", 0) }
+            if looks.is_empty() && appearance_id(w.items, id, 0) == 0 { return ("unknown", 1) }
+            (if w.st.appearances.known { "missing" } else { "unknown" }, 1)
+        }
+        _ => ("unknown", 0)
+    }
+}
+
+priv fn Ledger.purse(mut book: Ledger, w: HuntWorld, cost: i64) {
+    if book.purses.contains(cost) { return }
+    let all = Vec.new<i64>()
+    let keep = if cost > 0 && cost < 1_000_000 { w.carry.get(cost) ?? 0 } else { 0 }
+    if keep > 0 {
+        let sum: i64 = 0
+        for i in 0..w.crew.len() { sum += (w.crew[i].wallet.get(cost) ?? 0) * keep / 100 }
+        for i in 0..w.crew.len() {
+            let own = w.crew[i].wallet.get(cost) ?? 0
+            all.push(own + sum - own * keep / 100)
+        }
+    } else {
+        for i in 0..w.crew.len() { all.push(purse_of(w, i, cost)) }
+    }
+    book.purses.insert(cost, move all)
+}
+
+// Thousandths of the way there; a met condition counts as 1000.
+fn part_of(have: i64, need: i64) -> i64 {
+    if need <= 0 || have >= need { 1000 } else if have <= 0 { 0 } else { have * 1000 / need }
+}
+
+// Sellers that come and go. The Trading Post changes its stock every month, so
+// the money alone never proves the reward can be bought today.
+priv fn note_season(mut deal: Deal) {
+    for (cost, _) in deal.costs.clone() {
+        match cost {
+            2032 => { deal.note = "trading-post"; deal.doubt = true }
+            1166 => deal.note = "timewalking"
+            515 => deal.note = "darkmoon"
+            _ => {}
+        }
+    }
+}
+
+priv fn weigh(mut book: Ledger, w: HuntWorld, deal: Deal) {
+    let (kind, id) = identify(book, w, deal.code, deal.id)
+    if kind.is_empty() || (deal.costs.is_empty() && deal.reps.is_empty()) { return }
+    let (status, gain) = reward_state(book, w, kind, id, deal.looks)
+    if status == "owned" { return }
+    let only = lone_class(deal.classMask)
+    for (cost, _) in deal.costs { book.purse(w, cost) }
+    let needs = Vec.new<i64>()
+    for (faction, level) in deal.reps {
+        let need = match book.factions.get_view(faction) { .Some(def) => points_for(def, level), .None => -1i64 }
+        needs.push(need)
+    }
+    let best: i64 = -1
+    let best_part: i64 = -1
+    let best_rest: i64 = -1
+    for who in 0..w.crew.len() {
+        if only > 0 && w.crew[who].classId != only { continue }
+        if w.crew[who].level < deal.minLevel { continue }
+        let part: i64 = 1000
+        let rest: i64 = 0
+        for (cost, amount) in deal.costs {
+            let have = book.purses.get_view(cost)
+            let p = match have { .Some(all) => part_of(all[who], amount), .None => 0i64 }
+            part = std.num.min<i64>(part, p)
+            // Among those who can pay, the wealthiest is the natural buyer.
+            if have is .Some(all) && cost > 0 { rest += std.num.min<i64>(1_000_000, all[who] * 100 / std.num.max<i64>(1, amount)) }
+        }
+        for r in 0..deal.reps.len() {
+            let (faction, _) = deal.reps[r]
+            if needs[r] < 0 { part = 0; continue }
+            if book.factions.get_view(faction) is .Some(def) {
+                part = std.num.min<i64>(part, part_of(standing_of(w, def, faction, who), needs[r]))
+            }
+        }
+        if part > best_part || (part == best_part && rest > best_rest) { best = who.to_i64(); best_part = part; best_rest = rest }
+    }
+    let o = HuntOffer {
+        kind: kind.clone(), id, itemId: if deal.code == 9 || deal.code >= 4 { deal.id } else { 0 }, sure: status == "missing" && !deal.doubt,
+        part: std.num.max<i64>(0, best_part), vendor: deal.vendor.clone(), place: deal.place.clone(), classId: only, gain, note: deal.note.clone(),
+    }
+    o.state = if best_part >= 1000 { "ready" } else if best_part >= 700 { "near" } else { "far" }
+    let look = if kind == "appearances" { look_of(w, id, 0) } else { id }
+    let key = "$kind/$look"
+    let spent: i64 = 0
+    for (_, amount) in deal.costs { spent += amount }
+    if book.seen.lookup(key) is .Some(at) {
+        let old = book.offers[at]
+        let cost: i64 = 0
+        for p in old.prices { cost += p.amount }
+        if (state_rank(o.state), -o.part, spent) >= (state_rank(old.state), -old.part, cost) { return }
+    }
+    if best >= 0 {
+        let who = best.to_u64()
+        o.who = w.crew[who].name.clone()
+        o.guid = w.crew[who].guid.clone()
+        for (cost, amount) in deal.costs {
+            let have: i64 = match book.purses.get_view(cost) { .Some(all) => all[who], .None => 0 }
+            o.prices.push(HuntPrice { id: cost, name: cost_name(w, cost), amount, have })
+        }
+        for r in 0..deal.reps.len() {
+            let (faction, level) = deal.reps[r]
+            let row = HuntStanding { id: faction, level, need: needs[r] }
+            if book.factions.get_view(faction) is .Some(def) {
+                row.name = def.name.clone()
+                row.have = standing_of(w, def, faction, who)
+            }
+            o.standings.push(move row)
+        }
+    }
+    o.name = book.names.get("$kind/$id") ?? ""
+    if item_pos(w.items, deal.id) is .Some(at) && (deal.code == 9 || deal.code >= 4) {
+        if o.name.is_empty() { o.name = w.items[at].name.clone() }
+        o.quality = w.items[at].quality
+    }
+    if o.name.is_empty() { o.name = "#$id" }
+    if book.seen.lookup(key) is .Some(at) { book.offers[at] = move o; return }
+    book.seen.insert(move key, book.offers.len())
+    book.offers.push(move o)
+}
+
+priv fn pair_list(rows: std.json.Value) -> Vec<(i64, i64)> {
+    let out = Vec.new<(i64, i64)>()
+    for i in 0..rows.len() {
+        let amount = row_num(element(rows, i), 1)
+        if amount > 0 { out.push((row_num(element(rows, i), 0), amount)) }
+    }
+    move out
+}
+
+priv fn first_place(places: std.json.Value) -> str {
+    if places is .Object { keys, .. } && keys.len() > 0 { return map_title(keys.get(0)) }
+    ""
+}
+
+priv fn manual_offers(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
+    let rows: Option<std.json.Value> = try catalog_data(w.st.folder, "manual", "rawSharedVendors")
+    let .Some(doc) = rows else { return }
+    let .List { items: vendors } = doc else { return }
+    for i in 0..vendors.len() {
+        let vendor = vendors.get(i)
+        let sales = element(vendor, 4)
+        for j in 0..sales.len() {
+            let sale = element(sales, j)
+            let deal = Deal {
+                code: row_num(sale, 1), id: row_num(sale, 0), classMask: row_num(sale, 4), costs: pair_list(element(sale, 5)),
+                vendor: row_str(vendor, 1), place: first_place(element(vendor, 3)),
+            }
+            let rep = element(sale, 6)
+            if rep.len() == 2 { deal.reps.push((row_num(rep, 0), row_num(rep, 1))) }
+            let looks = element(sale, 7)
+            for k in 0..looks.len() { deal.looks.push(element(looks, k).as_i64() ?? 0) }
+            note_season(mut deal)
+            weigh(mut book, w, deal)
+        }
+    }
+}
+
+// Written as "reputation 946 exalted", "reputation 2564 renown-19", "level 80"…
+priv fn add_requirement(mut deal: Deal, text: str, w: HuntWorld) {
+    let words = Vec.new<str>()
+    for word in text.replace(":", " ").split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    if words.len() < 2 { return }
+    let id = literal(words[1])
+    match words[0] {
+        "reputation" => {
+            if words.len() < 3 || id <= 0 { return }
+            let level: i64 = match words[2] {
+                "friendly" => 1
+                "honored" => 2
+                "revered" => 3
+                "exalted" => 4
+                _ => if words[2].starts_with("renown-") { 100 + literal(words[2].replace("renown-", "")) } else { literal(words[2]) }
+            }
+            deal.reps.push((id, level))
+        }
+        "level" => deal.minLevel = id
+        "quest" => if !w.st.completedQuests.contains(id) { deal.note = text.clone(); deal.doubt = true }
+        "armor" => {}
+        "holiday" => deal.note = text.clone()
+        _ => { deal.note = text.clone(); deal.doubt = true }
+    }
+}
+
+priv fn requirement_list(names: std.json.Value, ids: std.json.Value, mut deal: Deal, w: HuntWorld) {
+    for i in 0..ids.len() { add_requirement(mut deal, field_text(names, "${element(ids, i).as_i64() ?? 0}"), w) }
+}
+
+priv fn database_offers(mut book: Ledger, w: HuntWorld) needs { std.sys.Fs } {
+    let files: Option<std.json.Value> = try catalog_files(w.st.folder, "db")
+    let .Some(db) = files else { return }
+    let names = jget(db, "requirementsById")
+    let maps = jget(db, "mapsById")
+    let .List { items: things } = jget(db, "rawThings") else { return }
+    for i in 0..things.len() {
+        let thing = things.get(i)
+        // 6: a vendor; other rows are quests, chests and rares.
+        if row_num(thing, 0) != 6 { continue }
+        let place = map_title(field_text(maps, "${row_num(element(element(thing, 12), 0), 0)}"))
+        let stock = element(thing, 13)
+        for j in 0..stock.len() {
+            let row = element(stock, j)
+            let deal = Deal {
+                code: match row_num(row, 0) { 1 => 9, 2 => 1, 4 => 16, _ => 0 }, id: row_num(row, 1),
+                costs: pair_list(element(row, 6)), vendor: row_str(thing, 8), place: place.clone(),
+            }
+            note_season(mut deal)
+            requirement_list(names, element(thing, 10), mut deal, w)
+            requirement_list(names, element(row, 4), mut deal, w)
+            weigh(mut book, w, deal)
+        }
+    }
+}
+
+priv fn before(a: HuntOffer, b: HuntOffer) -> Ordering {
+    let pa: i64 = if a.prices.is_empty() { 0 } else { a.prices[0].amount }
+    let pb: i64 = if b.prices.is_empty() { 0 } else { b.prices[0].amount }
+    state_rank(a.state).cmp(state_rank(b.state)).then(b.sure.cmp(a.sure)).then(kind_rank(a.kind).cmp(kind_rank(b.kind)))
+        .then(if a.state == "near" { b.part.cmp(a.part) } else { pa.cmp(pb) }).then(b.gain.cmp(a.gain)).then(a.name.cmp(b.name))
+}
+
+// The cost that decides: the one furthest from being paid, gold last.
+priv fn main_cost(o: HuntOffer) -> u64 {
+    let at: u64 = 0
+    for i in 1..o.prices.len() {
+        let a = o.prices[at]
+        let b = o.prices[i]
+        let pa = part_of(a.have, a.amount)
+        let pb = part_of(b.have, b.amount)
+        if pb < pa || (pb == pa && a.id == 0) { at = i }
+    }
+    at
+}
+
+const PURSE_ROWS: u64 = 60
+
+priv fn sort_purses(book: Ledger, w: HuntWorld) -> Vec<HuntPurse> {
+    let out = Vec.new<HuntPurse>()
+    let at = Map.new<i64, u64>()
+    for o in book.offers {
+        if o.state == "far" || o.prices.is_empty() { continue }
+        let cost = o.prices[main_cost(o)].id
+        let seat = at.get(cost) ?? out.len()
+        if seat == out.len() {
+            at.insert(cost, seat)
+            out.push(HuntPurse {
+                id: cost, name: cost_name(w, cost), kind: if cost == 0 { "gold" } else if cost > 1_000_000 { "item" } else { "currency" },
+            })
+        }
+        if !o.sure { out[seat].unsure += 1 }
+        if o.state == "ready" { out[seat].ready += 1 } else { out[seat].near += 1 }
+        out[seat].offers.push(o.clone())
+    }
+    for i in 0..out.len() {
+        let cost = out[i].id
+        let keep = w.carry.get(cost) ?? 0
+        let all = book.purses.lookup(cost) ?? Vec.new<i64>()
+        let top: u64 = 0
+        let top_own: i64 = -1
+        for c in 0..w.crew.len() {
+            let own = if cost == 0 { w.crew[c].copper } else if cost > 1_000_000 { w.crew[c].bag.get(cost - 1_000_000) ?? 0 } else { w.crew[c].wallet.get(cost) ?? 0 }
+            if own > top_own { top_own = own; top = c }
+            out[i].total += if cost == 0 { 0 } else { own }
+        }
+        if cost == 0 { out[i].total = w.gold }
+        if cost > 1_000_000 { out[i].total += w.pool.get(cost - 1_000_000) ?? 0 }
+        if keep < 0 && top_own >= 0 { out[i].total = top_own }
+        out[i].pooled = cost == 0 || keep != 0 || (cost > 1_000_000 && top_own <= 0)
+        if top < w.crew.len() {
+            out[i].have = if top < all.len() { all[top] } else { 0 }
+            // Shared money belongs to nobody in particular.
+            if cost != 0 && keep >= 0 && top_own > 0 { out[i].who = w.crew[top].name.clone(); out[i].guid = w.crew[top].guid.clone() }
+        }
+        let amounts = Vec.new<i64>()
+        for o in out[i].offers {
+            if o.state != "ready" { continue }
+            for p in o.prices { if p.id == cost { amounts.push(p.amount) } }
+        }
+        amounts.sort()
+        let left = out[i].have
+        for a in amounts { if a <= left { left -= a; out[i].buys += 1 } }
+        out[i].offers.sort_by(before)
+        out[i].offers.truncate(PURSE_ROWS)
+    }
+    out.sort_by { a, b => purse_worth(b).cmp(purse_worth(a)).then(b.ready.cmp(a.ready)) }
+    move out
+}
+
+// Rarest reward first, then how many of them wait.
+fn purse_worth(p: HuntPurse) -> i64 {
+    if p.offers.is_empty() { return 0 }
+    let o = p.offers[0]
+    (2 - state_rank(o.state)) * 1000 + (if o.sure { 100 } else { 0 }) + (7 - kind_rank(o.kind)) * 10
+}
+
+priv fn waits_for(o: HuntOffer, faction: i64, need: i64) -> bool {
+    for r in o.standings { if r.id == faction && need > 0 && r.need == need { return true } }
+    false
+}
+
+priv fn sort_factions(book: Ledger, w: HuntWorld) -> Vec<HuntFaction> {
+    let out = Vec.new<HuntFaction>()
+    let at = Map.new<i64, u64>()
+    for o in book.offers {
+        for r in o.standings {
+            if r.need <= 0 || part_of(r.have, r.need) < 700 { continue }
+            let seat = at.get(r.id) ?? out.len()
+            if seat == out.len() {
+                at.insert(r.id, seat)
+                let row = HuntFaction { id: r.id, name: r.name.clone() }
+                if book.factions.get_view(r.id) is .Some(def) {
+                    row.renown = def.renown > 0
+                    row.shared = def.shared
+                    let best: i64 = -42001
+                    for c in 0..w.crew.len() {
+                        let have = standing_of(w, def, r.id, c)
+                        if have > best { best = have; row.who = w.crew[c].name.clone(); row.guid = w.crew[c].guid.clone() }
+                    }
+                    row.have = best
+                    if def.shared { row.who = ""; row.guid = "" }
+                }
+                out.push(move row)
+            }
+            let next = out[seat].need
+            if out[seat].have >= r.need { out[seat].open += 1; if next == 0 { out[seat].level = std.num.max<i64>(out[seat].level, r.level) } }
+            else if next == 0 || r.need < next { out[seat].need = r.need; out[seat].level = r.level; out[seat].behind = 1 }
+            else if r.need == next { out[seat].behind += 1 }
+            if o.state == "ready" { out[seat].ready += 1 }
+            out[seat].offers.push(o.clone())
+            break
+        }
+    }
+    for i in 0..out.len() {
+        // What the next step brings comes first.
+        let faction = out[i].id
+        let next = out[i].need
+        out[i].offers.sort_by { a, b => waits_for(b, faction, next).cmp(waits_for(a, faction, next)).then(before(a, b)) }
+        out[i].offers.truncate(PURSE_ROWS)
+    }
+    // Close to a threshold first, then the factions whose shelves are open.
+    out.sort_by { a, b => (b.need > 0).cmp(a.need > 0).then(part_of(b.have, b.need).cmp(part_of(a.have, a.need))).then(b.offers.len().cmp(a.offers.len())) }
+    move out
+}
+
+priv fn read_chest_gifts(book: Ledger, w: HuntWorld) -> Map<i64, Vec<HuntGift>> needs { std.sys.Fs } {
+    let out = Map.new<i64, Vec<HuntGift>>()
+    let rows: Option<std.json.Value> = try catalog_data(w.st.folder, "manual", "rawReputationSets")
+    if rows is .Some(doc) { gather_gifts(mut out, book, w, doc, 0) }
+    move out
+}
+
+// Entries sit at the end of nested groups: [side, faction, icon, short name, rewards].
+priv fn gather_gifts(mut out: Map<i64, Vec<HuntGift>>, book: Ledger, w: HuntWorld, node: std.json.Value, depth: u64) {
+    if !node.is_array() || depth > 8 { return }
+    let side = row_str(node, 0)
+    if side == "both" || side == "alliance" || side == "horde" {
+        let gifts = out.lookup(row_num(node, 1)) ?? Vec.new<HuntGift>()
+        let rewards = element(node, 4)
+        for i in 0..rewards.len() {
+            let (kind, id) = identify(book, w, row_num(element(rewards, i), 0), row_num(element(rewards, i), 1))
+            if kind.is_empty() { continue }
+            let (status, _) = reward_state(book, w, kind, id, Vec.new<i64>())
+            if status == "owned" { continue }
+            let name = book.names.get("$kind/$id") ?? item_name(w.items, id)
+            gifts.push(HuntGift { kind: move kind, id, name: if name.is_empty() { "#$id" } else { move name }, sure: status == "missing" })
+        }
+        if !gifts.is_empty() { out.insert(row_num(node, 1), move gifts) }
+        return
+    }
+    for i in 0..node.len() { gather_gifts(mut out, book, w, element(node, i), depth + 1) }
+}
+
+priv fn sort_chests(book: Ledger, w: HuntWorld) -> Vec<HuntChest> needs { std.sys.Fs } {
+    let gifts = read_chest_gifts(book, w)
+    let out = Vec.new<HuntChest>()
+    for held in w.chests {
+        let found = gifts.lookup(held.faction) ?? Vec.new<HuntGift>()
+        if !held.pending && (held.max <= 0 || held.current * 10 < held.max * 8) { continue }
+        if !held.pending && found.is_empty() { continue }
+        let row = HuntChest { faction: held.faction, name: "", pending: held.pending, current: held.current, max: held.max, gifts: move found }
+        if book.factions.get_view(held.faction) is .Some(def) { row.name = def.name.clone() }
+        if row.name.is_empty() { continue }
+        if held.who >= 0 { row.who = w.crew[held.who.to_u64()].name.clone(); row.guid = w.crew[held.who.to_u64()].guid.clone() }
+        out.push(move row)
+    }
+    out.sort_by { a, b => b.pending.cmp(a.pending).then(b.gifts.len().cmp(a.gifts.len())).then(part_of(b.current, b.max).cmp(part_of(a.current, a.max))) }
+    move out
+}
+
+fn hunt_shop(w: HuntWorld) -> HuntShop needs { std.sys.Fs } {
+    if w.crew.is_empty() { return HuntShop {} }
+    let book = Ledger {}
+    learn(mut book, w)
+    manual_offers(mut book, w)
+    database_offers(mut book, w)
+    let out = HuntShop { purses: sort_purses(book, w), factions: sort_factions(book, w), chests: sort_chests(book, w), ready: Vec.filled<i64>(7, 0), unsure: Vec.filled<i64>(7, 0) }
+    for o in book.offers {
+        if o.state != "ready" { continue }
+        if o.sure { out.ready[kind_rank(o.kind).to_u64()] += 1 } else { out.unsure[kind_rank(o.kind).to_u64()] += 1 }
+    }
+    move out
+}

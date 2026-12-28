@@ -14,6 +14,7 @@ fn invalidate_caches(mut s: State) {
     s.cache.charDetail.loadedGuid = ""
     s.cache.everything.loaded = false
     s.cache.home.loaded = false
+    s.cache.hunt.loaded = false
     s.cache.tasks.loaded = false
     s.cache.matrix.loaded = false
     s.cache.collections.loaded = false
@@ -1469,7 +1470,9 @@ fn ensure_page_loaded(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
             if !s.cache.home.loaded { load_home(mut s) }
             if !s.cache.tasks.loaded { load_tasks_page(mut s) }
             if !s.cache.everything.loaded { load_everything(mut s, false) }
+            if !s.cache.hunt.loaded { load_hunt(mut s, false) }
         }
+        .Hunt => { if !s.cache.hunt.loaded { load_hunt(mut s, false) } }
         .Tasks => { if !s.cache.tasks.loaded { load_tasks_page(mut s) } }
         .Matrix => { if !s.cache.matrix.loaded { load_matrix_page(mut s) } }
         .Collections => { if !s.cache.collections.loaded { load_collections_page(mut s) } }

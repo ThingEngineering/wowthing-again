@@ -1,0 +1,175 @@
+namespace wowthing
+
+// Opportunities: assembles the detector's findings, ranks the best ones and
+// keeps the result until the data behind it changes.
+
+// Points at one finding: part is set, token, offer, faction or chest, at and
+// sub its position in the matching list.
+@derive(std.Json)
+struct HuntPick {
+    part: str
+    at: i64
+    sub: i64 = 0
+    score: i64
+}
+
+@derive(std.Json)
+struct HuntReport {
+    area: str = ""
+    locale: str = ""
+    // Without a scan a collection stays unknown and nothing in it is called missing.
+    looksKnown: bool = false
+    mountsKnown: bool = false
+    petsKnown: bool = false
+    toysKnown: bool = false
+    characters: i64 = 0
+    classed: i64 = 0
+    // Rewards payable right now, by kind, in the order of offer_kinds; sure ones, then unsure ones.
+    ready: Vec<i64> = []
+    unsure: Vec<i64> = []
+    nearSets: i64 = 0
+    usefulTokens: i64 = 0
+    pendingChests: i64 = 0
+    picks: Vec<HuntPick> = []
+    raids: Vec<HuntRaid> = []
+    sets: Vec<HuntSet> = []
+    tokens: Vec<HuntToken> = []
+    drops: Vec<HuntDrop> = []
+    purses: Vec<HuntPurse> = []
+    factions: Vec<HuntFaction> = []
+    chests: Vec<HuntChest> = []
+}
+
+fn offer_score(o: HuntOffer) -> i64 {
+    let base: i64 = match o.kind { "mounts" => 100, "pets" => 72, "toys" => 70, "ensembles" => 60 + std.num.min<i64>(25, o.gain), "illusions" => 58, "decor" => 40, _ => 22 }
+    let score = if o.state == "ready" { base } else { base * o.part / 1300 }
+    if o.sure { score } else { score * 6 / 10 }
+}
+
+fn set_score(set: HuntSet) -> i64 {
+    let r = set.ranks[set.best.to_u64()]
+    let left = std.num.max<i64>(1, r.total - r.owned)
+    let base = 52 / left + std.num.min<i64>(56, r.gain * 2)
+    if set.who.is_empty() { base / 2 } else { base }
+}
+
+fn token_score(t: HuntToken) -> i64 {
+    if t.uses.is_empty() { return 0 }
+    let use = t.uses[0]
+    let last = use.total > 0 && use.owned + 1 >= use.total
+    let base = (if last { 92 } else { 54 }) + std.num.min<i64>(40, use.gain * 2)
+    if use.who.is_empty() { base / 2 } else { base }
+}
+
+priv fn faction_score(f: HuntFaction) -> i64 {
+    if f.need <= 0 || f.offers.is_empty() { return 0 }
+    let best: i64 = 0
+    for o in f.offers {
+        for r in o.standings { if r.id == f.id && r.need == f.need { best = std.num.max<i64>(best, offer_score(o)) } }
+    }
+    best * part_of(f.have, f.need) / 1100
+}
+
+priv fn chest_score(c: HuntChest) -> i64 {
+    if c.gifts.is_empty() { return 0 }
+    let best: i64 = 0
+    for g in c.gifts { best = std.num.max<i64>(best, (70 - kind_rank(g.kind) * 6) * (if g.sure { 10 } else { 7 }) / 10) }
+    if c.pending { best + 20 } else { best * 7 / 10 }
+}
+
+// A token already in a bag brings the last piece: advise the token, not the raid.
+priv fn token_finishes(r: HuntReport, set: HuntSet) -> bool {
+    let rank = set.ranks[set.best.to_u64()]
+    if rank.missing.len() != 1 { return false }
+    for t in r.tokens {
+        if t.uses.is_empty() || t.level != rank.level || t.raidId != set.raidId { continue }
+        let use = t.uses[0]
+        if use.classId == set.classId && use.slot == rank.missing[0].slot && !use.who.is_empty() { return true }
+    }
+    false
+}
+
+// The strongest findings first, each kind losing a little weight every time it
+// is picked, so that one busy vendor or raid cannot fill the list.
+fn hunt_picks(r: HuntReport) -> Vec<HuntPick> {
+    let all = Vec.new<HuntPick>()
+    let tags = Vec.new<str>()
+    for i in 0..r.sets.len() {
+        if r.sets[i].near && !token_finishes(r, r.sets[i]) { all.push(HuntPick { part: "set", at: i.to_i64(), score: set_score(r.sets[i]) }); tags.push("set") }
+    }
+    let shown = Set.new<str>()
+    for i in 0..r.tokens.len() {
+        // The same token held by several characters is one piece of advice.
+        if !shown.insert("${r.tokens[i].itemId}/${r.tokens[i].level}") { continue }
+        all.push(HuntPick { part: "token", at: i.to_i64(), score: token_score(r.tokens[i]) })
+        tags.push("token")
+    }
+    for i in 0..r.purses.len() {
+        for j in 0..r.purses[i].offers.len() {
+            let o = r.purses[i].offers[j]
+            all.push(HuntPick { part: "offer", at: i.to_i64(), sub: j.to_i64(), score: offer_score(o) })
+            tags.push(o.kind.clone())
+        }
+    }
+    for i in 0..r.factions.len() { all.push(HuntPick { part: "faction", at: i.to_i64(), score: faction_score(r.factions[i]) }); tags.push("faction") }
+    for i in 0..r.chests.len() { all.push(HuntPick { part: "chest", at: i.to_i64(), score: chest_score(r.chests[i]) }); tags.push("chest") }
+    let out = Vec.new<HuntPick>()
+    let taken = Set.new<u64>()
+    let used = Map.new<str, i64>()
+    while out.len() < 24 {
+        let best: i64 = -1
+        let top: i64 = 0
+        for i in 0..all.len() {
+            if all[i].score <= 0 || taken.contains(i) { continue }
+            let worth = all[i].score - (used.get(tags[i]) ?? 0) * 14
+            if worth > top { top = worth; best = i.to_i64() }
+        }
+        if best < 0 { break }
+        let at = best.to_u64()
+        let _ = taken.insert(at)
+        used.insert(tags[at].clone(), (used.get(tags[at]) ?? 0) + 1)
+        out.push(all[at].clone())
+    }
+    move out
+}
+
+fn hunt_report(root: str, area: str, now: i64) -> HuntReport needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let cat = active_catalog(root)?
+    let folder = cat.folder(root)
+    let index = catalog_items(folder)?
+    let tokens = load_token_book(folder, index)
+    let w = load_hunt_world(root, area, tokens, now)?
+    let loot = load_loot_book(folder)?
+    let hunt = hunt_sets(w, loot, tokens)?
+    let shop = hunt_shop(w)
+    let out = HuntReport {
+        area: area.clone(), locale: cat.locale.clone(), looksKnown: w.st.appearances.known, mountsKnown: w.st.mounts.known,
+        petsKnown: w.st.pets.known, toysKnown: w.st.toys.known, characters: w.crew.len().to_i64(),
+        tokens: hunt_tokens(w, hunt, loot, tokens), drops: hunt_drops(w, loot, tokens),
+        raids: hunt.raids.clone(), sets: hunt.sets.clone(), purses: shop.purses.clone(), factions: shop.factions.clone(), chests: shop.chests.clone(),
+    }
+    for c in w.crew { if c.classId > 0 { out.classed += 1 } }
+    out.ready = shop.ready.clone()
+    out.unsure = shop.unsure.clone()
+    out.sets.sort_by { a, b => b.near.cmp(a.near).then(set_score(b).cmp(set_score(a))) }
+    for set in out.sets { if set.near { out.nearSets += 1 } }
+    for t in out.tokens { if t.state == "use" { out.usefulTokens += t.count } }
+    for c in out.chests { if c.pending { out.pendingChests += 1 } }
+    out.picks = hunt_picks(out)
+    move out
+}
+
+fn hunt_topics() -> Vec<str> { ["all", "top", "sets", "tokens", "purses", "reputations"] }
+
+// One section of the report, as printed by --opportunities.
+fn hunt_section(r: HuntReport, topic: str) -> std.json.Value {
+    if topic == "all" { return std.json.Value.parse(std.json.encode(r)) ?? .Null }
+    let out = r.clone()
+    if topic != "sets" && topic != "top" { out.sets.clear(); out.raids.clear() }
+    if topic != "tokens" { out.drops.clear() }
+    if topic != "tokens" && topic != "top" { out.tokens.clear() }
+    if topic != "purses" && topic != "top" { out.purses.clear() }
+    if topic != "reputations" && topic != "top" { out.factions.clear(); out.chests.clear() }
+    if topic != "top" { out.picks.clear() }
+    std.json.Value.parse(std.json.encode(out)) ?? .Null
+}

@@ -1,0 +1,587 @@
+namespace wowthing
+
+// Class sets close to completion and the raid tokens that finish them.
+// Completing every slot of a set unlocks the same set in all lower
+// difficulties, so a set is worth what the whole cascade still lacks.
+
+@derive(std.Json)
+struct HuntPiece {
+    itemId: i64
+    slot: i64
+    // Boss that drops the piece or its token.
+    boss: str = ""
+    // boss, token, catalyst or other
+    via: str = "other"
+}
+
+// One difficulty of a set: 1 raid finder, 2 normal, 3 heroic, 4 mythic.
+@derive(std.Json)
+struct HuntRank {
+    level: i64
+    setId: i64
+    owned: i64
+    total: i64
+    // Distinct appearances still missing here and below.
+    gain: i64
+    missing: Vec<HuntPiece> = []
+}
+
+@derive(std.Json)
+struct HuntSet {
+    name: str
+    classId: i64
+    raidId: i64
+    // alliance, horde or empty
+    side: str = ""
+    near: bool = false
+    // Position in ranks of the difficulty to aim for.
+    best: i64 = 0
+    ranks: Vec<HuntRank> = []
+    who: Vec<str> = []
+    // Catalyst charges held by one character of the class, when the season has some.
+    charges: i64 = 0
+}
+
+@derive(std.Json)
+struct HuntRaid {
+    id: i64
+    name: str
+    era: str = ""
+    expansion: i64 = 0
+    // Old enough to be cleared alone.
+    legacy: bool = false
+    near: i64 = 0
+    open: i64 = 0
+}
+
+@derive(std.Json)
+struct HuntUse {
+    classId: i64
+    itemId: i64
+    slot: i64 = 0
+    // Progress of the set the piece belongs to, before the token is used.
+    owned: i64 = 0
+    total: i64 = 0
+    gain: i64 = 1
+    who: Vec<str> = []
+}
+
+@derive(std.Json)
+struct HuntToken {
+    itemId: i64
+    name: str
+    level: i64
+    count: i64
+    holder: str = ""
+    guid: str = ""
+    // Can be handed to another character.
+    free: bool = false
+    raidId: i64 = 0
+    // use, done or unknown
+    state: str = "done"
+    uses: Vec<HuntUse> = []
+}
+
+@derive(std.Json)
+struct HuntNeed {
+    classId: i64
+    levels: Vec<i64> = []
+}
+
+@derive(std.Json)
+struct HuntDrop {
+    raidId: i64
+    itemId: i64
+    name: str
+    boss: str = ""
+    slot: i64 = 0
+    needs: Vec<HuntNeed> = []
+}
+
+struct TokenBook {
+    pieces: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
+    // Encounter of the tokens the catalog does not know yet.
+    bosses: Map<i64, i64> = Map.new<i64, i64>()
+    // Pieces a token gives, and the season of those the Catalyst makes.
+    given: Map<i64, bool> = Map.new<i64, bool>()
+    season: Map<i64, i64> = Map.new<i64, i64>()
+}
+
+// Tokens of Midnight season 2, missing from the catalog: first of four item IDs
+// (cloth, leather, mail, plate), encounter and slot. Remove once the catalog has them.
+@derive(Copy)
+priv struct SeasonToken { first: i64, encounter: i64, slot: i64 }
+
+priv fn season_tokens() -> Vec<SeasonToken> {
+    [
+        SeasonToken { first: 270910, encounter: 2874, slot: 10 },
+        SeasonToken { first: 270914, encounter: 2887, slot: 1 },
+        SeasonToken { first: 270918, encounter: 2871, slot: 7 },
+        SeasonToken { first: 270922, encounter: 2894, slot: 3 },
+        SeasonToken { first: 270926, encounter: 2882, slot: 5 },
+    ]
+}
+
+// Season currencies of the Catalyst, by conversion ID.
+priv fn catalyst_coin(season: i64) -> i64 {
+    match season { 13 => 3465, 12 => 3378, 11 => 3269, 10 => 3116, 9 => 2912, 8 => 2813, 7 => 2796, _ => 0 }
+}
+
+// Robes and chest pieces share a slot.
+fn plain_slot(inventory_type: i64) -> i64 { if inventory_type == 20 { 5 } else { inventory_type } }
+
+fn load_token_book(folder: str, items: Vec<ItemDef>) -> TokenBook needs { std.sys.Fs } {
+    let book = TokenBook {}
+    let table: Option<std.json.Value> = try catalog_data(folder, "journal", "itemExpansion")
+    if table is .Some(rows) && rows is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let given = Vec.new<i64>()
+            for j in 0..values.get(i).len() {
+                let id = element(values.get(i), j).as_i64() ?? 0
+                if id > 0 { given.push(id); book.given.insert(id, true) }
+            }
+            if !given.is_empty() { book.pieces.insert(literal(keys.get(i)), move given) }
+        }
+    }
+    let seasons: Option<std.json.Value> = try catalog_data(folder, "item", "itemConversionEntries")
+    let latest = Vec.new<i64>()
+    if seasons is .Some(rows) && rows is .Object { keys, values } {
+        for i in 0..keys.len() {
+            for j in 0..values.get(i).len() {
+                let id = element(values.get(i), j).as_i64() ?? 0
+                if id <= 0 { continue }
+                book.season.insert(id, literal(keys.get(i)))
+                if keys.get(i) == "13" { latest.push(id) }
+            }
+        }
+    }
+    for t in season_tokens() {
+        for k in 0..4i64 {
+            let token = t.first + k
+            let .Some(at) = item_pos(items, token) else { continue }
+            if book.pieces.contains(token) { continue }
+            let given = Vec.new<i64>()
+            for id in latest {
+                let .Some(p) = item_pos(items, id) else { continue }
+                if plain_slot(items[p].inventoryType) == t.slot && (items[p].classMask & items[at].classMask) != 0 {
+                    given.push(id)
+                    book.given.insert(id, true)
+                }
+            }
+            if given.is_empty() { continue }
+            book.pieces.insert(token, move given)
+            book.bosses.insert(token, t.encounter)
+        }
+    }
+    move book
+}
+
+@derive(Copy)
+priv struct LootSpot { raid: i64, encounter: i64 }
+
+struct LootBook {
+    spots: Map<i64, LootSpot> = Map.new<i64, LootSpot>()
+    // Difficulties a piece without modifier drops in, one bit per level.
+    levels: Map<i64, i64> = Map.new<i64, i64>()
+    bosses: Map<i64, str> = Map.new<i64, str>()
+    raidOf: Map<i64, i64> = Map.new<i64, i64>()
+    raids: Map<i64, HuntRaid> = Map.new<i64, HuntRaid>()
+}
+
+priv fn difficulty_level(id: i64) -> i64 {
+    match id {
+        7 | 17 | 250 => 1
+        3 | 4 | 9 | 14 => 2
+        5 | 6 | 15 => 3
+        16 | 233 => 4
+        _ => 0
+    }
+}
+
+fn load_loot_book(folder: str) -> LootBook needs { std.sys.Fs } fails { ImportError } {
+    let book = LootBook {}
+    let eras = Map.new<i64, i64>()
+    let newest: i64 = 0
+    let instances: Option<std.json.Value> = try catalog_data(folder, "static", "instancesRaw")
+    if instances is .Some(rows) && rows is .List { items } {
+        for i in 0..items.len() {
+            eras.insert(row_num(items.get(i), 0), row_num(items.get(i), 1))
+            newest = std.num.max<i64>(newest, row_num(items.get(i), 1))
+        }
+    }
+    let .List { items: tiers } = catalog_data(folder, "journal", "tiers")? else { fail .Invalid }
+    for i in 0..tiers.len() {
+        let tier = tiers.get(i)
+        let slug = field_text(tier, "slug")
+        // These tiers list the same instances a second time.
+        if slug == "dungeons" || slug == "raids" || slug == "current-season" { continue }
+        let .List { items: places } = jget(tier, "instances") else { continue }
+        for j in 0..places.len() {
+            let place = places.get(j)
+            let raid = number(place, "id")
+            let .List { items: bosses } = jget(place, "encountersRaw") else { continue }
+            let era = eras.get(raid) ?? 0
+            book.raids.insert(raid, HuntRaid {
+                id: raid, name: field_text(place, "name"), era: field_text(tier, "name"), expansion: era, legacy: newest - era >= 2,
+            })
+            for k in 0..bosses.len() {
+                let boss = bosses.get(k)
+                let encounter = row_num(boss, 0)
+                // Above three million: what the Catalyst converts, not a boss.
+                if encounter > 3_000_000 { continue }
+                book.bosses.insert(encounter, row_str(boss, 2))
+                book.raidOf.insert(encounter, raid)
+                let .List { items: groups } = element(boss, 3) else { continue }
+                for g in 0..groups.len() {
+                    let .List { items: drops } = element(groups.get(g), 1) else { continue }
+                    for d in 0..drops.len() {
+                        let drop = drops.get(d)
+                        let looks = element(drop, 6)
+                        for a in 0..looks.len() {
+                            let look = element(looks, a)
+                            let key = row_num(drop, 1) * 1000 + row_num(look, 1)
+                            if !book.spots.contains(key) { book.spots.insert(key, LootSpot { raid, encounter }) }
+                            let bits = book.levels.get(key) ?? 0
+                            let modes = element(look, 2)
+                            for m in 0..modes.len() {
+                                let level = difficulty_level(element(modes, m).as_i64() ?? 0)
+                                if level > 0 { bits = bits | class_bit(level) }
+                            }
+                            book.levels.insert(key, bits)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    move book
+}
+
+// Look of a piece for the modifier asked, or the first one it has.
+fn piece_modifier(items: Vec<ItemDef>, id: i64, modifier: i64) -> i64 {
+    let .Some(at) = item_pos(items, id) else { return modifier }
+    let looks = items[at].appearances
+    if looks.len() < 2 { return modifier }
+    for i in 0..looks.len() / 2 { if looks[i * 2 + 1] == modifier { return modifier } }
+    looks[1]
+}
+
+fn look_of(w: HuntWorld, id: i64, modifier: i64) -> i64 {
+    let look = appearance_id(w.items, id, modifier)
+    if look > 0 { look } else { -(id * 1000 + modifier) }
+}
+
+fn piece_owned(w: HuntWorld, id: i64, modifier: i64) -> bool {
+    if w.st.appearances.sources.contains(id * 1000 + modifier) { return true }
+    let look = appearance_id(w.items, id, modifier)
+    look > 0 && w.st.appearances.ids.contains(look)
+}
+
+priv struct SetVariant {
+    id: i64
+    name: str
+    level: i64
+    // itemId * 1000 + modifier
+    pieces: Vec<i64>
+}
+
+priv struct SetFamily {
+    classId: i64
+    flags: i64
+    variants: Vec<SetVariant> = []
+    votes: Map<i64, i64> = Map.new<i64, i64>()
+}
+
+// Where a missing piece counts: the set and the rank it belongs to.
+@derive(Copy)
+struct SetLink { set: u64, rank: u64 }
+
+struct SetHunt {
+    sets: Vec<HuntSet> = []
+    raids: Vec<HuntRaid> = []
+    links: Map<i64, SetLink> = Map.new<i64, SetLink>()
+}
+
+// Primary pieces carry ten million before the delta packing.
+priv fn primary_pieces(groups: std.json.Value) -> Vec<i64> {
+    let out = Vec.new<i64>()
+    for i in 0..groups.len() {
+        let group = element(groups, i)
+        let modifier = row_num(group, 0)
+        let sum: i64 = 0
+        for j in 1..group.len() {
+            sum += row_num(group, j)
+            if sum > 10_000_000 { out.push(sum % 10_000_000 * 1000 + modifier) }
+        }
+    }
+    move out
+}
+
+priv fn variant_level(book: LootBook, pieces: Vec<i64>) -> i64 {
+    let mods: [i64; 5] = [0; 5]
+    let drops: [i64; 5] = [0; 5]
+    for p in pieces {
+        let own: u64 = match p % 1000 { 4 => 1, 1 => 3, 3 => 4, _ => 2 }
+        mods[own] += 1
+        let bits = book.levels.get(p) ?? 0
+        for l in 1..5u64 { if (bits & class_bit(l.to_i64())) != 0 { drops[l] += 1 } }
+    }
+    let best: u64 = 2
+    for l in 1..5u64 { if mods[l] > mods[best] { best = l } }
+    if best != 2 { return best.to_i64() }
+    // Before Warlords every difficulty had its own items and no modifier.
+    let seen: u64 = 2
+    for l in [2u64, 3u64, 4u64, 1u64] { if drops[l] > drops[seen] { seen = l } }
+    seen.to_i64()
+}
+
+priv fn read_families(w: HuntWorld, book: LootBook, tokens: TokenBook, rows: std.json.Value) -> Vec<SetFamily> {
+    let out = Vec.new<SetFamily>()
+    let at = Map.new<str, u64>()
+    let .List { items } = rows else { return move out }
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let class_id = lone_class(row_num(row, 2))
+        let flags = row_num(row, 3)
+        // 1: hidden from the game's own list, 16: PvP season sets.
+        if class_id == 0 || (flags & 17) != 0 { continue }
+        let pieces = primary_pieces(element(row, 5))
+        if pieces.len() < 5 { continue }
+        let raids = Map.new<i64, i64>()
+        let made = false
+        for p in pieces {
+            if book.spots.lookup(p) is .Some(spot) { raids.insert(spot.raid, (raids.get(spot.raid) ?? 0) + 1) }
+            if tokens.season.contains(p / 1000) { made = true }
+        }
+        // 2: hidden until collected; only worth showing when a boss drops it.
+        if raids.len() == 0 && (!made || (flags & 2) != 0) { continue }
+        let group = row_num(row, 4)
+        let key = "${if group > 0 { group } else { -row_num(row, 0) }}/$class_id/${flags & 12}"
+        let seat = at.get(key) ?? out.len()
+        if seat == out.len() {
+            at.insert(move key, seat)
+            out.push(SetFamily { classId: class_id, flags })
+        }
+        for r in raids.keys_view() { out[seat].votes.insert(r, (out[seat].votes.get(r) ?? 0) + (raids.get(r) ?? 0)) }
+        let level = variant_level(book, pieces)
+        out[seat].variants.push(SetVariant { id: row_num(row, 0), name: row_str(row, 1), level, pieces: move pieces })
+    }
+    move out
+}
+
+fn hunt_sets(w: HuntWorld, book: LootBook, tokens: TokenBook) -> SetHunt
+    needs { std.sys.Fs } fails { ImportError } {
+    let out = SetHunt {}
+    if !w.st.appearances.known { return move out }
+    let families = read_families(w, book, tokens, catalog_data(w.st.folder, "static", "rawTransmogSets")?)
+    let fresh: i64 = 0
+    for t in tokens.bosses.keys_view() { fresh = book.raidOf.get(tokens.bosses.get(t) ?? 0) ?? fresh }
+    let raid_at = Map.new<i64, u64>()
+    for f in 0..families.len() {
+        let family = families[f]
+        let order = Vec.new<u64>()
+        for i in 0..family.variants.len() { order.push(i) }
+        order.sort_by { a, b => family.variants[a].level.cmp(family.variants[b].level) }
+        let raid: i64 = 0
+        let most: i64 = 0
+        for r in family.votes.keys_view() {
+            let n = family.votes.get(r) ?? 0
+            if n > most { most = n; raid = r }
+        }
+        if raid == 0 { raid = fresh }
+        let set = HuntSet {
+            name: family.variants[0].name.clone(), classId: family.classId, raidId: raid,
+            side: if (family.flags & 4) != 0 { "alliance" } else if (family.flags & 8) != 0 { "horde" } else { "" },
+        }
+        let lacking = Set.new<i64>()
+        let season: i64 = 0
+        for o in order {
+            let variant = family.variants[o]
+            let rank = HuntRank { level: variant.level, setId: variant.id, owned: 0, total: variant.pieces.len().to_i64(), gain: 0 }
+            for p in variant.pieces {
+                let id = p / 1000
+                if piece_owned(w, id, p % 1000) { rank.owned += 1; continue }
+                let _ = lacking.insert(look_of(w, id, p % 1000))
+                out.links.insert(p, SetLink { set: out.sets.len(), rank: set.ranks.len() })
+                let slot: i64 = match item_pos(w.items, id) { .Some(at) => plain_slot(w.items[at].inventoryType), .None => 0 }
+                let piece = HuntPiece { itemId: id, slot }
+                if tokens.given.contains(id) { piece.via = "token" }
+                if book.spots.lookup(p) is .Some(spot) {
+                    piece.boss = book.bosses.get(spot.encounter) ?? ""
+                    if piece.via != "token" { piece.via = "boss" }
+                } else if piece.via == "token" {
+                    for t in tokens.bosses.keys_view() {
+                        if (tokens.pieces.lookup(t) ?? Vec.new<i64>()).contains(id) { piece.boss = book.bosses.get(tokens.bosses.get(t) ?? 0) ?? "" }
+                    }
+                } else if tokens.season.lookup(id) is .Some(made) {
+                    piece.via = "catalyst"
+                    season = made
+                }
+                rank.missing.push(move piece)
+            }
+            rank.gain = lacking.len().to_i64()
+            set.ranks.push(move rank)
+        }
+        if lacking.len() == 0 { continue }
+        choose_rank(mut set)
+        let seats = hunters_of(w, set.classId)
+        set.who = names_of(w, seats)
+        let coin = catalyst_coin(season)
+        if coin > 0 { for i in seats { set.charges = std.num.max<i64>(set.charges, w.crew[i].wallet.get(coin) ?? 0) } }
+        let place = raid_at.get(raid) ?? out.raids.len()
+        if place == out.raids.len() {
+            raid_at.insert(raid, place)
+            out.raids.push(book.raids.lookup(raid) ?? HuntRaid { id: raid, name: "" })
+        }
+        out.raids[place].open += 1
+        if set.near { out.raids[place].near += 1 }
+        out.sets.push(move set)
+    }
+    out.raids.sort_by { a, b => b.expansion.cmp(a.expansion).then(b.id.cmp(a.id)) }
+    move out
+}
+
+// Aim for the nearest difficulty that unlocks the most per missing piece.
+fn choose_rank(mut set: HuntSet) {
+    let best: i64 = -1
+    let best_near = false
+    for i in 0..set.ranks.len() {
+        let r = set.ranks[i]
+        let left = r.total - r.owned
+        if left <= 0 { continue }
+        let near = left <= 2 || r.owned * 100 >= r.total * 70
+        if best >= 0 {
+            let b = set.ranks[best.to_u64()]
+            let better = r.gain * (b.total - b.owned) >= b.gain * left
+            if (best_near && !near) || (best_near == near && !better) { continue }
+        }
+        best = i.to_i64()
+        best_near = near
+    }
+    set.best = std.num.max<i64>(0, best)
+    set.near = best_near
+}
+
+// --- Tokens ---
+
+// The best piece per class among those a token can become.
+priv fn token_uses(w: HuntWorld, hunt: SetHunt, pieces: Vec<i64>, level: i64) -> Vec<HuntUse> {
+    let out = Vec.new<HuntUse>()
+    let at = Map.new<i64, u64>()
+    for id in pieces {
+        let .Some(pos) = item_pos(w.items, id) else { continue }
+        let modifier = piece_modifier(w.items, id, level_modifier(level))
+        if piece_owned(w, id, modifier) { continue }
+        let class_id = lone_class(w.items[pos].classMask & 8191)
+        let use = HuntUse { classId: class_id, itemId: id, slot: plain_slot(w.items[pos].inventoryType) }
+        if hunt.links.lookup(id * 1000 + modifier) is .Some(link) {
+            let rank = hunt.sets[link.set].ranks[link.rank]
+            use.owned = rank.owned
+            use.total = rank.total
+            // Only the last piece sets the cascade off.
+            if rank.owned + 1 >= rank.total { use.gain = rank.gain }
+        }
+        if at.lookup(class_id) is .Some(seen) {
+            if class_id == 0 || (out[seen].gain, out[seen].owned) >= (use.gain, use.owned) { continue }
+            out[seen] = move use
+            continue
+        }
+        at.insert(class_id, out.len())
+        out.push(move use)
+    }
+    move out
+}
+
+fn hunt_tokens(w: HuntWorld, hunt: SetHunt, book: LootBook, tokens: TokenBook) -> Vec<HuntToken> {
+    let out = Vec.new<HuntToken>()
+    let at = Map.new<str, u64>()
+    for held in w.tokens {
+        let key = "${held.itemId}/${held.level}/${held.who}/${held.free}"
+        if at.lookup(key) is .Some(seen) { out[seen].count += held.count; continue }
+        let pieces = tokens.pieces.lookup(held.itemId) ?? Vec.new<i64>()
+        let row = HuntToken {
+            itemId: held.itemId, name: item_name(w.items, held.itemId), level: held.level, count: held.count, free: held.free,
+            raidId: token_raid(book, tokens, held.itemId, pieces),
+        }
+        if held.who >= 0 {
+            row.holder = w.crew[held.who.to_u64()].name.clone()
+            row.guid = w.crew[held.who.to_u64()].guid.clone()
+        }
+        if !w.st.appearances.known { row.state = "unknown" }
+        else {
+            for found in token_uses(w, hunt, pieces, held.level) {
+                let use = found.clone()
+                if held.free || held.who < 0 {
+                    use.who = names_of(w, hunters_of(w, use.classId))
+                } else {
+                    let holder = w.crew[held.who.to_u64()]
+                    if use.classId > 0 && holder.classId > 0 && holder.classId != use.classId { continue }
+                    use.who = [holder.name.clone()]
+                }
+                row.uses.push(move use)
+            }
+            row.uses.sort_by { a, b => b.gain.cmp(a.gain).then(b.owned.cmp(a.owned)) }
+            if !row.uses.is_empty() { row.state = "use" }
+        }
+        at.insert(move key, out.len())
+        out.push(move row)
+    }
+    out.sort_by { a, b => token_worth(b).cmp(token_worth(a)) }
+    move out
+}
+
+fn token_worth(t: HuntToken) -> i64 { if t.uses.is_empty() { 0 } else { t.uses[0].gain * 100 + t.uses[0].owned } }
+
+priv fn token_raid(book: LootBook, tokens: TokenBook, token: i64, pieces: Vec<i64>) -> i64 {
+    if tokens.bosses.lookup(token) is .Some(encounter) { return book.raidOf.get(encounter) ?? 0 }
+    for id in pieces {
+        for modifier in [0i64, 1i64, 3i64, 4i64] {
+            if book.spots.lookup(id * 1000 + modifier) is .Some(spot) { return spot.raid }
+        }
+    }
+    0
+}
+
+// For every raid token: the classes that still need it, difficulty by difficulty.
+fn hunt_drops(w: HuntWorld, book: LootBook, tokens: TokenBook) -> Vec<HuntDrop> {
+    let out = Vec.new<HuntDrop>()
+    if !w.st.appearances.known { return move out }
+    for token in tokens.pieces.keys_view() {
+        let pieces = tokens.pieces.lookup(token) ?? Vec.new<i64>()
+        let raid = token_raid(book, tokens, token, pieces)
+        if raid == 0 { continue }
+        let row = HuntDrop { raidId: raid, itemId: token, name: item_name(w.items, token) }
+        if tokens.bosses.lookup(token) is .Some(encounter) { row.boss = book.bosses.get(encounter) ?? "" }
+        let at = Map.new<i64, u64>()
+        let slots = Set.new<i64>()
+        for id in pieces {
+            let .Some(pos) = item_pos(w.items, id) else { continue }
+            let class_id = lone_class(w.items[pos].classMask & 8191)
+            if class_id == 0 { continue }
+            let slot = plain_slot(w.items[pos].inventoryType)
+            let _ = slots.insert(slot)
+            row.slot = slot
+            for level in 1..5i64 {
+                let modifier = level_modifier(level)
+                if piece_modifier(w.items, id, modifier) != modifier { continue }
+                let spot = book.spots.lookup(id * 1000 + modifier)
+                if spot is .Some(found) && row.boss.is_empty() { row.boss = book.bosses.get(found.encounter) ?? "" }
+                // Items without modifiers carry their difficulty in the journal instead.
+                let shown = level
+                if modifier == 0 {
+                    let bits = book.levels.get(id * 1000) ?? 0
+                    if bits > 0 && (bits & class_bit(2)) == 0 { for l in 1..5i64 { if (bits & class_bit(l)) != 0 { shown = l } } }
+                }
+                if piece_owned(w, id, modifier) { continue }
+                let seat = at.get(class_id) ?? row.needs.len()
+                if seat == row.needs.len() { at.insert(class_id, seat); row.needs.push(HuntNeed { classId: class_id }) }
+                if !row.needs[seat].levels.contains(shown) { row.needs[seat].levels.push(shown) }
+            }
+        }
+        if slots.len() > 1 { row.slot = 0 }
+        if row.needs.is_empty() { continue }
+        out.push(move row)
+    }
+    out.sort_by { a, b => a.raidId.cmp(b.raidId).then(a.boss.cmp(b.boss)).then(a.itemId.cmp(b.itemId)) }
+    move out
+}

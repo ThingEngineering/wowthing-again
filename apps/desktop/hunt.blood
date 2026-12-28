@@ -1,0 +1,261 @@
+namespace wowthing
+
+// "What is within reach?": the facts behind the opportunities page. This file
+// gathers what every character holds; hunt_sets and hunt_shop compare it with
+// what the account misses. Nothing is asserted without a scan to back it.
+
+struct Hunter {
+    guid: str = ""
+    name: str = ""
+    level: i64 = 0
+    classId: i64 = 0
+    copper: i64 = 0
+    wallet: Map<i64, i64> = Map.new<i64, i64>()
+    // Soulbound stacks, for this character only.
+    bag: Map<i64, i64> = Map.new<i64, i64>()
+    reps: Map<i64, i64> = Map.new<i64, i64>()
+}
+
+// A raid token lying in a bag. who is -1 in the warband bank.
+@derive(Copy)
+struct HeldToken {
+    itemId: i64
+    level: i64
+    count: i64
+    who: i64
+    free: bool
+}
+
+// Reputation caches waiting to be opened, or close to it.
+@derive(Copy)
+struct HeldChest {
+    faction: i64
+    who: i64
+    pending: bool
+    current: i64
+    max: i64
+}
+
+struct HuntWorld {
+    st: AccountState = AccountState {}
+    items: Vec<ItemDef> = []
+    crew: Vec<Hunter> = []
+    // Stacks any character can use: the warband bank and unbound or warbound bags.
+    pool: Map<i64, i64> = Map.new<i64, i64>()
+    gold: i64 = 0
+    reps: Map<i64, i64> = Map.new<i64, i64>()
+    chests: Vec<HeldChest> = []
+    tokens: Vec<HeldToken> = []
+    coins: Map<i64, str> = Map.new<i64, str>()
+    // Share kept when a currency is sent to another character; -1 when the account shares it.
+    carry: Map<i64, i64> = Map.new<i64, i64>()
+}
+
+fn class_bit(class_id: i64) -> i64 {
+    let bit: i64 = 1
+    for _ in 1..class_id { bit *= 2 }
+    bit
+}
+
+// The only class of a mask, or 0 when several share it.
+fn lone_class(mask: i64) -> i64 {
+    if mask <= 0 || (mask & (mask - 1)) != 0 { return 0 }
+    let id: i64 = 1
+    let rest = mask
+    while rest > 1 { rest = rest / 2; id += 1 }
+    if id <= 13 { id } else { 0 }
+}
+
+// Item contexts name the raid difficulty a token dropped in: 1 raid finder to 4 mythic.
+fn context_level(context: i64) -> i64 {
+    match context { 4 => 1, 3 => 2, 5 => 3, 6 => 4, _ => 0 }
+}
+
+fn level_modifier(level: i64) -> i64 {
+    match level { 1 => 4, 3 => 1, 4 => 3, _ => 0 }
+}
+
+// Collector files hold no class. Worn gear reveals it: a class set piece settles
+// the matter, otherwise the armour and weapon masks must leave one class only.
+fn class_from_gear(items: Vec<ItemDef>, worn: Vec<i64>) -> i64 {
+    let votes: [i64; 14] = [0; 14]
+    let common: i64 = 8191
+    let lone: i64 = 0
+    for id in worn {
+        let .Some(at) = item_pos(items, id) else { continue }
+        let mask = items[at].classMask & 8191
+        if mask == 0 { continue }
+        let only = lone_class(mask)
+        if only > 0 { votes[only.to_u64()] += 1; lone += 1 }
+        if (common & mask) != 0 { common = common & mask }
+    }
+    if lone > 0 {
+        let best: u64 = 1
+        for c in 2..14u64 { if votes[c] > votes[best] { best = c } }
+        if votes[best] * 2 > lone { return best.to_i64() }
+    }
+    lone_class(common)
+}
+
+priv fn add_count(mut map: Map<i64, i64>, id: i64, n: i64) { map.insert(id, (map.get(id) ?? 0) + n) }
+
+// Unbound stacks and those bound to the warband can change hands.
+priv fn can_move(stack: std.json.Value) -> bool {
+    if !(jget(stack, "bound").as_bool() ?? false) { return true }
+    match number(stack, "bindType") { 1 | 2 | 4 | 5 => true, _ => false }
+}
+
+priv fn read_bags(mut w: HuntWorld, who: i64, contents: std.json.Value, book: TokenBook) {
+    let .Object { values: bags, .. } = jget(contents, "containers") else { return }
+    for i in 0..bags.len() {
+        let .Object { values: stacks, .. } = jget(bags.get(i), "slots") else { continue }
+        for j in 0..stacks.len() {
+            let stack = stacks.get(j)
+            let id = number(stack, "itemId")
+            let count = number(stack, "count")
+            if id <= 0 || count <= 0 || count > 1_000_000_000 { continue }
+            let free = who < 0 || can_move(stack)
+            if free { add_count(mut w.pool, id, count) }
+            else { add_count(mut w.crew[who.to_u64()].bag, id, count) }
+            if book.pieces.contains(id) {
+                w.tokens.push(HeldToken { itemId: id, level: context_level(number(stack, "context")), count, who, free })
+            }
+        }
+    }
+}
+
+priv fn read_chests(mut w: HuntWorld, who: i64, rows: std.json.Value) {
+    let .Object { keys, values } = rows else { return }
+    for i in 0..keys.len() {
+        let row = values.get(i)
+        w.chests.push(HeldChest {
+            faction: literal(keys.get(i)), who, pending: jget(row, "pending").as_bool() ?? false,
+            current: number(row, "current"), max: number(row, "max"),
+        })
+    }
+}
+
+priv fn read_points(mut into: Map<i64, i64>, rows: std.json.Value) {
+    let .Object { keys, values } = rows else { return }
+    for i in 0..keys.len() {
+        let id = literal(keys.get(i))
+        if id > 0 && values.get(i).as_i64() is .Some(points) { into.insert(id, points) }
+    }
+}
+
+priv fn read_coins(mut w: HuntWorld, rows: std.json.Value) {
+    let .List { items } = rows else { return }
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let id = number(row, "id")
+        w.coins.insert(id, field_text(row, "name"))
+        w.carry.insert(id, if (number(row, "flags") & 8) != 0 { -1 } else { number(row, "transferPercent") })
+    }
+}
+
+fn load_hunt_world(root: str, area: str, book: TokenBook, now: i64) -> HuntWorld
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, area, now)?
+    let items = catalog_items(st.folder)?
+    let w = HuntWorld { st: move st, items: move items }
+    let coin_rows: Option<std.json.Value> = try catalog_rows(w.st.folder, "currencies")
+    if coin_rows is .Some(rows) { read_coins(mut w, rows) }
+
+    let lib = restore(root)?
+    let seats = Map.new<str, u64>()
+    w.gold = lib.warbank_copper / 10000
+    let known = resolve_collector_identities(root, lib)
+    for c in lib.rows {
+        let who = known.lookup(c.guid)
+        let (class_id, name, bid) = match who {
+            .Some(info) => (info.classId, if info.name.is_empty() { c.name.clone() } else { info.name.clone() }, "${info.blizzardId}")
+            .None => (0i64, c.name.clone(), "")
+        }
+        if char_is_excluded(w.st.settings, c.guid, bid, name) { continue }
+        seats.insert(c.guid.clone(), w.crew.len())
+        w.gold += c.copper / 10000
+        w.crew.push(Hunter {
+            guid: c.guid.clone(), name: nick(Character { guid: c.guid.clone(), name }), level: c.level, classId: class_id, copper: c.copper,
+        })
+    }
+
+    for topic in ["gear", "items", "currencies", "reputations"] {
+        let doc = report(root, topic, "", now)?
+        let .List { items: owners } = jget(doc, "owners") else { continue }
+        for i in 0..owners.len() {
+            let owner = owners.get(i)
+            let guid = field_text(owner, "owner")
+            let rows = jget(owner, "data")
+            let .Some(at) = seats.lookup(guid) else {
+                if !guid.starts_with("account-") { continue }
+                read_bags(mut w, -1, jget(jget(rows, "warbank"), "inventory"), book)
+                read_points(mut w.reps, jget(rows, "reputations"))
+                read_chests(mut w, -1, jget(rows, "paragons"))
+                continue
+            }
+            match topic {
+                "gear" => {
+                    if w.crew[at].classId > 0 { continue }
+                    let worn = Vec.new<i64>()
+                    if jget(rows, "equipmentV2") is .Object { values, .. } {
+                        for j in 0..values.len() { worn.push(number(values.get(j), "itemId")) }
+                    }
+                    w.crew[at].classId = class_from_gear(w.items, worn)
+                }
+                "items" => read_bags(mut w, at.to_i64(), jget(rows, "items"), book)
+                "currencies" => {
+                    if jget(rows, "currencies") is .Object { keys, values } {
+                        for j in 0..keys.len() {
+                            let qty = number(values.get(j), "quantity")
+                            if qty > 0 { w.crew[at].wallet.insert(literal(keys.get(j)), qty) }
+                        }
+                    }
+                }
+                _ => {
+                    read_points(mut w.crew[at].reps, jget(rows, "reputationsV2"))
+                    read_chests(mut w, at.to_i64(), jget(rows, "paragons"))
+                }
+            }
+        }
+    }
+    move w
+}
+
+// What one character can put on the counter, helped by the rest of the account
+// when the money allows it. Costs follow the catalog: 0 is gold, above one
+// million an item, anything else a currency.
+fn purse_of(w: HuntWorld, who: u64, cost: i64) -> i64 {
+    if cost == 0 { return w.gold }
+    if cost > 1_000_000 {
+        let id = cost - 1_000_000
+        return (w.pool.get(id) ?? 0) + (w.crew[who].bag.get(id) ?? 0)
+    }
+    let own = w.crew[who].wallet.get(cost) ?? 0
+    let keep = w.carry.get(cost) ?? 0
+    if keep <= 0 { return own }
+    let sent: i64 = 0
+    for i in 0..w.crew.len() {
+        if i != who { sent += (w.crew[i].wallet.get(cost) ?? 0) * keep / 100 }
+    }
+    own + sent
+}
+
+fn cost_name(w: HuntWorld, cost: i64) -> str {
+    if cost == 0 { return "" }
+    if cost > 1_000_000 { return item_name(w.items, cost - 1_000_000) }
+    w.coins.get(cost) ?? "#$cost"
+}
+
+// Characters of a class, best level first.
+fn hunters_of(w: HuntWorld, class_id: i64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for i in 0..w.crew.len() { if w.crew[i].classId == class_id { out.push(i) } }
+    out.sort_by { a, b => w.crew[b].level.cmp(w.crew[a].level) }
+    move out
+}
+
+fn names_of(w: HuntWorld, seats: Vec<u64>) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..std.num.min<u64>(seats.len(), 3) { out.push(w.crew[seats[i]].name.clone()) }
+    move out
+}

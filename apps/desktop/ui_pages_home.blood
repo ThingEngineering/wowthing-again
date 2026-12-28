@@ -17,7 +17,7 @@ struct KpiSpec {
     up: bool = true
 }
 
-priv fn kpi(mut v: ui.View<Msg>, spec: KpiSpec, move msg: Msg, visual: |mut ui.View<Msg>| -> ()) {
+fn kpi(mut v: ui.View<Msg>, spec: KpiSpec, move msg: Msg, visual: |mut ui.View<Msg>| -> ()) {
     let st = card_link(mut v)
     v.col(spec.key, ui.Box { style: st, h: .Fixed(112.0), pad: ui.Insets { left: 17.0, right: 15.0, top: 14.0, bottom: 14.0 } }) { mut v =>
         v.row("top", ui.Box { align: .Center, gap: 8.0, h: .Fixed(22.0) }) { mut v =>
@@ -256,7 +256,7 @@ priv fn week_card(s: State, mut v: ui.View<Msg>, w: f32) {
         if opened.contains(c.guid) { counts[4] += 1 }
     }
     let st = card(mut v)
-    v.col("week", ui.Box { style: st, w: .Fixed(w), h: .Fixed(298.0), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 16.0 } }) { mut v =>
+    v.col("week", ui.Box { style: st, w: .Fixed(w), h: .Fixed(324.0), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 16.0 } }) { mut v =>
         card_title(mut v, tr(s, "This week’s funnel", "Entonnoir de la semaine"), tr(s, "from roster to open vault", "des personnages à la chambre forte"), no_action)
         funnel(s, mut v, "funnel", [
             Stage { name: tr(s, "Characters", "Personnages"), value: counts[0] },
@@ -390,7 +390,7 @@ priv fn world_card(s: State, mut v: ui.View<Msg>, w: f32) {
     let ev = s.cache.everything
     let st = card(mut v)
     let area = state_region(s)
-    v.col("realm", ui.Box { style: st, w: .Fixed(w), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 18.0 } }) { mut v =>
+    v.col("realm", ui.Box { style: st, w: .Fixed(w), h: .Fixed(324.0), gap: 14.0, pad: ui.Insets { left: 18.0, right: 18.0, top: 14.0, bottom: 18.0 } }) { mut v =>
         card_title(mut v, tr(s, "Resets & world", "Remises à zéro & monde"), area.upper(), no_action)
         let inner = w - 38.0
         clock_row(s, mut v, "wk", tr(s, "Weekly reset", "Hebdomadaire"), next_weekly_reset(s.now, area, 0) - s.now, 604800, 7, inner)
@@ -429,13 +429,14 @@ fn draw_home_page(s: State, mut v: ui.View<Msg>, w: f32) {
                 wealth_card(s, mut v, side)
             }
             v.row("r2", ui.Box { gap: GAP }) { mut v =>
-                week_card(s, mut v, main)
+                hunt_card(s, mut v, main)
                 todo_card(s, mut v, side)
             }
             v.row("r3", ui.Box { gap: GAP }) { mut v =>
-                collections_card(s, mut v, main)
+                week_card(s, mut v, main)
                 world_card(s, mut v, side)
             }
+            collections_card(s, mut v, w)
         }
     }
 }

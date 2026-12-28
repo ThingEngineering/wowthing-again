@@ -176,6 +176,7 @@ priv fn parse_page_arg(name: str) -> Option<Page> {
     match name.lower() {
         "roster" | "characters" => .Some(.Roster)
         "everything" | "dashboard" | "home" => .Some(.Everything)
+        "opportunities" => .Some(.Hunt)
         "tasks" | "progress" => .Some(.Tasks)
         "matrix" => .Some(.Matrix)
         "collections" => .Some(.Collections)
@@ -200,6 +201,10 @@ priv fn open_tab(mut s: State, name: str) -> bool {
             s.page = .World
             s.cache.world.tab = match name { "vendors" => .Vendors, "zones" => .Zones, _ => .WorldQuests }
         }
+        "near-sets" => { s.page = .Hunt; s.cache.hunt.tab = .Sets; s.cache.hunt.open = 0 }
+        "tokens" | "raid-tokens" => { s.page = .Hunt; s.cache.hunt.tab = .Tokens; s.cache.hunt.drops = name == "raid-tokens" }
+        "currencies" => { s.page = .Hunt; s.cache.hunt.tab = .Coins }
+        "renown" => { s.page = .Hunt; s.cache.hunt.tab = .Standing }
         "spare-pets" => { s.page = .Auctions; s.cache.auctions.tab = .ExtraPets }
         _ => return false
     }
@@ -244,6 +249,13 @@ priv fn browse(mut s: State) needs { std.sys.Fs, std.sys.Process, ui.desktop.Hos
     }
     let result: Option<std.sys.Output> = try std.sys.Process.run(cmd)
     if result is .Some(out) && !out.stdout.trim().is_empty() { s.path = out.stdout.trim() }
+}
+
+priv fn show_hunt(mut s: State) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if s.headless_lock { return }
+    s.importing = false
+    s.page = .Hunt
+    ensure_page_loaded(mut s)
 }
 
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
@@ -355,6 +367,20 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             s.page = pg
             ensure_page_loaded(mut s)
         }
+        .RunHunt => load_hunt(mut s, true)
+        .SetHuntTab(tab) => { s.cache.hunt.tab = tab; s.cache.hunt.open = -1; show_hunt(mut s) }
+        .SetHuntRaid(id) => { s.cache.hunt.raid = id; s.cache.hunt.open = -1 }
+        .OpenHuntSet(at) => {
+            s.cache.hunt.tab = .Sets
+            // From another tab the set comes with the list it belongs to.
+            if at >= 0 && s.page != .Hunt { s.cache.hunt.raid = 0 }
+            s.cache.hunt.open = if at == s.cache.hunt.open { -1 } else { at }
+            show_hunt(mut s)
+        }
+        .SetHuntDrops(on_raid) => { s.cache.hunt.drops = on_raid; s.cache.hunt.raid = 0 }
+        .SetHuntPurse(at) => { s.cache.hunt.purse = at; s.cache.hunt.tab = .Coins; show_hunt(mut s) }
+        .SetHuntState(state) => s.cache.hunt.state = move state
+        .SetHuntFaction(at) => { s.cache.hunt.faction = at; s.cache.hunt.tab = .Standing; show_hunt(mut s) }
         .SetCharTab(tab) => {
             s.char_tab = tab
             if !s.visible.is_empty() && s.selected < s.library.rows.len() {
@@ -525,6 +551,10 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
         s.cache.everything.queued = true
         cmds.after(std.time.millis(40), .LoadSummary)
     }
+    if s.cache.hunt.pending && !s.cache.hunt.queued {
+        s.cache.hunt.queued = true
+        cmds.after(std.time.millis(80), .RunHunt)
+    }
     move cmds
 }
 
@@ -573,6 +603,7 @@ priv fn start(args: Vec<str>) -> State needs { std.sys.Fs, std.sys.Env, std.sys.
     filter_rows(mut s)
     ensure_page_loaded(mut s)
     if has_headless && s.cache.everything.pending { load_everything(mut s, true) }
+    if has_headless && s.cache.hunt.pending { load_hunt(mut s, true) }
     move s
 }
 
@@ -1197,6 +1228,17 @@ priv fn run_analytics_cli(args: Vec<str>) -> Option<u8>
             }
         }
     }
+    if cmd == "--opportunities" {
+        if args.len() < 2 || args.len() > 3 || region_id(args[1]) == 0 || (args.len() == 3 && !hunt_topics().contains(args[2])) {
+            std.sys.Stdio.eprintln("Usage: wowthing --opportunities REGION [top|sets|tokens|purses|reputations|all]")
+            return .Some(1)
+        }
+        let found = hunt_report(root, args[1], now) catch { err => {
+            std.sys.Stdio.eprintln("Opportunities unavailable ($err). Check --sync LOCALE and import a Collector file first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(hunt_section(found, if args.len() == 3 { args[2] } else { "top" })))
+    }
     if cmd == "--world-quests" {
         if args.len() < 2 || args.len() > 3 || region_id(args[1]) == 0 {
             std.sys.Stdio.eprintln("Usage: wowthing --world-quests REGION [all|missing|ZONE_ID]")
@@ -1456,6 +1498,7 @@ pub fn main() -> u8 {
                     wowthing --profile REGION
                     wowthing --matrix X Y REGION
                     wowthing --everything REGION
+                    wowthing --opportunities REGION [top|sets|tokens|purses|reputations|all]
                     wowthing --professions REGION [SLUG|all] [summary|missing|known|all] [--limit N]
                     wowthing --achievements REGION [summary|CATEGORY|ID] [all|earned|missing] [--limit N]
                     wowthing --journal|--vendors|--zones|--customizations|--decor REGION [summary|QUERY] [missing|owned|all] [--completionist] [--limit N]

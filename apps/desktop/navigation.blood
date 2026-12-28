@@ -19,6 +19,7 @@ fn page_title(s: State) -> str {
     match s.page {
         .Roster => if s.section == .All { tr(s, "Characters", "Personnages") } else { section_title(s, s.section) }
         .Everything => tr(s, "Dashboard", "Tableau de bord")
+        .Hunt => tr(s, "Opportunities", "Opportunités")
         .Tasks => tr(s, "Tasks", "Tâches")
         .Matrix => tr(s, "Matrix", "Matrice")
         .Collections => "Collections"
@@ -33,7 +34,7 @@ fn page_title(s: State) -> str {
 priv fn page_group(s: State) -> str {
     if s.importing { return tr(s, "System", "Système") }
     match s.page {
-        .Roster | .Everything | .Tasks | .Matrix => tr(s, "Warband", "Bataillon")
+        .Roster | .Everything | .Hunt | .Tasks | .Matrix => tr(s, "Warband", "Bataillon")
         .Collections | .World | .ProgressMeta => "Collections"
         .Inventory | .Auctions => tr(s, "Economy", "Économie")
         .Settings => tr(s, "System", "Système")
@@ -45,6 +46,7 @@ priv fn page_glyph(s: State) -> Glyph {
     match s.page {
         .Roster => .People
         .Everything => .Dashboard
+        .Hunt => .Target
         .Tasks => .Check
         .Matrix => .Grid
         .Collections => .Gem
@@ -206,6 +208,8 @@ fn sidebar(s: State, mut v: ui.View<Msg>, wide: bool) {
             nav_row(mut v, NavSpec { key: "all", glyph: .People, text: tr(s, "Characters", "Personnages"), count: "$shown", active: roster && s.section == .All }, wide, .Filter(.All))
             nav_row(mut v, NavSpec { key: "keys", glyph: .Key, text: section_title(s, .Keys), count: "$keys", child: true, active: roster && s.section == .Keys }, wide, .Filter(.Keys))
             nav_row(mut v, NavSpec { key: "recent", glyph: .Time, text: section_title(s, .Recent), count: "$last_day", child: true, active: roster && s.section == .Recent }, wide, .Filter(.Recent))
+            let useful = s.cache.hunt.report.nearSets + s.cache.hunt.report.usefulTokens
+            nav_row(mut v, NavSpec { key: "hunt", glyph: .Target, text: tr(s, "Opportunities", "Opportunités"), count: if useful > 0 { "$useful" } else { "" }, active: on_page(s, .Hunt) }, wide, .SetHuntTab(.Now))
             nav_row(mut v, NavSpec { key: "tasks", glyph: .Check, text: tr(s, "Tasks", "Tâches"), active: on_page(s, .Tasks) }, wide, .GoPage(.Tasks))
             nav_row(mut v, NavSpec { key: "matrix", glyph: .Grid, text: tr(s, "Matrix", "Matrice"), active: on_page(s, .Matrix) }, wide, .GoPage(.Matrix))
 
@@ -280,7 +284,7 @@ fn header(s: State, mut v: ui.View<Msg>, w: f32) {
             }
             cell(mut v, "page", page_title(s), .Fill, 13.0, WHITE, F_MED)
         }
-        if s.sync_busy || s.cache.everything.pending {
+        if s.sync_busy || s.cache.everything.pending || s.cache.hunt.pending {
             status_pill(mut v, "busy", .Refresh, if s.sync_busy { tr(s, "Syncing", "Synchro en cours") } else { tr(s, "Recounting", "Recomptage en cours") }, AMBER)
         } else if s.demo {
             status_pill(mut v, "demo", .Info, tr(s, "Demo data", "Données de démo"), AMBER)
@@ -319,6 +323,7 @@ fn palette_items(s: State) -> Vec<PaletteItem> {
     let kind = "Collection"
     offer(mut out, needle, .Dashboard, tr(s, "Dashboard", "Tableau de bord"), page, .GoPage(.Everything))
     offer(mut out, needle, .People, tr(s, "Characters", "Personnages"), page, .Filter(.All))
+    offer(mut out, needle, .Target, tr(s, "Opportunities", "Opportunités"), page, .SetHuntTab(.Now))
     offer(mut out, needle, .Check, tr(s, "Tasks", "Tâches"), page, .GoPage(.Tasks))
     offer(mut out, needle, .Gavel, tr(s, "Auction house", "Hôtel des ventes"), page, .GoPage(.Auctions))
     offer(mut out, needle, .Bag, tr(s, "Inventory", "Inventaire"), page, .GoPage(.Inventory))
@@ -333,6 +338,9 @@ fn palette_items(s: State) -> Vec<PaletteItem> {
     offer(mut out, needle, .Shirt, tr(s, "Appearances", "Apparences"), kind, .SetColKind("appearances"))
     offer(mut out, needle, .Layers, tr(s, "Transmog sets", "Ensembles"), kind, .SetColKind("sets"))
     offer(mut out, needle, .House, tr(s, "Housing decor", "Décoration"), kind, .SetColKind("decor"))
+    offer(mut out, needle, .Tag, tr(s, "Raid tokens", "Jetons de raid"), page, .SetHuntTab(.Tokens))
+    offer(mut out, needle, .Gold, tr(s, "Currencies to spend", "Monnaies à dépenser"), page, .SetHuntTab(.Coins))
+    offer(mut out, needle, .Heart, tr(s, "Reputations", "Réputations"), page, .SetHuntTab(.Standing))
     offer(mut out, needle, .Hammer, tr(s, "Professions", "Métiers"), page, .SetMetaTab(.Professions))
     offer(mut out, needle, .Trophy, tr(s, "Achievements", "Hauts faits"), page, .SetMetaTab(.Achievements))
     offer(mut out, needle, .Book, tr(s, "Dungeon journal", "Journal de butin"), page, .SetWorldTab(.Journal))

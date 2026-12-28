@@ -6,6 +6,7 @@ namespace wowthing
 enum Page {
     Roster,
     Everything,
+    Hunt,
     Tasks,
     Matrix,
     Collections,
@@ -27,6 +28,9 @@ enum WorldTab { Journal, Vendors, Zones, WorldQuests }
 
 @derive(Copy, Eq)
 enum MetaTab { Professions, Achievements }
+
+@derive(Copy, Eq)
+enum HuntTab { Now, Sets, Tokens, Coins, Standing }
 
 @derive(Copy, Eq)
 enum AuctionTab { Missing, ExtraPets }
@@ -84,6 +88,9 @@ enum Msg {
     SetAchFilter(str),
     InspectAch(i64),
     CloseAchDetail,
+    // Opportunities
+    RunHunt, SetHuntTab(HuntTab), SetHuntRaid(i64), OpenHuntSet(i64), SetHuntDrops(bool),
+    SetHuntPurse(i64), SetHuntState(str), SetHuntFaction(i64),
     // Inventory
     SetInvQuery(str),
     RunInvSearch,
@@ -424,6 +431,27 @@ struct UiMetaData {
     achDetail: Option<UiAchDetail> = .None
 }
 
+// --- Opportunities ---
+
+struct UiHuntData {
+    loaded: bool = false
+    // The figures are older than the data; a new search is due.
+    pending: bool = false
+    queued: bool = false
+    error: str = ""
+    tab: HuntTab = .Now
+    // Raid shown in the set and token tabs; 0 lists the sets close to completion.
+    raid: i64 = 0
+    // Position of the set whose details are open, or -1.
+    open: i64 = -1
+    drops: bool = false
+    purse: i64 = 0
+    faction: i64 = 0
+    // all, ready or near
+    state: str = "all"
+    report: HuntReport = HuntReport {}
+}
+
 // --- Inventory ---
 
 struct UiInvItemRow {
@@ -507,6 +535,7 @@ struct UiCache {
     collections: UiCollectionsData = UiCollectionsData {}
     world: UiWorldData = UiWorldData {}
     metaPage: UiMetaData = UiMetaData {}
+    hunt: UiHuntData = UiHuntData {}
     inventory: UiInventoryData = UiInventoryData {}
     auctions: UiAuctionsData = UiAuctionsData {}
     status: UiDataStatus = UiDataStatus {}

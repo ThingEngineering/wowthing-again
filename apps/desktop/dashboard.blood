@@ -453,6 +453,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
                         match s.page {
                             .Roster => draw_roster_page(s, mut v, w)
                             .Everything => draw_home_page(s, mut v, w)
+                            .Hunt => draw_hunt_page(s, mut v, w)
                             .Tasks => draw_tasks_page(s, mut v, w)
                             .Matrix => draw_matrix_page(s, mut v, w)
                             .Collections => draw_collections_page(s, mut v, w)

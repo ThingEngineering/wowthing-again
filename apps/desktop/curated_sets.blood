@@ -34,11 +34,10 @@ priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuer
             let id = number(r, "id")
             if id > 0 { names.insert(id, field_text(r, "name")) }
         }
-    }
-    let seen = match kind {
-        "mounts" => st.mounts
-        "pets" => st.pets
-        _ => st.toys
+        for i in 0..items.len() {
+            let iid = if kind == "toys" { number(items.get(i), "itemId") } else { 0 }
+            if iid > 0 { names.insert(iid, field_text(items.get(i), "name")) }
+        }
     }
     let want = q.target.trim().lower()
     let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
@@ -81,7 +80,12 @@ priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuer
                                 for a in 0..alt_ids.len() {
                                     let id = alt_ids.get(a).as_i64() ?? 0
                                     if first_id == 0 && id > 0 { first_id = id }
-                                    if id > 0 && owned_state(seen, id) == "owned" { any_owned = true }
+                                    let status = match kind {
+                                        "mounts" => owned_state(st.mounts, id)
+                                        "pets" => owned_state(st.pets, id)
+                                        _ => toy_state(st, id)
+                                    }
+                                    if status == "owned" { any_owned = true }
                                 }
                                 if first_id <= 0 { continue }
                                 if any_owned { c_owned += 1 } else { c_missing += 1 }

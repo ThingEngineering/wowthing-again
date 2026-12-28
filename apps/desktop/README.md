@@ -8,11 +8,15 @@ A native Linux and Windows desktop application written 100% in Blood (zero Rust 
 | --- | --- |
 | ![Character table and sheet](docs/characters.png) | ![Weekly tasks per character](docs/tasks.png) |
 
+| Opportunities | Class sets close to completion |
+| --- | --- |
+| ![What is within reach now](docs/opportunities.png) | ![Sets by class and difficulty](docs/class-sets.png) |
+
 ## Run
 
 Download the artifact for your platform from a successful [Desktop build](https://github.com/HussonAxel/wowthing-again/actions/workflows/desktop.yml). Unzip the Windows archive and run `wowthing.exe`. On Linux, unpack the inner tarball and run `./wowthing` alongside `libwgpu_native.so`. Linux needs Wayland or X11 and Vulkan. The Inter typeface is built in. Windows uses the experimental Win32 and Direct3D 12 backend.
 
-1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, `--size 1280x800` to choose the window size, or `--page NAME` to jump directly to a view: `dashboard`, `roster`, `gear`, `keys`, `reputations`, `tasks`, `sets`, `matrix`, `collections`, `world`, `vendors`, `zones`, `world-quests`, `professions`, `achievements`, `inventory`, `auctions`, `spare-pets`, `sync`, `settings` or `search`.
+1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, `--size 1280x800` to choose the window size, or `--page NAME` to jump directly to a view: `dashboard`, `opportunities`, `near-sets`, `tokens`, `raid-tokens`, `currencies`, `renown`, `roster`, `gear`, `keys`, `reputations`, `tasks`, `sets`, `matrix`, `collections`, `world`, `vendors`, `zones`, `world-quests`, `professions`, `achievements`, `inventory`, `auctions`, `spare-pets`, `sync`, `settings` or `search`.
 2. Open **Data & sync** (**Ctrl+O**, the **Import** button or the foot of the sidebar) to configure everything without PowerShell/terminal commands:
    - Pick or paste `_retail_/WTF/Account/<account>/SavedVariables/WoWthing_Collector.lua` and click **Import** (auto-watched every 5 seconds while open).
    - Enter your Battle.net **Client ID** and **Client Secret** (`http://127.0.0.1:49173/oauth/callback` registered on `develop.battle.net`), click **Save and check**, then **Sign in with Battle.net** (or **Sign in by pasting the address**).
@@ -20,6 +24,7 @@ Download the artifact for your platform from a successful [Desktop build](https:
 3. Press **Ctrl+K** to go to any page, collection or character, or use the sidebar:
    - **Dashboard**: total gold and its curve over 7, 30 or 90 days, who holds it, active keys, open Great Vault slots, the week from roster to open vault, weekly tasks and every collection at a glance. Gold history starts with your first import.
    - **Characters**: sortable table with a sheet for info, gear, Mythic+ and reputations. Collector files identify characters by GUID, shown as `#0AF1…` until a Battle.net sync provides names.
+   - **Opportunities**: what your characters can finish, hand over or buy right now (see [below](#opportunities)).
    - **Tasks** (weekly chores and progress sets) and **Matrix**.
    - **Collections** (mounts, pets, toys, heirlooms, illusions, sets, appearances, decor, customizations), **Journal & world** (loot journal, vendors, zones, world quests and delves), **Professions** and **Achievements** with their criteria.
    - **Inventory**, **Auction house** (missing collectibles and spare pets) and **Settings**.
@@ -162,6 +167,7 @@ Per-character Battle.net Profile API sync and Raider.IO scores are available for
 
 ```sh
 ./wowthing --everything eu
+./wowthing --opportunities eu
 ./wowthing --professions eu blacksmithing missing
 ./wowthing --achievements eu summary
 ./wowthing --achievements eu 19451
@@ -181,6 +187,25 @@ All analytics commands fuse Battle.net account/character snapshots, Collector sc
 `--auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]` aggregates prices in copper. The file can be a saved Blizzard auctions response or a WoWthing Web `auctions/specific` array. Use the connected realm ID from `--find realms`. For regional commodities the price is per unit. Bid-only listings are separate. The black market uses its own Collector report.
 
 Omitting the folder or file for `--bnet` or `--auctions` requests live Blizzard data in `eu`, `us`, `kr` or `tw` using the OS `curl` executable over HTTPS (without following redirects on authenticated calls). `--bnet` uses `WOWTHING_BNET_TOKEN` if set, otherwise the saved user OAuth token (refreshing automatically when a refresh token is present). `--auctions` uses `WOWTHING_BNET_TOKEN` if set, otherwise caches and renews a `client_credentials` app token automatically from your configured client. Keep client secrets and tokens out of Git, the command line and sample files. Each input is limited to 64 MiB, which can exclude large auction markets.
+
+### Opportunities
+
+```sh
+./wowthing --opportunities eu              # best findings with the records they point to
+./wowthing --opportunities eu sets         # class sets, raid by raid
+./wowthing --opportunities eu tokens       # tokens in your bags and tokens left to collect
+./wowthing --opportunities eu purses       # currencies, items and gold you can spend
+./wowthing --opportunities eu reputations  # standings and reputation caches
+```
+
+The detector compares bags, currencies and reputations with what the account still misses. It works offline from the last Collector import and catalog. The page keeps its last result and searches again when that data changes.
+
+- **Class sets**: since Midnight, completing a set in one difficulty unlocks its appearances in all lower ones. Each set shows its pieces per difficulty, the difficulty to aim for, and every appearance the missing pieces would unlock. A set is nearly done with two pieces left or 70% owned. Pieces come from a boss, a class token or the Catalyst.
+- **Raid tokens**: for each token held, the class and character that gain the most from it. Soulbound tokens stay with their owner. The other list shows, for each raid token, the classes and difficulties that still need it.
+- **Currencies**: vendor rewards you can pay for, or have at least 70% of. Transferable currencies are pooled after their transfer loss, account-wide ones are shared, and items count from the warband bank and bags.
+- **Reputations**: rewards behind the next standing or renown level, those already open, and reputation caches that are ready or almost full.
+
+A reward is marked *to confirm* when no scan proves that it is missing. Mounts and toys need a Battle.net sync for that. Trading Post rewards are also to confirm because the stock rotates, and so are offers that depend on a quest or a profession. The catalog does not say which vendors serve a single faction, or which ones have left the game. Classes come from Battle.net or, without it, from the gear each character wears. The tokens of Midnight season 2 are not in the public catalog yet, so the app carries its own table for them.
 
 ### Read a saved WoWthing Web response
 

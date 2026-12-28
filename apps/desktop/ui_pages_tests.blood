@@ -15,7 +15,7 @@ test "all desktop pages render cleanly and preserve navigation state" {
         let sh = ui.FakeShell {}
 
         let pages = [
-            Page.Everything, Page.Tasks, Page.Matrix, Page.Collections,
+            Page.Everything, Page.Hunt, Page.Tasks, Page.Matrix, Page.Collections,
             Page.World, Page.ProgressMeta, Page.Inventory, Page.Auctions,
             Page.Settings, Page.Roster,
         ]
@@ -25,6 +25,32 @@ test "all desktop pages render cleanly and preserve navigation state" {
             assert !s.importing && s.page == pg
             assert scene.node_count() > 10
         }
+
+        // Opportunities: every tab, then a raid, a set and a currency
+        ui.dispatch_with(mut scene, mut s, .GoPage(.Hunt), draw, on)
+        for tab in [HuntTab.Now, HuntTab.Sets, HuntTab.Tokens, HuntTab.Coins, HuntTab.Standing] {
+            ui.dispatch_with(mut scene, mut s, .SetHuntTab(tab), draw, on)
+            let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert s.page == .Hunt && s.cache.hunt.tab == tab
+        }
+        let found = s.cache.hunt.report
+        assert found.nearSets == 6 && found.picks[0].part == "token" && found.sets[0].near
+        ui.dispatch_with(mut scene, mut s, .OpenHuntSet(0), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.hunt.tab == .Sets && s.cache.hunt.open == 0
+        ui.dispatch_with(mut scene, mut s, .SetHuntRaid(1320), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.hunt.raid == 1320 && s.cache.hunt.open == -1
+        ui.dispatch_with(mut scene, mut s, .SetHuntDrops(true), draw, on)
+        ui.dispatch_with(mut scene, mut s, .SetHuntTab(.Tokens), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        ui.dispatch_with(mut scene, mut s, .SetHuntPurse(1), draw, on)
+        ui.dispatch_with(mut scene, mut s, .SetHuntState("near"), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.hunt.tab == .Coins && s.cache.hunt.purse == 1 && s.cache.hunt.state == "near"
+        ui.dispatch_with(mut scene, mut s, .SetHuntFaction(1), draw, on)
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert s.cache.hunt.tab == .Standing && s.cache.hunt.faction == 1
 
         // Command palette: filter, run the first match, land on its page
         ui.dispatch_with(mut scene, mut s, .OpenPalette, draw, on)
