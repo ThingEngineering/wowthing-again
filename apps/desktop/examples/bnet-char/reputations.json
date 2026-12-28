@@ -1,0 +1,16 @@
+{
+  "reputations": [
+    {
+      "faction": {
+        "id": 72
+      },
+      "standing": {
+        "raw": 15000,
+        "value": 6000,
+        "max": 12000,
+        "tier": 5,
+        "name": "Honored"
+      }
+    }
+  ]
+}

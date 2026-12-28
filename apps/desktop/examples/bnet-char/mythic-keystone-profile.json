@@ -1,0 +1,58 @@
+{
+  "current_period": {
+    "period": {
+      "id": 999
+    },
+    "best_runs": [
+      {
+        "completed_timestamp": 1750000000000,
+        "duration": 1450000,
+        "keystone_level": 12,
+        "is_completed_within_time": true,
+        "dungeon": {
+          "id": 503,
+          "name": "Example Cave"
+        },
+        "keystone_affixes": [
+          {
+            "id": 9
+          },
+          {
+            "id": 148
+          }
+        ],
+        "mythic_rating": {
+          "rating": 320.5
+        },
+        "members": [
+          {
+            "character": {
+              "name": "Étoile",
+              "realm": {
+                "id": 42
+              }
+            },
+            "specialization": {
+              "id": 62
+            },
+            "equipped_item_level": 271
+          }
+        ]
+      }
+    ]
+  },
+  "current_mythic_rating": {
+    "rating": 2810.5
+  },
+  "seasons": [
+    {
+      "id": 15
+    },
+    {
+      "id": 17
+    },
+    {
+      "id": 1001
+    }
+  ]
+}

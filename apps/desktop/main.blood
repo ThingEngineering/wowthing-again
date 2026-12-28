@@ -306,6 +306,90 @@ priv fn run_bnet_cli(args: Vec<str>) -> Option<u8>
         }
         return .Some(print_report(status))
     }
+    if args[0] == "--bnet-char" {
+        if args.len() < 4 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --bnet-char REGION REALM_SLUG NAME [FOLDER] [--skip-raiderio] [--all-seasons]")
+            return .Some(1)
+        }
+        let folder = ""
+        let include_rio = true
+        let all_seasons = false
+        let i: u64 = 4
+        while i < args.len() {
+            if args[i] == "--skip-raiderio" { include_rio = false; i += 1 }
+            else if args[i] == "--all-seasons" { all_seasons = true; i += 1 }
+            else if !args[i].starts_with("-") && folder.is_empty() { folder = args[i].clone(); i += 1 }
+            else {
+                std.sys.Stdio.eprintln("Usage: wowthing --bnet-char REGION REALM_SLUG NAME [FOLDER] [--skip-raiderio] [--all-seasons]")
+                return .Some(1)
+            }
+        }
+        let target = CharTarget {
+            area: args[1].clone(), realmSlug: args[2].lower(), name: args[3].clone(),
+            folder: move folder, includeRaiderIo: include_rio, allSeasons: all_seasons,
+        }
+        let data = bnet_sync_char(root, target) catch { err => {
+            std.sys.Stdio.eprintln("Battle.net character sync failed ($err). Check region, realm slug, character name, and Battle.net credentials.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if args[0] == "--bnet-chars" {
+        if args.len() < 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]")
+            return .Some(1)
+        }
+        let q = CharBatchQuery { area: args[1].clone() }
+        let i: u64 = 2
+        while i < args.len() {
+            if args[i] == "--min-level" && i + 1 < args.len() {
+                let lvl = std.num.parse_i64(args[i + 1]) ?? -1
+                if lvl < 1 || lvl > 1000 { std.sys.Stdio.eprintln("Invalid --min-level value."); return .Some(1) }
+                q.minLevel = lvl
+                i += 2
+            } else if args[i] == "--name" && i + 1 < args.len() { q.nameFilter = args[i + 1].clone(); i += 2 }
+            else if args[i] == "--realm" && i + 1 < args.len() { q.realmFilter = args[i + 1].lower(); i += 2 }
+            else if args[i] == "--limit" && i + 1 < args.len() {
+                let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+                if lim == 0 || lim > 500 { std.sys.Stdio.eprintln("Limit must be between 1 and 500."); return .Some(1) }
+                q.limit = lim
+                i += 2
+            } else if args[i] == "--skip-raiderio" { q.includeRaiderIo = false; i += 1 }
+            else if args[i] == "--all-seasons" { q.allSeasons = true; i += 1 }
+            else {
+                std.sys.Stdio.eprintln("Usage: wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]")
+                return .Some(1)
+            }
+        }
+        let data = bnet_sync_chars(root, q) catch { err => {
+            std.sys.Stdio.eprintln("Battle.net batch character sync failed ($err). Run --bnet REGION first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if args[0] == "--bnet-report" {
+        if args.len() < 2 || args.len() > 4 || region_id(args[1]) == 0 {
+            let names = std.text.join(bnet_char_topics(), ", ")
+            std.sys.Stdio.eprintln("Usage: wowthing --bnet-report REGION [TOPIC] [NAME|ID|REALM]\nTopics: $names")
+            return .Some(1)
+        }
+        let topic = if args.len() >= 3 { args[2].clone() } else { "home" }
+        let filter = if args.len() == 4 { args[3].clone() } else { "" }
+        if !bnet_char_topics().contains(topic) {
+            let names = std.text.join(bnet_char_topics(), ", ")
+            std.sys.Stdio.eprintln("Unknown Battle.net report topic '$topic'. Topics: $names")
+            return .Some(1)
+        }
+        let data = bnet_char_report(root, BnetReportQuery { area: args[1].clone(), topic: topic.clone(), filter: move filter }) catch { err => {
+            std.sys.Stdio.eprintln("No synced Battle.net characters ($err). Run --bnet-char or --bnet-chars first.")
+            return .Some(1)
+        } }
+        if data.get_view("owners") is .Some(owners) && owners.len() == 0 {
+            std.sys.Stdio.eprintln("No matching synced characters.")
+            return .Some(1)
+        }
+        return .Some(print_enriched(topic, data))
+    }
     .None
 }
 
@@ -429,6 +513,9 @@ pub fn main() -> u8 {
                     wowthing --bnet-complete [--callback-file PATH] [--sync REGION]
                     wowthing --bnet-app-auth | --bnet-status | --bnet-logout [--all]
                     wowthing --bnet REGION [FOLDER]
+                    wowthing --bnet-char REGION REALM_SLUG NAME [FOLDER] [--skip-raiderio] [--all-seasons]
+                    wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]
+                    wowthing --bnet-report REGION [TOPIC] [NAME|ID|REALM]
                     wowthing --profile REGION
                     wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--account KEY | --site FILE | --bnet REGION]
                     wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]

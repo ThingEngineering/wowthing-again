@@ -1,0 +1,1016 @@
+namespace wowthing
+
+// Per-character Battle.net Profile API and Raider.IO sync, mirroring
+// apps/backend/Jobs/Character/* and CharacterRaiderIoJob.cs.
+// Character endpoints use the app client_credentials token (or user/env token)
+// via curl stdin (-K -). Raider.IO calls are always unauthenticated.
+struct CharTarget {
+    area: str
+    realmSlug: str
+    name: str
+    folder: str = ""
+    includeRaiderIo: bool = true
+    allSeasons: bool = false
+}
+
+struct CharBatchQuery {
+    area: str
+    minLevel: i64 = 1
+    nameFilter: str = ""
+    realmFilter: str = ""
+    limit: u64 = 0
+    includeRaiderIo: bool = true
+    allSeasons: bool = false
+}
+
+fn valid_realm_slug(slug: str) -> bool {
+    if slug.is_empty() || slug.len() > 128 { return false }
+    for i in 0..slug.len() {
+        let b = slug.byte(i)
+        let ok = (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+fn valid_char_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 128 { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b <= 32 || b == 127 || b == '/' || b == '\\' || b == '?' || b == '#' || b == '&' || b == '%' { return false }
+        // Blizzard appends digits to deleted/renamed character names (CharacterJob.cs).
+        if b >= '0' && b <= '9' { return false }
+    }
+    true
+}
+
+fn valid_https_url(url: str) -> bool {
+    if !url.starts_with("https://") || url.len() > 1024 { return false }
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b < 33 || b > 126 { return false }
+    }
+    true
+}
+
+priv fn localized_text(value: std.json.Value) -> str {
+    if value.as_str() is .Some(s) { return move s }
+    if value.is_object() {
+        for key in ["fr_FR", "en_US", "en_GB"] {
+            let s = field_text(value, key)
+            if !s.is_empty() { return move s }
+        }
+    }
+    ""
+}
+
+fn bnet_char_url(target: CharTarget, suffix: str) -> str fails { ImportError } {
+    if region_id(target.area) == 0 || !valid_realm_slug(target.realmSlug) || !valid_char_name(target.name) {
+        fail .Invalid
+    }
+    let lowered = target.name.lower()
+    let out = "https://${target.area}.api.blizzard.com/profile/wow/character/${target.realmSlug}/"
+    std.url.encode_component(mut out, lowered)
+    out.push(suffix)
+    out.push("?namespace=profile-${target.area}&locale=en_US")
+    move out
+}
+
+fn raiderio_season_slug(season_id: i64) -> str {
+    match season_id {
+        1 => "season-bfa-1"
+        2 => "season-bfa-2"
+        3 => "season-bfa-3"
+        4 => "season-bfa-4"
+        5 => "season-sl-1"
+        6 => "season-sl-2"
+        7 => "season-sl-3"
+        8 => "season-sl-4"
+        9 => "season-df-1"
+        10 => "season-df-2"
+        11 => "season-df-3"
+        12 => "season-df-4"
+        13 => "season-tww-1"
+        14 => "season-tww-2"
+        15 => "season-tww-3"
+        17 => "season-mn-1"
+        18 => "season-mn-2"
+        _ => ""
+    }
+}
+
+fn raiderio_season_id(slug: str) -> i64 {
+    match slug {
+        "season-bfa-1" => 1
+        "season-bfa-2" => 2
+        "season-bfa-3" => 3
+        "season-bfa-4" => 4
+        "season-sl-1" => 5
+        "season-sl-2" => 6
+        "season-sl-3" => 7
+        "season-sl-4" => 8
+        "season-df-1" => 9
+        "season-df-2" => 10
+        "season-df-3" => 11
+        "season-df-4" => 12
+        "season-tww-1" => 13
+        "season-tww-2" => 14
+        "season-tww-3" => 15
+        "season-mn-1" => 17
+        "season-mn-2" => 18
+        _ => 0
+    }
+}
+
+fn raiderio_url(target: CharTarget, season_ids: Vec<i64>) -> str fails { ImportError } {
+    if region_id(target.area) == 0 || !valid_realm_slug(target.realmSlug) || !valid_char_name(target.name) {
+        fail .Invalid
+    }
+    let slugs = Vec.new<str>()
+    for id in season_ids {
+        let slug = raiderio_season_slug(id)
+        if !slug.is_empty() && !slugs.contains(slug) { slugs.push(move slug) }
+    }
+    if slugs.is_empty() { slugs.push("current") }
+    let fields = std.text.join(slugs, ":")
+    let out = "https://raider.io/api/v1/characters/profile?region=${target.area}&realm=${target.realmSlug}&name="
+    std.url.encode_component(mut out, target.name)
+    out.push("&fields=mythic_plus_scores_by_season:")
+    std.url.encode_component(mut out, fields)
+    move out
+}
+
+priv fn fetch_public_https(url: str) -> str needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    if !valid_https_url(url) { fail .Invalid }
+    let target = curl_quote(url)?
+    curl_pipe("header = \"Accept: application/json\"\nurl = $target\n", false)?
+}
+
+priv fn bnet_char_part(target: CharTarget, token: str, suffix: str, file: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    if !target.folder.is_empty() {
+        let path = "${target.folder}/$file.json"
+        if !(std.sys.Fs.exists(path) ?? false) { fail .Empty }
+        return catalog_files(target.folder, file)?
+    }
+    let url = bnet_char_url(target, suffix)?
+    let text = fetch_bearer(url, token)?
+    std.json.Value.parse(text) catch { _ => fail .Invalid }
+}
+
+priv fn bnet_raiderio_part(target: CharTarget, season_ids: Vec<i64>) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    if !target.folder.is_empty() {
+        let path = "${target.folder}/raiderio.json"
+        if !(std.sys.Fs.exists(path) ?? false) { fail .Empty }
+        return catalog_files(target.folder, "raiderio")?
+    }
+    let url = raiderio_url(target, season_ids)?
+    let text = fetch_public_https(url)?
+    std.json.Value.parse(text) catch { _ => fail .Invalid }
+}
+
+fn parse_char_summary(raw: std.json.Value, area: str) -> std.json.Value fails { ImportError } {
+    let id = number(raw, "id")
+    let name = field_text(raw, "name")
+    let realm = jget(raw, "realm")
+    let realm_id = number(realm, "id")
+    let realm_slug = field_text(realm, "slug")
+    if id <= 0 || name.is_empty() || realm_id <= 0 || !valid_realm_slug(realm_slug) { fail .Invalid }
+    let out = std.json.object()
+    out.push("blizzardId", jint(id))
+    out.push("name", jtext(name))
+    out.push("region", jtext(area))
+    out.push("realmId", jint(realm_id))
+    out.push("realmSlug", jtext(realm_slug))
+    let rname = localized_text(jget(realm, "name"))
+    if !rname.is_empty() { out.push("realmName", jtext(rname)) }
+    out.push("level", jint(number(raw, "level")))
+    out.push("experience", jint(number(raw, "experience")))
+    out.push("classId", jint(number(jget(raw, "character_class"), "id")))
+    out.push("raceId", jint(number(jget(raw, "race"), "id")))
+    out.push("activeSpecId", jint(number(jget(raw, "active_spec"), "id")))
+    out.push("activeTitleId", jint(number(jget(raw, "active_title"), "id")))
+    out.push("gender", jtext(field_text(jget(raw, "gender"), "type")))
+    out.push("faction", jtext(field_text(jget(raw, "faction"), "type")))
+    out.push("averageItemLevel", jint(number(raw, "average_item_level")))
+    out.push("equippedItemLevel", jint(number(raw, "equipped_item_level")))
+    out.push("achievementPoints", jint(number(raw, "achievement_points")))
+    let login_ms = number(raw, "last_login_timestamp")
+    out.push("lastLogin", jint(if login_ms > 0 { login_ms / 1000 } else { 0 }))
+    let guild = jget(raw, "guild")
+    if number(guild, "id") > 0 {
+        out.push("guildId", jint(number(guild, "id")))
+        out.push("guildName", jtext(field_text(guild, "name")))
+    }
+    let cov = jget(raw, "covenant_progress")
+    let cov_id = number(jget(cov, "chosen_covenant"), "id")
+    if cov_id > 0 {
+        out.push("covenantId", jint(cov_id))
+        out.push("covenantRenown", jint(number(cov, "renown_level")))
+    }
+    out.finish()
+}
+
+fn parse_char_equipment(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "equipped_items") else { fail .Invalid }
+    let slots = std.json.object()
+    let set_counts = Map.new<i64, i64>()
+    let count: i64 = 0
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let item_id = number(jget(row, "item"), "id")
+        let slot_key = field_text(jget(row, "slot"), "type")
+        if item_id <= 0 || slot_key.is_empty() { continue }
+        let entry = std.json.object()
+        entry.push("slot", jtext(slot_key))
+        entry.push("itemId", jint(item_id))
+        let name = localized_text(jget(row, "name"))
+        if !name.is_empty() { entry.push("name", jtext(name)) }
+        let ilvl = number(jget(row, "level"), "value")
+        entry.push("itemLevel", jint(if ilvl > 0 { ilvl } else { 1 }))
+        entry.push("quality", jtext(field_text(jget(row, "quality"), "type")))
+        entry.push("context", jint(number(row, "context")))
+
+        let bonuses = Vec.new<i64>()
+        if jget(row, "bonus_list") is .List { items: bl } {
+            for j in 0..bl.len() {
+                let b = bl.get(j).as_i64() ?? 0
+                if b > 0 { bonuses.push(b) }
+            }
+        }
+        bonuses.sort()
+        let bonus_json = std.buf.new<std.json.Value>()
+        for b in bonuses { bonus_json.push(jint(b)) }
+        entry.push("bonusIds", .List { items: move bonus_json })
+
+        let enchants = Vec.new<i64>()
+        if jget(row, "enchantments") is .List { items: el } {
+            for j in 0..el.len() {
+                let e = el.get(j)
+                if field_text(jget(e, "enchantment_slot"), "type") != "PERMANENT" { continue }
+                let eid = number(e, "enchantment_id")
+                if eid > 0 { enchants.push(eid) }
+            }
+        }
+        enchants.sort()
+        let ench_json = std.buf.new<std.json.Value>()
+        for eid in enchants { ench_json.push(jint(eid)) }
+        entry.push("enchantmentIds", .List { items: move ench_json })
+
+        let gems = Vec.new<i64>()
+        if jget(row, "sockets") is .List { items: sl } {
+            for j in 0..sl.len() {
+                let gid = number(jget(sl.get(j), "item"), "id")
+                if gid > 0 { gems.push(gid) }
+            }
+        }
+        gems.sort()
+        let gem_json = std.buf.new<std.json.Value>()
+        for gid in gems { gem_json.push(jint(gid)) }
+        entry.push("gemIds", .List { items: move gem_json })
+
+        let set_id = number(jget(jget(row, "set"), "item_set"), "id")
+        if set_id > 0 {
+            entry.push("setId", jint(set_id))
+            set_counts.insert(set_id, (set_counts.get(set_id) ?? 0) + 1)
+        }
+        let mog_id = number(jget(jget(row, "transmog"), "item"), "id")
+        if mog_id > 0 { entry.push("transmogItemId", jint(mog_id)) }
+        slots.push(slot_key, entry.finish())
+        count += 1
+    }
+    let sets = std.json.object()
+    for sid in set_counts.keys_view() { sets.push("$sid", jint(set_counts.get(sid) ?? 0)) }
+    let out = std.json.object()
+    out.push("equippedCount", jint(count))
+    out.push("setCounts", sets.finish())
+    out.push("slots", slots.finish())
+    out.finish()
+}
+
+priv fn parse_talent_nodes(rows: std.json.Value) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    if rows is .List { items } {
+        for i in 0..items.len() {
+            let t = items.get(i)
+            let tid = number(t, "id")
+            if tid <= 0 { continue }
+            let node = std.buf.new<std.json.Value>()
+            node.push(jint(tid))
+            node.push(jint(number(t, "rank")))
+            node.push(jint(number(jget(jget(jget(t, "tooltip"), "spell_tooltip"), "spell"), "id")))
+            list.push(.List { items: move node })
+        }
+    }
+    .List { items: move list }
+}
+
+fn parse_char_specializations(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "specializations") else { fail .Invalid }
+    let specs = std.json.object()
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let sid = number(jget(row, "specialization"), "id")
+        if sid <= 0 { continue }
+        let spec = std.json.object()
+        let loadouts = std.buf.new<std.json.Value>()
+        if jget(row, "loadouts") is .List { items: lrows } {
+            for j in 0..lrows.len() {
+                let l = lrows.get(j)
+                let lo = std.json.object()
+                lo.push("active", jbool(jget(l, "is_active").as_bool() ?? false))
+                let hero = jget(l, "selected_hero_talent_tree")
+                let hid = number(hero, "id")
+                if hid > 0 {
+                    lo.push("heroTreeId", jint(hid))
+                    let hname = localized_text(jget(hero, "name"))
+                    if !hname.is_empty() { lo.push("heroTreeName", jtext(hname)) }
+                }
+                let code = field_text(l, "talent_loadout_code")
+                if !code.is_empty() { lo.push("loadoutCode", jtext(code)) }
+                lo.push("classTalents", parse_talent_nodes(jget(l, "selected_class_talents")))
+                lo.push("specTalents", parse_talent_nodes(jget(l, "selected_spec_talents")))
+                lo.push("heroTalents", parse_talent_nodes(jget(l, "selected_hero_talents")))
+                loadouts.push(lo.finish())
+            }
+        }
+        spec.push("loadouts", .List { items: move loadouts })
+        let pvp = std.buf.new<std.json.Value>()
+        if jget(row, "pvp_talent_slots") is .List { items: prows } {
+            for j in 0..prows.len() {
+                let p = prows.get(j)
+                let spell = number(jget(jget(jget(p, "selected"), "spell_tooltip"), "spell"), "id")
+                if spell <= 0 { continue }
+                let pair = std.buf.new<std.json.Value>()
+                pair.push(jint(number(p, "slot_number")))
+                pair.push(jint(spell))
+                pvp.push(.List { items: move pair })
+            }
+        }
+        spec.push("pvpTalents", .List { items: move pvp })
+        specs.push("$sid", spec.finish())
+    }
+    let out = std.json.object()
+    let active_id = number(jget(raw, "active_specialization"), "id")
+    if active_id > 0 { out.push("activeSpecId", jint(active_id)) }
+    out.push("specs", specs.finish())
+    out.finish()
+}
+
+priv fn stat_effective(raw: std.json.Value, key: str) -> std.json.Value {
+    let node = jget(raw, key)
+    if node.is_object() {
+        let obj = std.json.object()
+        obj.push("base", jint(number(node, "base")))
+        obj.push("effective", jint(number(node, "effective")))
+        return obj.finish()
+    }
+    .Null
+}
+
+priv fn stat_rating(raw: std.json.Value, key: str) -> std.json.Value {
+    let node = jget(raw, key)
+    if !node.is_object() { return .Null }
+    let obj = std.json.object()
+    obj.push("rating", jint(number(node, "rating")))
+    obj.push("ratingBonus", std.json.Value.from_f64(jget(node, "rating_bonus").as_f64() ?? 0.0))
+    if node.get_view("value") is .Some(v) {
+        obj.push("value", std.json.Value.from_f64(v.as_f64() ?? 0.0))
+    }
+    obj.finish()
+}
+
+fn parse_char_stats(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    if !raw.is_object() || number(raw, "health") <= 0 { fail .Invalid }
+    let out = std.json.object()
+    out.push("health", jint(number(raw, "health")))
+    out.push("power", jint(number(raw, "power")))
+    out.push("powerTypeId", jint(number(jget(raw, "power_type"), "id")))
+    out.push("attackPower", jint(number(raw, "attack_power")))
+    out.push("spellPower", jint(number(raw, "spell_power")))
+    out.push("bonusArmor", jint(number(raw, "bonus_armor")))
+    out.push("versatility", std.json.Value.from_f64(jget(raw, "versatility").as_f64() ?? 0.0))
+    out.push("versatilityDamageDoneBonus", std.json.Value.from_f64(jget(raw, "versatility_damage_done_bonus").as_f64() ?? 0.0))
+    out.push("versatilityDamageTakenBonus", std.json.Value.from_f64(jget(raw, "versatility_damage_taken_bonus").as_f64() ?? 0.0))
+    out.push("versatilityHealingDoneBonus", std.json.Value.from_f64(jget(raw, "versatility_healing_done_bonus").as_f64() ?? 0.0))
+    let basic = std.json.object()
+    for key in ["strength", "agility", "intellect", "stamina", "armor"] {
+        let v = stat_effective(raw, key)
+        if !v.is_null() { basic.push(key, v) }
+    }
+    out.push("basic", basic.finish())
+    let ratings = std.json.object()
+    for pair in [
+        ("melee_crit", "meleeCrit"), ("spell_crit", "spellCrit"), ("ranged_crit", "rangedCrit"),
+        ("melee_haste", "meleeHaste"), ("spell_haste", "spellHaste"), ("ranged_haste", "rangedHaste"),
+        ("mastery", "mastery"), ("lifesteal", "lifesteal"), ("avoidance", "avoidance"),
+        ("dodge", "dodge"), ("parry", "parry"), ("speed", "speed"),
+    ] {
+        let (src, dst) = pair
+        let v = stat_rating(raw, src)
+        if !v.is_null() { ratings.push(dst, v) }
+    }
+    out.push("ratings", ratings.finish())
+    out.finish()
+}
+
+fn parse_char_reputations(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "reputations") else { fail .Invalid }
+    let by_id = Map.new<i64, i64>()
+    let details = std.json.object()
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let fid = number(jget(row, "faction"), "id")
+        let st = jget(row, "standing")
+        if fid <= 0 || !st.is_object() { continue }
+        let raw_val = number(st, "raw")
+        by_id.insert(fid, raw_val)
+        let d = std.json.object()
+        d.push("raw", jint(raw_val))
+        d.push("value", jint(number(st, "value")))
+        d.push("max", jint(number(st, "max")))
+        d.push("tier", jint(number(st, "tier")))
+        let sname = localized_text(jget(st, "name"))
+        if !sname.is_empty() { d.push("standing", jtext(sname)) }
+        let paragon = jget(row, "paragon")
+        if paragon.is_object() {
+            let p = std.json.object()
+            p.push("raw", jint(number(paragon, "raw")))
+            p.push("value", jint(number(paragon, "value")))
+            p.push("max", jint(number(paragon, "max")))
+            d.push("paragon", p.finish())
+        }
+        details.push("$fid", d.finish())
+    }
+    let order = by_id.keys()
+    order.sort()
+    let reps = std.json.object()
+    for fid in order { reps.push("$fid", jint(by_id.get(fid) ?? 0)) }
+    let out = std.json.object()
+    out.push("count", jint(order.len().to_i64()))
+    out.push("reputations", reps.finish())
+    out.push("details", details.finish())
+    out.finish()
+}
+
+priv fn add_profession_group(mut dest: std.json.ObjectBuilder, rows: std.json.Value, primary: bool, mut recipe_total: i64) {
+    let .List { items } = rows else { return }
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let pid = number(jget(row, "profession"), "id")
+        if pid <= 0 { continue }
+        let prof = std.json.object()
+        prof.push("primary", jbool(primary))
+        let spec_name = localized_text(jget(jget(row, "specialization"), "name"))
+        if !spec_name.is_empty() { prof.push("specialization", jtext(spec_name)) }
+        let tiers = std.json.object()
+        if row.get_view("skill_points") is .Some(_) && row.get_view("max_skill_points") is .Some(_) {
+            // Archaeology exposes skill points directly without tiers (CharacterProfessionsJob.cs).
+            let cur = number(row, "skill_points")
+            let max = number(row, "max_skill_points")
+            let t = std.json.object()
+            t.push("currentSkill", jint(cur))
+            t.push("maxSkill", jint(max))
+            t.push("maxed", jbool(max > 0 && cur >= max))
+            t.push("knownRecipes", .List { items: std.buf.new<std.json.Value>() })
+            tiers.push("$pid", t.finish())
+        } else if jget(row, "tiers") is .List { items: trows } {
+            for j in 0..trows.len() {
+                let trow = trows.get(j)
+                let tid = number(jget(trow, "tier"), "id")
+                if tid <= 0 { continue }
+                let cur = number(trow, "skill_points")
+                let max = number(trow, "max_skill_points")
+                let recipes = Vec.new<i64>()
+                if jget(trow, "known_recipes") is .List { items: rrows } {
+                    for k in 0..rrows.len() {
+                        let rid = number(rrows.get(k), "id")
+                        if rid > 0 { recipes.push(rid) }
+                    }
+                }
+                recipes.sort()
+                recipe_total += recipes.len().to_i64()
+                let rjson = std.buf.new<std.json.Value>()
+                for rid in recipes { rjson.push(jint(rid)) }
+                let t = std.json.object()
+                t.push("currentSkill", jint(cur))
+                t.push("maxSkill", jint(max))
+                t.push("maxed", jbool(max > 0 && cur >= max))
+                t.push("knownRecipes", .List { items: move rjson })
+                tiers.push("$tid", t.finish())
+            }
+        }
+        prof.push("tiers", tiers.finish())
+        dest.push("$pid", prof.finish())
+    }
+}
+
+fn parse_char_professions(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    if !raw.is_object() { fail .Invalid }
+    let profs = std.json.object()
+    let recipe_total: i64 = 0
+    add_profession_group(mut profs, jget(raw, "primaries"), true, mut recipe_total)
+    add_profession_group(mut profs, jget(raw, "secondaries"), false, mut recipe_total)
+    let out = std.json.object()
+    out.push("recipeCount", jint(recipe_total))
+    out.push("professions", profs.finish())
+    out.finish()
+}
+
+priv fn walk_criteria(node: std.json.Value, mut amounts: Map<i64, i64>, mut done: Map<i64, bool>, depth: u64) {
+    if depth >= 32 || !node.is_object() { return }
+    let id = number(node, "id")
+    if id > 0 {
+        let amt = number(node, "amount")
+        let ok = jget(node, "is_completed").as_bool() ?? false
+        if ok || amt > 0 {
+            let prev = amounts.get(id) ?? 0
+            if amt > prev || !amounts.contains(id) { amounts.insert(id, amt) }
+            if ok || !(done.contains(id)) { done.insert(id, ok || (done.get(id) ?? false)) }
+        }
+    }
+    if jget(node, "child_criteria") is .List { items } {
+        for i in 0..items.len() { walk_criteria(items.get(i), mut amounts, mut done, depth + 1) }
+    }
+}
+
+fn parse_char_achievements(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "achievements") else { fail .Invalid }
+    let earned_map = Map.new<i64, i64>()
+    let crit_amounts = Map.new<i64, i64>()
+    let crit_done = Map.new<i64, bool>()
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let id = number(row, "id")
+        if id <= 0 { continue }
+        if row.get_view("completed_timestamp") is .Some(ts_val) {
+            let ts = (ts_val.as_i64() ?? 0) / 1000
+            if ts > 0 {
+                let prev = earned_map.get(id) ?? std.i64.MAX
+                if ts < prev { earned_map.insert(id, ts) }
+            }
+        }
+        walk_criteria(jget(row, "criteria"), mut crit_amounts, mut crit_done, 0)
+    }
+    let e_keys = earned_map.keys()
+    e_keys.sort()
+    let earned = std.json.object()
+    for id in e_keys { earned.push("$id", jint(earned_map.get(id) ?? 0)) }
+    let c_keys = crit_amounts.keys()
+    c_keys.sort()
+    let criteria = std.json.object()
+    for id in c_keys {
+        let pair = std.buf.new<std.json.Value>()
+        pair.push(jint(crit_amounts.get(id) ?? 0))
+        pair.push(jbool(crit_done.get(id) ?? false))
+        criteria.push("$id", .List { items: move pair })
+    }
+    let out = std.json.object()
+    out.push("totalQuantity", jint(number(raw, "total_quantity")))
+    out.push("totalPoints", jint(number(raw, "total_points")))
+    out.push("earnedCount", jint(e_keys.len().to_i64()))
+    out.push("criteriaCount", jint(c_keys.len().to_i64()))
+    out.push("earned", earned.finish())
+    out.push("criteria", criteria.finish())
+    out.finish()
+}
+
+priv fn walk_stat_category(cat: std.json.Value, mut stats: Map<i64, i64>, depth: u64) {
+    if depth >= 16 || !cat.is_object() { return }
+    if jget(cat, "statistics") is .List { items } {
+        for i in 0..items.len() {
+            let s = items.get(i)
+            let id = number(s, "id")
+            let qty = (jget(s, "quantity").as_f64() ?? 0.0).to_i64()
+            if id > 0 && qty > 0 { stats.insert(id, qty) }
+        }
+    }
+    if jget(cat, "sub_categories") is .List { items } {
+        for i in 0..items.len() { walk_stat_category(items.get(i), mut stats, depth + 1) }
+    }
+}
+
+fn parse_char_achievement_stats(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "categories") else { fail .Invalid }
+    let stats = Map.new<i64, i64>()
+    for i in 0..items.len() { walk_stat_category(items.get(i), mut stats, 0) }
+    let keys = stats.keys()
+    keys.sort()
+    let obj = std.json.object()
+    for id in keys { obj.push("$id", jint(stats.get(id) ?? 0)) }
+    let out = std.json.object()
+    out.push("count", jint(keys.len().to_i64()))
+    out.push("statistics", obj.finish())
+    out.finish()
+}
+
+fn parse_char_quests(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "quests") else { fail .Invalid }
+    let ids = Vec.new<i64>()
+    let seen = Map.new<i64, bool>()
+    for i in 0..items.len() {
+        let id = number(items.get(i), "id")
+        if id <= 0 || seen.contains(id) { continue }
+        seen.insert(id, true)
+        ids.push(id)
+    }
+    ids.sort()
+    let list = std.buf.new<std.json.Value>()
+    for id in ids { list.push(jint(id)) }
+    let out = std.json.object()
+    out.push("completedCount", jint(ids.len().to_i64()))
+    out.push("completed", .List { items: move list })
+    out.finish()
+}
+
+priv fn parse_mythic_runs(rows: std.json.Value) -> std.json.Value {
+    let runs = std.buf.new<std.json.Value>()
+    let .List { items } = rows else { return .List { items: move runs } }
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let dungeon_id = number(jget(row, "dungeon"), "id")
+        if dungeon_id <= 0 { continue }
+        let run = std.json.object()
+        run.push("dungeonId", jint(dungeon_id))
+        let dname = localized_text(jget(jget(row, "dungeon"), "name"))
+        run.push("dungeonName", jtext(if dname.is_empty() { map_name(dungeon_id) } else { move dname }))
+        run.push("keystoneLevel", jint(number(row, "keystone_level")))
+        run.push("duration", jint(number(row, "duration")))
+        let ts_ms = number(row, "completed_timestamp")
+        run.push("completedAt", jint(if ts_ms > 0 { ts_ms / 1000 } else { 0 }))
+        run.push("timed", jbool(jget(row, "is_completed_within_time").as_bool() ?? false))
+        let rating = jget(jget(row, "mythic_rating"), "rating").as_f64() ?? 0.0
+        if rating > 0.0 { run.push("rating", std.json.Value.from_f64(rating)) }
+        let affixes = std.buf.new<std.json.Value>()
+        if jget(row, "keystone_affixes") is .List { items: arows } {
+            for j in 0..arows.len() {
+                let aid = number(arows.get(j), "id")
+                if aid > 0 { affixes.push(jint(aid)) }
+            }
+        }
+        run.push("affixIds", .List { items: move affixes })
+        let members = std.buf.new<std.json.Value>()
+        if jget(row, "members") is .List { items: mrows } {
+            for j in 0..mrows.len() {
+                let m = mrows.get(j)
+                let ch = jget(m, "character")
+                let mname = field_text(ch, "name")
+                if mname.is_empty() { continue }
+                let mo = std.json.object()
+                mo.push("name", jtext(mname))
+                mo.push("realmId", jint(number(jget(ch, "realm"), "id")))
+                mo.push("specId", jint(number(jget(m, "specialization"), "id")))
+                mo.push("itemLevel", jint(number(m, "equipped_item_level")))
+                members.push(mo.finish())
+            }
+        }
+        run.push("members", .List { items: move members })
+        runs.push(run.finish())
+    }
+    .List { items: move runs }
+}
+
+fn parse_char_mythic_season(season_id: i64, raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    if !raw.is_object() { fail .Invalid }
+    let runs = parse_mythic_runs(jget(raw, "best_runs"))
+    let rating = jget(jget(raw, "mythic_rating"), "rating").as_f64() ?? 0.0
+    let timed = Map.new<i64, i64>()
+    if runs is .List { items } {
+        for i in 0..items.len() {
+            let r = items.get(i)
+            if !(jget(r, "timed").as_bool() ?? false) { continue }
+            let did = number(r, "dungeonId")
+            let lvl = number(r, "keystoneLevel")
+            if lvl > (timed.get(did) ?? 0) { timed.insert(did, lvl) }
+        }
+    }
+    let out = std.json.object()
+    out.push("seasonId", jint(season_id))
+    out.push("rating", std.json.Value.from_f64(rating))
+    let ids = rotation(season_id)
+    if !ids.is_empty() {
+        let minimum: i64 = std.i64.MAX
+        for id in ids { minimum = std.num.min<i64>(minimum, timed.get(id) ?? 0) }
+        out.push("allTimedAtLeast", jint(minimum))
+        out.push("portalThresholdMet", jbool(minimum >= 10))
+    }
+    out.push("bestRuns", runs)
+    out.finish()
+}
+
+fn parse_char_mythic_profile(raw: std.json.Value) -> (std.json.Value, Vec<i64>) fails { ImportError } {
+    if !raw.is_object() { fail .Invalid }
+    let period = jget(raw, "current_period")
+    let period_id = number(jget(period, "period"), "id")
+    let season_ids = Vec.new<i64>()
+    if jget(raw, "seasons") is .List { items } {
+        for i in 0..items.len() {
+            let sid = number(items.get(i), "id")
+            if sid > 0 && sid != 1001 && !season_ids.contains(sid) { season_ids.push(sid) }
+        }
+    }
+    season_ids.sort()
+    season_ids.reverse()
+    let sjson = std.buf.new<std.json.Value>()
+    for sid in season_ids { sjson.push(jint(sid)) }
+    let out = std.json.object()
+    out.push("currentPeriodId", jint(period_id))
+    let current_rating = jget(jget(raw, "current_mythic_rating"), "rating").as_f64() ?? 0.0
+    if current_rating > 0.0 { out.push("currentRating", std.json.Value.from_f64(current_rating)) }
+    out.push("seasonIds", .List { items: move sjson })
+    out.push("periodRuns", parse_mythic_runs(jget(period, "best_runs")))
+    (out.finish(), move season_ids)
+}
+
+fn parse_char_media(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "assets") else { fail .Invalid }
+    let out = std.json.object()
+    for i in 0..items.len() {
+        let a = items.get(i)
+        let key = field_text(a, "key")
+        let val = field_text(a, "value")
+        if !valid_https_url(val) { continue }
+        let dst = match key {
+            "avatar" => "avatar"
+            "inset" => "inset"
+            "main" => "main"
+            "main-raw" => "mainRaw"
+            _ => ""
+        }
+        if !dst.is_empty() { out.push(dst, jtext(val)) }
+    }
+    out.finish()
+}
+
+fn parse_raiderio_scores(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(raw, "mythic_plus_scores_by_season") else { fail .Invalid }
+    let seasons = std.json.object()
+    let best_all: f64 = 0.0
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let slug = field_text(row, "season")
+        let scores = jget(row, "scores")
+        if slug.is_empty() || !scores.is_object() { continue }
+        let sid = raiderio_season_id(slug)
+        let key = if sid > 0 { "$sid" } else { slug.clone() }
+        let all_score = jget(scores, "all").as_f64() ?? 0.0
+        if all_score > best_all { best_all = all_score }
+        let entry = std.json.object()
+        entry.push("season", jtext(slug))
+        if sid > 0 { entry.push("seasonId", jint(sid)) }
+        for pair in [
+            ("all", "all"), ("dps", "dps"), ("healer", "healer"), ("tank", "tank"),
+            ("spec_0", "spec0"), ("spec_1", "spec1"), ("spec_2", "spec2"), ("spec_3", "spec3"),
+        ] {
+            let (src, dst) = pair
+            entry.push(dst, std.json.Value.from_f64(jget(scores, src).as_f64() ?? 0.0))
+        }
+        seasons.push(key, entry.finish())
+    }
+    let out = std.json.object()
+    out.push("highestScore", std.json.Value.from_f64(best_all))
+    out.push("seasons", seasons.finish())
+    out.finish()
+}
+
+priv fn ensure_chars_dir(root: str, area: str) needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    ensure_bnet_dir(root)?
+    if !(std.sys.Fs.exists("$root/bnet/chars") ?? false) {
+        std.sys.Fs.create_dir_mode("$root/bnet/chars", 448) catch { _ => fail .Storage }
+    }
+    if !(std.sys.Fs.exists("$root/bnet/chars/$area") ?? false) {
+        std.sys.Fs.create_dir_mode("$root/bnet/chars/$area", 448) catch { _ => fail .Storage }
+    }
+}
+
+priv fn write_char_snapshot(root: str, area: str, blizzard_id: i64, encoded: str) needs { std.sys.Fs } fails { ImportError } {
+    if blizzard_id <= 0 || encoded.len() > 67108864 { fail .Invalid }
+    ensure_chars_dir(root, area)?
+    let buf = std.bytes.Bytes.with_capacity(encoded.len())
+    buf.push_str(encoded)
+    std.sys.Fs.write("$root/bnet/chars/$area/$blizzard_id.json", buf.into_vec()) catch { _ => fail .Storage }
+}
+
+priv fn has_link(raw: std.json.Value, key: str) -> bool {
+    !field_text(jget(raw, key), "href").is_empty()
+}
+
+fn bnet_sync_char(root: str, target: CharTarget) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
+    if root.is_empty() || region_id(target.area) == 0 || !valid_realm_slug(target.realmSlug) || !valid_char_name(target.name) {
+        fail .Invalid
+    }
+    let now = clock_seconds()
+    let token = if target.folder.is_empty() { resolve_app_token(root, now)? } else { "" }
+    let core_raw = bnet_char_part(target, token, "", "character")?
+    let summary = parse_char_summary(core_raw, target.area)?
+    let blizzard_id = number(summary, "blizzardId")
+    let level = number(summary, "level")
+    let data = std.json.object()
+    let sections = std.buf.new<std.json.Value>()
+    let offline = !target.folder.is_empty()
+
+    if offline || has_link(core_raw, "equipment") {
+        let eq_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/equipment", "equipment")
+        if eq_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_equipment(v)
+            if parsed is .Some(p) { data.push("equipment", p); sections.push(jtext("equipment")) }
+        }
+    }
+    if offline || has_link(core_raw, "specializations") {
+        let sp_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/specializations", "specializations")
+        if sp_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_specializations(v)
+            if parsed is .Some(p) { data.push("specializations", p); sections.push(jtext("specializations")) }
+        }
+    }
+    if offline || has_link(core_raw, "statistics") {
+        let st_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/statistics", "statistics")
+        if st_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_stats(v)
+            if parsed is .Some(p) { data.push("stats", p); sections.push(jtext("stats")) }
+        }
+    }
+    if offline || has_link(core_raw, "reputations") {
+        let rep_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/reputations", "reputations")
+        if rep_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_reputations(v)
+            if parsed is .Some(p) {
+                data.push("reputations", jget(p, "reputations"))
+                data.push("reputationDetails", jget(p, "details"))
+                sections.push(jtext("reputations"))
+            }
+        }
+    }
+    if offline || has_link(core_raw, "professions") {
+        let pr_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/professions", "professions")
+        if pr_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_professions(v)
+            if parsed is .Some(p) { data.push("professions", p); sections.push(jtext("professions")) }
+        }
+    }
+    if offline || has_link(core_raw, "achievements") {
+        let ac_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/achievements", "achievements")
+        if ac_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_achievements(v)
+            if parsed is .Some(p) { data.push("achievements", p); sections.push(jtext("achievements")) }
+        }
+        let as_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/achievements/statistics", "achievement-statistics")
+        if as_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_achievement_stats(v)
+            if parsed is .Some(p) { data.push("achievementStatistics", p); sections.push(jtext("achievementStatistics")) }
+        }
+    }
+    if offline || has_link(core_raw, "quests") {
+        let q_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/quests/completed", "quests")
+        if q_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_quests(v)
+            if parsed is .Some(p) { data.push("quests", p); sections.push(jtext("quests")) }
+        }
+    }
+    let season_ids = Vec.new<i64>()
+    let mythic_rating: f64 = 0.0
+    if offline || (level >= 50 && has_link(core_raw, "mythic_keystone_profile")) {
+        let mp_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/mythic-keystone-profile", "mythic-keystone-profile")
+        if mp_raw is .Some(v) {
+            let parsed: Option<(std.json.Value, Vec<i64>)> = try parse_char_mythic_profile(v)
+            if parsed is .Some((mp_base, sids)) {
+                mythic_rating = jget(mp_base, "currentRating").as_f64() ?? 0.0
+                season_ids = move sids
+                let seasons_obj = std.json.object()
+                let max_seasons: u64 = if target.allSeasons { season_ids.len() } else { std.num.min<u64>(season_ids.len(), 2) }
+                for idx in 0..max_seasons {
+                    let sid = season_ids[idx]
+                    let s_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/mythic-keystone-profile/season/$sid", "season-$sid")
+                    if s_raw is .Some(sv) {
+                        let sp: Option<std.json.Value> = try parse_char_mythic_season(sid, sv)
+                        if sp is .Some(sdata) {
+                            let sr = jget(sdata, "rating").as_f64() ?? 0.0
+                            if idx == 0 && sr > mythic_rating { mythic_rating = sr }
+                            seasons_obj.push("$sid", sdata)
+                        }
+                    }
+                }
+                let mp_full = std.json.object()
+                append_fields(mut mp_full, mp_base, "seasons")
+                mp_full.push("seasons", seasons_obj.finish())
+                data.push("mythicPlus", mp_full.finish())
+                sections.push(jtext("mythicPlus"))
+            }
+        }
+    }
+    if offline || has_link(core_raw, "media") {
+        let m_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/character-media", "media")
+        if m_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_media(v)
+            if parsed is .Some(p) { data.push("media", p); sections.push(jtext("media")) }
+        }
+    }
+    let rio_score: f64 = 0.0
+    if target.includeRaiderIo && (offline || level >= 50) {
+        let r_raw: Option<std.json.Value> = try bnet_raiderio_part(target, season_ids)
+        if r_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_raiderio_scores(v)
+            if parsed is .Some(p) {
+                rio_score = jget(p, "highestScore").as_f64() ?? 0.0
+                data.push("raiderIo", p)
+                sections.push(jtext("raiderIo"))
+            }
+        }
+    }
+
+    let snapshot = std.json.object()
+    snapshot.push("source", jtext("Battle.net"))
+    snapshot.push("syncedAt", jint(now))
+    snapshot.push("summary", summary)
+    snapshot.push("sections", .List { items: move sections })
+    snapshot.push("data", data.finish())
+    let final_snap = snapshot.finish()
+    let encoded = std.json.encode(final_snap)
+    write_char_snapshot(root, target.area, blizzard_id, encoded)?
+
+    let result = std.json.object()
+    result.push("status", jtext("synced"))
+    result.push("region", jtext(target.area))
+    result.push("blizzardId", jint(blizzard_id))
+    result.push("name", jget(summary, "name"))
+    result.push("realmSlug", jget(summary, "realmSlug"))
+    result.push("level", jget(summary, "level"))
+    result.push("averageItemLevel", jget(summary, "averageItemLevel"))
+    result.push("equippedItemLevel", jget(summary, "equippedItemLevel"))
+    result.push("achievementPoints", jget(summary, "achievementPoints"))
+    if mythic_rating > 0.0 { result.push("mythicRating", std.json.Value.from_f64(mythic_rating)) }
+    if rio_score > 0.0 { result.push("raiderIoScore", std.json.Value.from_f64(rio_score)) }
+    result.push("sections", jget(final_snap, "sections"))
+    result.finish()
+}
+
+priv struct RosterPick {
+    blizzardId: i64
+    level: i64
+    name: str
+    realmSlug: str
+}
+
+fn bnet_sync_chars(root: str, q: CharBatchQuery) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
+    if root.is_empty() || region_id(q.area) == 0 { fail .Invalid }
+    let profile = bnet_cache(root, q.area)?
+    let .List { items } = jget(profile, "characters") else { fail .Invalid }
+    let picks = Vec.new<RosterPick>()
+    let needle = q.nameFilter.trim().lower()
+    let realm_needle = q.realmFilter.trim().lower()
+    let skipped: i64 = 0
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let lvl = number(row, "level")
+        let name = field_text(row, "name")
+        let slug = field_text(row, "realmSlug")
+        if lvl < q.minLevel { continue }
+        if !needle.is_empty() && !name.lower().contains(needle) { continue }
+        if !realm_needle.is_empty() && slug != realm_needle { continue }
+        if !valid_realm_slug(slug) || !valid_char_name(name) { skipped += 1; continue }
+        picks.push(RosterPick { blizzardId: number(row, "blizzardId"), level: lvl, name: move name, realmSlug: move slug })
+    }
+    picks.sort_by { a, b =>
+        let by_lvl = b.level.cmp(a.level)
+        if by_lvl != .Equal { by_lvl } else { a.blizzardId.cmp(b.blizzardId) }
+    }
+    let total_matched = picks.len().to_i64()
+    let count: u64 = if q.limit > 0 && q.limit < picks.len() { q.limit } else { picks.len() }
+    let synced: i64 = 0
+    let failed: i64 = 0
+    let rows = std.buf.new<std.json.Value>()
+    for i in 0..count {
+        let p = picks[i]
+        let target = CharTarget {
+            area: q.area.clone(), realmSlug: p.realmSlug.clone(), name: p.name.clone(),
+            includeRaiderIo: q.includeRaiderIo, allSeasons: q.allSeasons,
+        }
+        let res = try bnet_sync_char(root, target)
+        match res {
+            .Ok(summary) => { synced += 1; rows.push(summary) }
+            .Err(_) => {
+                failed += 1
+                let err_row = std.json.object()
+                err_row.push("status", jtext("unavailable"))
+                err_row.push("blizzardId", jint(p.blizzardId))
+                err_row.push("name", jtext(p.name))
+                err_row.push("realmSlug", jtext(p.realmSlug))
+                err_row.push("level", jint(p.level))
+                rows.push(err_row.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("matched", jint(total_matched))
+    out.push("processed", jint(count.to_i64()))
+    out.push("synced", jint(synced))
+    out.push("skippedInvalid", jint(skipped))
+    out.push("failed", jint(failed))
+    out.push("characters", .List { items: move rows })
+    out.finish()
+}

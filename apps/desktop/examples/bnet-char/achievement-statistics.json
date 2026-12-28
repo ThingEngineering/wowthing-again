@@ -1,0 +1,31 @@
+{
+  "categories": [
+    {
+      "id": 1,
+      "statistics": [
+        {
+          "id": 328,
+          "quantity": 42.0,
+          "description": "Total kills"
+        }
+      ],
+      "sub_categories": [
+        {
+          "id": 2,
+          "statistics": [
+            {
+              "id": 329,
+              "quantity": 0.0,
+              "description": "Zero stat"
+            },
+            {
+              "id": 330,
+              "quantity": 7.0,
+              "description": "Boss kills"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

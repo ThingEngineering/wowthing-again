@@ -1,0 +1,93 @@
+namespace wowthing
+
+test "Battle.net character URLs lowercase Unicode names and reject invalid slugs or digit names" {
+    let target = CharTarget { area: "eu", realmSlug: "dalaran", name: "Étoile" }
+    let url = bnet_char_url(target, "/equipment")?
+    assert url == "https://eu.api.blizzard.com/profile/wow/character/dalaran/%C3%A9toile/equipment?namespace=profile-eu&locale=en_US"
+    let rio = raiderio_url(target, [17, 15, 9999])?
+    assert rio.starts_with("https://raider.io/api/v1/characters/profile?region=eu&realm=dalaran&name=%C3%89toile&fields=mythic_plus_scores_by_season:season-mn-1%3Aseason-tww-3")
+    let rio_fallback = raiderio_url(target, [])?
+    assert rio_fallback.ends_with("mythic_plus_scores_by_season:current")
+
+    assert !valid_char_name("Deleted123") && !valid_char_name("Bad/Name") && valid_char_name("Étoile")
+    assert !valid_realm_slug("../evil") && !valid_realm_slug("Upper") && valid_realm_slug("marecage-de-zangar")
+    assert (try bnet_char_url(CharTarget { area: "eu", realmSlug: "dalaran", name: "Alt99" }, "")) is .Err(.Invalid)
+    assert (try bnet_char_url(CharTarget { area: "bad", realmSlug: "dalaran", name: "Hero" }, "")) is .Err(.Invalid)
+}
+
+test "Battle.net character parsers normalize equipment, professions, achievements, mythic+ and Raider.IO" {
+    let eq = parse_char_equipment(std.json.Value.parse(r#"{"equipped_items":[{"item":{"id":5678},"slot":{"type":"FEET"},"quality":{"type":"EPIC"},"level":{"value":271},"bonus_list":[99,12],"enchantments":[{"enchantment_id":7400,"enchantment_slot":{"type":"PERMANENT"}},{"enchantment_id":88,"enchantment_slot":{"type":"TEMPORARY"}}],"sockets":[{"item":{"id":1234}}],"set":{"item_set":{"id":1600}}}]}"#)?)?
+    assert number(eq, "equippedCount") == 1
+    assert at_path(eq, "setCounts/1600") == jint(1)
+    assert at_path(eq, "slots/FEET/bonusIds/0") == jint(12)
+    assert at_path(eq, "slots/FEET/enchantmentIds").len() == 1
+    assert at_path(eq, "slots/FEET/enchantmentIds/0") == jint(7400)
+    assert at_path(eq, "slots/FEET/gemIds/0") == jint(1234)
+
+    let prof = parse_char_professions(std.json.Value.parse(r#"{"primaries":[{"profession":{"id":164},"tiers":[{"tier":{"id":2872},"skill_points":100,"max_skill_points":100,"known_recipes":[{"id":50},{"id":10}]}]}],"secondaries":[{"profession":{"id":794},"skill_points":700,"max_skill_points":950}]}"#)?)?
+    assert number(prof, "recipeCount") == 2
+    assert at_path(prof, "professions/164/tiers/2872/maxed") == jbool(true)
+    assert at_path(prof, "professions/164/tiers/2872/knownRecipes/0") == jint(10)
+    assert at_path(prof, "professions/794/tiers/794/currentSkill") == jint(700)
+
+    let ach = parse_char_achievements(std.json.Value.parse(r#"{"total_quantity":5,"total_points":50,"achievements":[{"id":6,"completed_timestamp":1700000000000,"criteria":{"id":10,"is_completed":true,"child_criteria":[{"id":11,"amount":3,"is_completed":false},{"id":12,"amount":0,"is_completed":false}]}}]}"#)?)?
+    assert at_path(ach, "earned/6") == jint(1700000000)
+    assert number(ach, "criteriaCount") == 2
+    assert at_path(ach, "criteria/11/0") == jint(3)
+    assert at_path(ach, "criteria/12").is_null()
+
+    let (mp, seasons) = parse_char_mythic_profile(std.json.Value.parse(r#"{"current_period":{"period":{"id":999},"best_runs":[]},"current_mythic_rating":{"rating":2500.5},"seasons":[{"id":15},{"id":17},{"id":1001}]}"#)?)?
+    assert seasons.len() == 2 && seasons[0] == 17 && seasons[1] == 15
+    assert number(mp, "currentPeriodId") == 999
+
+    let media = parse_char_media(std.json.Value.parse(r#"{"assets":[{"key":"avatar","value":"https://render.worldofwarcraft.com/a.jpg"},{"key":"main","value":"http://bad.example/b.jpg"}]}"#)?)?
+    assert field_text(media, "avatar") == "https://render.worldofwarcraft.com/a.jpg"
+    assert media.get_view("main") is .None
+
+    let rio = parse_raiderio_scores(std.json.Value.parse(r#"{"mythic_plus_scores_by_season":[{"season":"season-mn-1","scores":{"all":2812.4,"dps":2812.4}}]}"#)?)?
+    assert at_path(rio, "seasons/17/seasonId") == jint(17)
+    assert (jget(rio, "highestScore").as_f64() ?? 0.0) > 2812.0
+}
+
+test "offline Battle.net character sync builds enriched reports, merges account achievements and enriches profile" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-bnet-char-")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+
+        let _ = sync_catalog(root, "examples/catalog", "enUS")?
+        let _ = bnet_sync(root, "eu", "examples/bnet")?
+
+        let target = CharTarget { area: "eu", realmSlug: "example", name: "Étoile", folder: "examples/bnet-char" }
+        let synced = bnet_sync_char(root, target)?
+        assert field_text(synced, "status") == "synced"
+        assert number(synced, "blizzardId") == 2801
+        assert number(synced, "equippedItemLevel") == 271
+        assert (jget(synced, "raiderIoScore").as_f64() ?? 0.0) > 2812.0
+
+        let gear = enrich_report(root, "gear", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "gear", filter: "étoile" })?)?
+        assert at_path(gear, "references/items/5678") == jtext("Example Boots")
+        assert at_path(gear, "owners/0/data/equipment/slots/FEET/itemLevel") == jint(271)
+
+        let reps = enrich_report(root, "reputations", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "reputations" })?)?
+        assert at_path(reps, "standings/bnet-eu-2801/0/name") == jtext("Test City")
+        assert at_path(reps, "standings/bnet-eu-2801/0/standing") == jtext("Honored")
+        assert at_path(reps, "standings/bnet-eu-2801/0/remaining") == jint(6000)
+
+        let profs = enrich_report(root, "professions", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "professions" })?)?
+        assert at_path(profs, "references/professions/164") == jtext("Example Trade")
+
+        let achs = enrich_report(root, "achievements", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "achievements" })?)?
+        assert at_path(achs, "references/achievements/6") == jtext("Example Achievement")
+        assert at_path(achs, "accountAchievements/earned/6") == jint(1700000000)
+
+        let quests = enrich_report(root, "quests", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "quests" })?)?
+        assert at_path(quests, "references/quests/100") == jtext("Example Quest")
+
+        let profile = profile_report(root, "eu")?
+        assert number(profile, "syncedCharacterCount") == 1
+        assert at_path(profile, "characters/0/equippedItemLevel") == jint(271)
+        assert at_path(profile, "characters/0/guildName") == jtext("Frostlight")
+        assert (at_path(profile, "characters/0/raiderIoScore").as_f64() ?? 0.0) > 2812.0
+    }
+}

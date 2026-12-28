@@ -1,0 +1,73 @@
+{
+  "active_specialization": {
+    "id": 62
+  },
+  "specializations": [
+    {
+      "specialization": {
+        "id": 62
+      },
+      "loadouts": [
+        {
+          "is_active": true,
+          "talent_loadout_code": "C4DAAAAAAAAAAAAAAAAAA",
+          "selected_hero_talent_tree": {
+            "id": 31,
+            "name": "Sunfury"
+          },
+          "selected_class_talents": [
+            {
+              "id": 1001,
+              "rank": 1,
+              "tooltip": {
+                "spell_tooltip": {
+                  "spell": {
+                    "id": 2139
+                  }
+                }
+              }
+            }
+          ],
+          "selected_spec_talents": [
+            {
+              "id": 2001,
+              "rank": 2,
+              "tooltip": {
+                "spell_tooltip": {
+                  "spell": {
+                    "id": 30451
+                  }
+                }
+              }
+            }
+          ],
+          "selected_hero_talents": [
+            {
+              "id": 3001,
+              "rank": 1,
+              "tooltip": {
+                "spell_tooltip": {
+                  "spell": {
+                    "id": 448601
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "pvp_talent_slots": [
+        {
+          "slot_number": 1,
+          "selected": {
+            "spell_tooltip": {
+              "spell": {
+                "id": 198100
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

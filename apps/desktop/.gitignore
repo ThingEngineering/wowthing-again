@@ -15,6 +15,7 @@
 *.json
 !examples/site.json
 !examples/bnet/*.json
+!examples/bnet-char/*.json
 !examples/catalog/*.json
 !examples/auctions.json
 !examples/settings.json

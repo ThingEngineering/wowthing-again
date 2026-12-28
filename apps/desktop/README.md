@@ -84,6 +84,9 @@ Missing scans and empty Collector lists remain unknown. An explicitly empty Web 
 ./wowthing --bnet-login --sync eu
 ./wowthing --bnet-status
 ./wowthing --bnet eu examples/bnet
+./wowthing --bnet-char eu example Étoile examples/bnet-char
+./wowthing --bnet-report eu gear Étoile
+./wowthing --bnet-report eu reputations
 ./wowthing --profile eu
 ./wowthing --collection pets owned --bnet eu
 ./wowthing --auctions eu 200 5678 examples/auctions.json
@@ -100,7 +103,9 @@ For user account data (`wow.profile` and `openid` scopes), run `--bnet-login` on
 
 Use `--bnet-status` to inspect token validity without exposing secrets, and `--bnet-logout` (`--all` to also delete saved client credentials) to clear stored auth state.
 
-The folder import accepts `profile.json`, `mounts.json`, `pets.json`, `heirlooms.json`, `toys.json` and `transmogs.json` from the account profile API. It writes one normalized snapshot per region after validating all six responses. `--profile REGION` reads this local snapshot. With a catalog and roster present it can link a character by region, realm or connected realm, and the hexadecimal character ID in the GUID. It keeps Web IDs separate and leaves the roster unchanged.
+The folder import accepts `profile.json`, `mounts.json`, `pets.json`, `heirlooms.json`, `toys.json` and `transmogs.json` from the account profile API. It writes one normalized snapshot per region after validating all six responses. `--profile REGION` reads this local snapshot, links Collector characters by region, realm or connected realm, and hexadecimal GUID, and enriches matching rows with any locally synced per-character details (item levels, spec, guild, achievement points, Mythic+ and Raider.IO scores). It keeps Web IDs separate and leaves the roster unchanged.
+
+Per-character Battle.net Profile API sync and Raider.IO scores are available for single characters (`--bnet-char REGION REALM_SLUG NAME [FOLDER]`) and filtered batches from the account roster (`--bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]`). Each character snapshot is stored privately under `<data_dir>/bnet/chars/<region>/<blizzardId>.json` (`0600`) and includes equipment, specializations/talent loadouts, stats, reputations, professions/known recipes, achievements/criteria/statistics, completed quests, Mythic+ runs/seasons, media URLs and Raider.IO scores. Query them offline with catalog enrichment (localized names and reputation standings) using `--bnet-report REGION [TOPIC] [NAME|ID|REALM]` (`home`, `gear`, `specs`, `stats`, `reputations`, `professions`, `achievements`, `quests`, `mythic-plus`, `media`, `all`). Character endpoints use the `client_credentials` app token (or `WOWTHING_BNET_TOKEN`); Raider.IO requests are always unauthenticated.
 
 `--auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]` aggregates prices in copper. The file can be a saved Blizzard auctions response or a WoWthing Web `auctions/specific` array. Use the connected realm ID from `--find realms`. For regional commodities the price is per unit. Bid-only listings are separate. The black market uses its own Collector report.
 

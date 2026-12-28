@@ -62,10 +62,12 @@ fn match_roster(snapshot: std.json.Value, lib: Library, realms: std.json.Value) 
 
 fn profile_report(root: str, area: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let profile = bnet_cache(root, area)?
-    let catalog: Option<Catalog> = try active_catalog(root)
-    if catalog is .Some(c) {
-        let realms = catalog_rows(c.folder(root), "realms")?
-        return match_roster(profile, restore(root)?, realms)
+    let matched = match (try active_catalog(root)) {
+        .Ok(c) => {
+            let realms = catalog_rows(c.folder(root), "realms")?
+            match_roster(profile, restore(root)?, realms)
+        }
+        .Err(_) => move profile
     }
-    move profile
+    enrich_profile_with_synced(root, area, matched)
 }

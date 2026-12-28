@@ -8,7 +8,10 @@ priv fn collect_references(mut ids: Map<i64, bool>, data: std.json.Value, parent
             let key = keys.get(i)
             let value = values.get(i)
             if (kind == "currencies" && parent == "currencies") || (kind == "dungeons" && parent == "maps")
-                || (kind == "quests" && (parent == "progressQuests" || parent == "progress")) {
+                || (kind == "quests" && (parent == "progressQuests" || parent == "progress"))
+                || (kind == "professions" && parent == "professions")
+                || (kind == "specs" && parent == "specs")
+                || (kind == "achievements" && parent == "earned") {
                 let id = literal(key)
                 if id > 0 { ids.insert(id, true) }
             }
@@ -17,10 +20,10 @@ priv fn collect_references(mut ids: Map<i64, bool>, data: std.json.Value, parent
                 "realms" => key == "realmId"
                 "classes" => key == "classId"
                 "races" => key == "raceId"
-                "specs" => key == "activeSpecId"
+                "specs" => key == "activeSpecId" || key == "specId"
                 "currencies" => key == "currencyId" || (key == "id" && parent == "currencies")
-                "dungeons" => key == "keyMapId" || key == "mapId"
-                "items" => key == "itemId"
+                "dungeons" => key == "keyMapId" || key == "mapId" || key == "dungeonId"
+                "items" => key == "itemId" || key == "transmogItemId"
                 "quests" => key == "questId"
                 _ => false
             }
@@ -82,10 +85,13 @@ fn enrich_report(root: str, topic: str, data: std.json.Value) -> std.json.Value 
     let kinds: Vec<str> = match topic {
         "gear" | "items" | "black-market" => ["items"]
         "home" => ["realms","classes","races","specs","dungeons"]
+        "specs" => ["specs"]
         "currencies" => ["currencies"]
-        "mythic-plus" => ["dungeons"]
+        "mythic-plus" => ["dungeons","specs"]
+        "professions" => ["professions"]
+        "achievements" => ["achievements"]
         "quests" | "world-quests" => ["quests"]
-        "all" => ["realms","classes","races","specs","dungeons","currencies","items","quests"]
+        "all" => ["realms","classes","races","specs","dungeons","currencies","items","quests","professions","achievements"]
         _ => []
     }
     if kinds.is_empty() && topic != "reputations" { fail .Empty }

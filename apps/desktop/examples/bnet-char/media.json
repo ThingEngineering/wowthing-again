@@ -1,0 +1,16 @@
+{
+  "assets": [
+    {
+      "key": "avatar",
+      "value": "https://render.worldofwarcraft.com/eu/character/example/avatar.jpg"
+    },
+    {
+      "key": "main-raw",
+      "value": "https://render.worldofwarcraft.com/eu/character/example/main-raw.png"
+    },
+    {
+      "key": "inset",
+      "value": "http://insecure.example/ignore.jpg"
+    }
+  ]
+}

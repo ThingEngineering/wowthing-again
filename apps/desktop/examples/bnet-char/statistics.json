@@ -1,0 +1,49 @@
+{
+  "health": 8450000,
+  "power": 250000,
+  "power_type": {
+    "id": 0
+  },
+  "strength": {
+    "base": 100,
+    "effective": 100
+  },
+  "agility": {
+    "base": 100,
+    "effective": 100
+  },
+  "intellect": {
+    "base": 4000,
+    "effective": 68500
+  },
+  "stamina": {
+    "base": 5000,
+    "effective": 420000
+  },
+  "armor": {
+    "base": 1200,
+    "effective": 15400
+  },
+  "attack_power": 0,
+  "spell_power": 68500,
+  "bonus_armor": 0,
+  "versatility": 2400.0,
+  "versatility_damage_done_bonus": 4.25,
+  "versatility_damage_taken_bonus": 2.12,
+  "versatility_healing_done_bonus": 4.25,
+  "spell_crit": {
+    "rating": 3100,
+    "rating_bonus": 15.5,
+    "value": 25.5
+  },
+  "spell_haste": {
+    "rating": 5200,
+    "rating_bonus": 21.0,
+    "value": 21.0
+  },
+  "mastery": {
+    "rating": 4100,
+    "rating_bonus": 18.2,
+    "value": 30.2
+  }
+}

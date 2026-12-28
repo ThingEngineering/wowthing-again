@@ -1,0 +1,64 @@
+{
+  "id": 2801,
+  "name": "Étoile",
+  "gender": {
+    "type": "FEMALE"
+  },
+  "faction": {
+    "type": "ALLIANCE"
+  },
+  "race": {
+    "id": 1
+  },
+  "character_class": {
+    "id": 8
+  },
+  "active_spec": {
+    "id": 62
+  },
+  "realm": {
+    "id": 42,
+    "slug": "example",
+    "name": "Example Realm"
+  },
+  "guild": {
+    "id": 77,
+    "name": "Frostlight"
+  },
+  "level": 90,
+  "experience": 0,
+  "achievement_points": 14250,
+  "last_login_timestamp": 1750000000000,
+  "average_item_level": 274,
+  "equipped_item_level": 271,
+  "active_title": {
+    "id": 12
+  },
+  "achievements": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/achievements"
+  },
+  "equipment": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/equipment"
+  },
+  "media": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/character-media"
+  },
+  "mythic_keystone_profile": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/mythic-keystone-profile"
+  },
+  "professions": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/professions"
+  },
+  "quests": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/quests"
+  },
+  "reputations": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/reputations"
+  },
+  "specializations": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/specializations"
+  },
+  "statistics": {
+    "href": "https://eu.api.blizzard.com/profile/wow/character/example/%C3%A9toile/statistics"
+  }
+}

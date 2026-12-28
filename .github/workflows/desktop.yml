@@ -82,8 +82,15 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\dist\wowthing.exe --bnet eu examples/bnet
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\dist\wowthing.exe --bnet-char eu example Etoile examples/bnet-char
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $profile = (.\dist\wowthing.exe --profile eu | Out-String) | ConvertFrom-Json
           if ($profile.characters[0].collectorGuid -ne 'Player-42-0AF1') { throw 'GUID mismatch' }
+          if ($profile.characters[0].equippedItemLevel -ne 271) { throw 'Synced profile ilvl mismatch' }
+          $bnetGear = (.\dist\wowthing.exe --bnet-report eu gear 2801 | Out-String) | ConvertFrom-Json
+          if ($bnetGear.references.items.'5678' -ne 'Example Boots') { throw 'Bnet gear reference mismatch' }
+          $bnetReps = (.\dist\wowthing.exe --bnet-report eu reputations | Out-String) | ConvertFrom-Json
+          if ($bnetReps.standings.'bnet-eu-2801'[0].standing -ne 'Honored') { throw 'Bnet reputation standing mismatch' }
           $stock = (.\dist\wowthing.exe --inventory boots | Out-String) | ConvertFrom-Json
           if ($stock.items[0].count -ne 12) { throw 'Shared inventory mismatch' }
           $sets = (.\dist\wowthing.exe --collection sets 2 --bnet eu | Out-String) | ConvertFrom-Json
@@ -125,7 +132,11 @@ jobs:
           dist/wowthing --site examples/site.json | jq -e '.account.mountIds[1] == 300 and .characters[0].data.classId == 8'
           dist/wowthing --sync enUS examples/catalog
           dist/wowthing --bnet eu examples/bnet
-          dist/wowthing --profile eu | jq -e '.characters[0].collectorGuid == "Player-42-0AF1"'
+          dist/wowthing --bnet-char eu example Étoile examples/bnet-char
+          dist/wowthing --profile eu | jq -e '.characters[0].collectorGuid == "Player-42-0AF1" and .characters[0].equippedItemLevel == 271 and .syncedCharacterCount == 1'
+          dist/wowthing --bnet-report eu gear 2801 | jq -e '.references.items."5678" == "Example Boots" and .owners[0].data.equipment.slots.FEET.itemLevel == 271'
+          dist/wowthing --bnet-report eu reputations | jq -e '.standings."bnet-eu-2801"[0].standing == "Honored" and .standings."bnet-eu-2801"[0].remaining == 6000'
+          dist/wowthing --bnet-report eu achievements | jq -e '.references.achievements."6" == "Example Achievement" and .accountAchievements.earned."6" == 1700000000'
           dist/wowthing --inventory boots | jq -e '.items[0].count == 12 and (.positions | length) == 3'
           dist/wowthing --collection sets 2 --bnet eu | jq -e '.collections[0].results[0].ownedPieces == 1'
           dist/wowthing --collection sets | jq -e '.collections[0].owned == 1 and .collections[0].resolvedSources == 4'

@@ -1,0 +1,23 @@
+{
+  "mythic_rating": {
+    "rating": 2810.5
+  },
+  "best_runs": [
+    {
+      "completed_timestamp": 1750000000000,
+      "duration": 1450000,
+      "keystone_level": 12,
+      "is_completed_within_time": true,
+      "dungeon": {
+        "id": 558,
+        "name": "Magisters' Terrace"
+      },
+      "keystone_affixes": [
+        {
+          "id": 9
+        }
+      ],
+      "members": []
+    }
+  ]
+}

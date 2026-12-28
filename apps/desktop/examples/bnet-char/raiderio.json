@@ -1,0 +1,17 @@
+{
+  "mythic_plus_scores_by_season": [
+    {
+      "season": "season-mn-1",
+      "scores": {
+        "all": 2812.4,
+        "dps": 2812.4,
+        "healer": 0.0,
+        "tank": 0.0,
+        "spec_0": 2812.4,
+        "spec_1": 0.0,
+        "spec_2": 0.0,
+        "spec_3": 0.0
+      }
+    }
+  ]
+}

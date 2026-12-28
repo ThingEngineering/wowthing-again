@@ -1,0 +1,55 @@
+{
+  "equipped_items": [
+    {
+      "item": {
+        "id": 5678
+      },
+      "slot": {
+        "type": "FEET"
+      },
+      "quality": {
+        "type": "EPIC"
+      },
+      "name": "Example Boots",
+      "context": 5,
+      "level": {
+        "value": 271
+      },
+      "bonus_list": [
+        999,
+        42
+      ],
+      "enchantments": [
+        {
+          "enchantment_id": 7400,
+          "enchantment_slot": {
+            "type": "PERMANENT"
+          }
+        },
+        {
+          "enchantment_id": 9999,
+          "enchantment_slot": {
+            "type": "TEMPORARY"
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "item": {
+            "id": 1234
+          }
+        }
+      ],
+      "set": {
+        "item_set": {
+          "id": 1600
+        }
+      },
+      "transmog": {
+        "item": {
+          "id": 1234
+        }
+      }
+    }
+  ]
+}

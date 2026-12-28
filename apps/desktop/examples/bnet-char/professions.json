@@ -1,0 +1,38 @@
+{
+  "primaries": [
+    {
+      "profession": {
+        "id": 164
+      },
+      "specialization": {
+        "name": "Armorsmith"
+      },
+      "tiers": [
+        {
+          "tier": {
+            "id": 2872
+          },
+          "skill_points": 100,
+          "max_skill_points": 100,
+          "known_recipes": [
+            {
+              "id": 5002
+            },
+            {
+              "id": 5001
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "secondaries": [
+    {
+      "profession": {
+        "id": 794
+      },
+      "skill_points": 700,
+      "max_skill_points": 950
+    }
+  ]
+}

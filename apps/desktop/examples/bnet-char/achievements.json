@@ -1,0 +1,26 @@
+{
+  "total_quantity": 1200,
+  "total_points": 14250,
+  "achievements": [
+    {
+      "id": 6,
+      "completed_timestamp": 1700000000000,
+      "criteria": {
+        "id": 10,
+        "is_completed": true,
+        "child_criteria": [
+          {
+            "id": 11,
+            "amount": 5,
+            "is_completed": false
+          },
+          {
+            "id": 12,
+            "amount": 0,
+            "is_completed": false
+          }
+        ]
+      }
+    }
+  ]
+}

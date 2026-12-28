@@ -1,0 +1,190 @@
+namespace wowthing
+
+// Local reporting and profile enrichment over synced Battle.net character snapshots.
+fn bnet_char_topics() -> Vec<str> {
+    ["home", "gear", "specs", "stats", "reputations", "professions", "achievements", "quests", "mythic-plus", "media", "all"]
+}
+
+fn load_synced_chars(root: str, area: str) -> Vec<std.json.Value> needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    let dir = "$root/bnet/chars/$area"
+    if !(std.sys.Fs.exists(dir) ?? false) { return [] }
+    let entries = std.sys.Fs.list(dir) catch { _ => fail .Storage }
+    let rows = Vec.new<std.json.Value>()
+    for entry in entries {
+        if !entry.name.ends_with(".json") { continue }
+        let text: Option<str> = try bounded_text("$dir/${entry.name}")
+        let .Some(raw) = text else { continue }
+        let parsed: Option<std.json.Value> = try std.json.Value.parse(raw)
+        let .Some(doc) = parsed else { continue }
+        if !jget(doc, "summary").is_object() || !jget(doc, "data").is_object() { continue }
+        rows.push(move doc)
+    }
+    rows.sort_by { a, b =>
+        let sa = jget(a, "summary")
+        let sb = jget(b, "summary")
+        let by_lvl = number(sb, "level").cmp(number(sa, "level"))
+        if by_lvl != .Equal { by_lvl } else { number(sa, "blizzardId").cmp(number(sb, "blizzardId")) }
+    }
+    move rows
+}
+
+priv fn char_matches_filter(summary: std.json.Value, filter: str) -> bool {
+    let f = filter.trim()
+    if f.is_empty() { return true }
+    let fid = literal(f)
+    if fid > 0 && number(summary, "blizzardId") == fid { return true }
+    let low = f.lower()
+    field_text(summary, "name").lower() == low || field_text(summary, "realmSlug") == low
+}
+
+priv fn project_char_data(snap: std.json.Value, topic: str) -> std.json.Value {
+    let summary = jget(snap, "summary")
+    let data = jget(snap, "data")
+    let out = std.json.object()
+    if topic == "home" || topic == "all" { out.push("character", summary) }
+    if (topic == "gear" || topic == "all") && data.get_view("equipment") is .Some(v) { out.push("equipment", v) }
+    if (topic == "specs" || topic == "all") && data.get_view("specializations") is .Some(v) { out.push("specializations", v) }
+    if (topic == "stats" || topic == "all") && data.get_view("stats") is .Some(v) { out.push("stats", v) }
+    if topic == "reputations" || topic == "all" {
+        if data.get_view("reputations") is .Some(v) { out.push("reputations", v) }
+        if data.get_view("reputationDetails") is .Some(v) { out.push("reputationDetails", v) }
+    }
+    if (topic == "professions" || topic == "all") && data.get_view("professions") is .Some(v) { out.push("professions", v) }
+    if topic == "achievements" || topic == "all" {
+        if data.get_view("achievements") is .Some(v) { out.push("achievements", v) }
+        if data.get_view("achievementStatistics") is .Some(v) { out.push("achievementStatistics", v) }
+    }
+    if (topic == "quests" || topic == "all") && data.get_view("quests") is .Some(v) { out.push("quests", v) }
+    if topic == "mythic-plus" || topic == "all" {
+        if data.get_view("mythicPlus") is .Some(v) { out.push("mythicPlus", v) }
+        if data.get_view("raiderIo") is .Some(v) { out.push("raiderIo", v) }
+    }
+    if (topic == "media" || topic == "all") && data.get_view("media") is .Some(v) { out.push("media", v) }
+    out.finish()
+}
+
+priv fn merge_account_achievements(snaps: Vec<std.json.Value>) -> std.json.Value {
+    let earliest = Map.new<i64, i64>()
+    let max_points: i64 = 0
+    for snap in snaps {
+        let ach = jget(jget(snap, "data"), "achievements")
+        let pts = number(ach, "totalPoints")
+        if pts > max_points { max_points = pts }
+        if jget(ach, "earned") is .Object { keys, values } {
+            for i in 0..keys.len() {
+                let id = literal(keys.get(i))
+                let ts = values.get(i).as_i64() ?? 0
+                if id <= 0 || ts <= 0 { continue }
+                let prev = earliest.get(id) ?? std.i64.MAX
+                if ts < prev { earliest.insert(id, ts) }
+            }
+        }
+    }
+    let ids = earliest.keys()
+    ids.sort()
+    let earned = std.json.object()
+    for id in ids { earned.push("$id", jint(earliest.get(id) ?? 0)) }
+    let out = std.json.object()
+    out.push("earnedCount", jint(ids.len().to_i64()))
+    out.push("totalPoints", jint(max_points))
+    out.push("earned", earned.finish())
+    out.finish()
+}
+
+struct BnetReportQuery {
+    area: str
+    topic: str = "home"
+    filter: str = ""
+}
+
+fn bnet_char_report(root: str, q: BnetReportQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if !bnet_char_topics().contains(q.topic) || region_id(q.area) == 0 { fail .Invalid }
+    let snaps = load_synced_chars(root, q.area)?
+    if snaps.is_empty() { fail .Empty }
+    let owners = std.buf.new<std.json.Value>()
+    let matched_snaps = Vec.new<std.json.Value>()
+    for snap in snaps {
+        let summary = jget(snap, "summary")
+        if !char_matches_filter(summary, q.filter) { continue }
+        let bid = number(summary, "blizzardId")
+        let owner = std.json.object()
+        owner.push("owner", jtext("bnet-${q.area}-$bid"))
+        owner.push("blizzardId", jint(bid))
+        owner.push("name", jget(summary, "name"))
+        owner.push("realmSlug", jget(summary, "realmSlug"))
+        owner.push("level", jget(summary, "level"))
+        owner.push("syncedAt", jget(snap, "syncedAt"))
+        owner.push("data", project_char_data(snap, q.topic))
+        owners.push(owner.finish())
+        matched_snaps.push(snap.clone())
+    }
+    let out = std.json.object()
+    out.push("topic", jtext(q.topic))
+    out.push("source", jtext("Battle.net"))
+    out.push("region", jtext(q.area))
+    out.push("syncedCharacters", jint(matched_snaps.len().to_i64()))
+    if q.topic == "achievements" || q.topic == "all" {
+        out.push("accountAchievements", merge_account_achievements(matched_snaps))
+    }
+    out.push("owners", .List { items: move owners })
+    out.finish()
+}
+
+priv fn best_mythic_rating(data: std.json.Value) -> f64 {
+    let mp = jget(data, "mythicPlus")
+    let best = jget(mp, "currentRating").as_f64() ?? 0.0
+    if jget(mp, "seasons") is .Object { values, .. } {
+        for i in 0..values.len() {
+            let r = jget(values.get(i), "rating").as_f64() ?? 0.0
+            if r > best { best = r }
+        }
+    }
+    best
+}
+
+fn enrich_profile_with_synced(root: str, area: str, profile: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs } {
+    let loaded: Option<Vec<std.json.Value>> = try load_synced_chars(root, area)
+    let .Some(snaps) = loaded else { return profile.clone() }
+    if snaps.is_empty() { return profile.clone() }
+    let by_id = Map.new<i64, u64>()
+    for i in 0..snaps.len() {
+        let bid = number(jget(snaps[i], "summary"), "blizzardId")
+        if bid > 0 { by_id.insert(bid, i) }
+    }
+    let rows = std.buf.new<std.json.Value>()
+    if profile.get_view("characters") is .Some(chars) && chars is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let bid = number(row, "blizzardId")
+            let idx: Option<u64> = try by_id.get(bid)
+            if idx is .Some(pos) {
+                let snap = snaps[pos]
+                let summary = jget(snap, "summary")
+                let data = jget(snap, "data")
+                let merged = std.json.object()
+                append_fields(mut merged, row, "")
+                merged.push("syncedAt", jget(snap, "syncedAt"))
+                merged.push("averageItemLevel", jget(summary, "averageItemLevel"))
+                merged.push("equippedItemLevel", jget(summary, "equippedItemLevel"))
+                merged.push("activeSpecId", jget(summary, "activeSpecId"))
+                merged.push("achievementPoints", jget(summary, "achievementPoints"))
+                if summary.get_view("guildName") is .Some(g) { merged.push("guildName", g) }
+                let mscore = best_mythic_rating(data)
+                if mscore > 0.0 { merged.push("mythicRating", std.json.Value.from_f64(mscore)) }
+                let rscore = jget(jget(data, "raiderIo"), "highestScore").as_f64() ?? 0.0
+                if rscore > 0.0 { merged.push("raiderIoScore", std.json.Value.from_f64(rscore)) }
+                rows.push(merged.finish())
+            } else {
+                rows.push(row.clone())
+            }
+        }
+    }
+    let out = std.json.object()
+    append_fields(mut out, profile, "characters")
+    out.push("syncedCharacterCount", jint(snaps.len().to_i64()))
+    out.push("characters", .List { items: move rows })
+    out.finish()
+}
