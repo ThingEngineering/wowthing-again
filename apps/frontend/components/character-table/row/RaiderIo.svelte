@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { Constants } from '@/data/constants';
     import { seasonMap } from '@/data/mythic-plus';
     import { Region } from '@/enums/region';
     import { componentTooltip } from '@/shared/utils/tooltips';
@@ -17,7 +18,7 @@
     let { character, season, seasonId }: CharacterProps & Props = $props();
 
     let region = $derived(Region[character.realm.region].toLowerCase());
-    let actualSeason = $derived(season || seasonMap[seasonId]);
+    let actualSeason = $derived(season || seasonMap[seasonId ?? Constants.mythicPlusSeason]);
 
     let scores = $derived(actualSeason ? character.raiderIo?.[actualSeason.id] : null);
     let tiers = $derived(actualSeason ? $userStore.raiderIoScoreTiers?.[actualSeason.id] : null);
