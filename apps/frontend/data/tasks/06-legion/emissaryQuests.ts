@@ -33,7 +33,7 @@ export const legionEmissaryQuests: Task = {
             key: 'kirinTor',
             name: 'Kirin Tor',
             icon: '{factionIcon:WrathKirinTor}',
-            ...emissaryChoreData(Holiday.EmissaryKirinTor),
+            ...emissaryChoreData(Holiday.LegionEmissaryKirinTor),
         },
         {
             key: 'nightfallen',

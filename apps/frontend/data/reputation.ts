@@ -6,7 +6,7 @@ import { groupBy } from 'lodash';
 export const reputationMap: Partial<Record<Reputation, ReputationData>> = {
     // This is actually a Legion emissary, bit of a hack
     [Reputation.WrathKirinTor]: {
-        emissaryHoliday: Holiday.EmissaryKirinTor,
+        emissaryHoliday: Holiday.LegionEmissaryKirinTor,
         emissaryQuestId: 43179,
         icon: 'achievement/8208',
     },
