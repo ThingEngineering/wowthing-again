@@ -1,0 +1,117 @@
+namespace wowthing
+
+// Native vector artwork. All coordinates in the skyline use a 480 x 152 view box.
+fn rgb(value: u32) -> ui.Color { ui.Color.from_rgb(value, 1.0) }
+
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+priv fn stroke(mut c: ui.canvas.Ctx, x: f32, y: f32, x2: f32, y2: f32, width: f32, ink: ui.Color) {
+    c.line(pt(x, y), pt(x2, y2), ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND })
+}
+
+priv fn star(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
+    stroke(mut c, x - r * 0.65, y, x + r * 0.65, y, 1.1, ink)
+    stroke(mut c, x, y - r, x, y + r, 1.1, ink)
+}
+
+fn compass(mut c: ui.canvas.Ctx) {
+    let light = rgb(0x9bffe1)
+    let shade = rgb(0x36bca9)
+    c.arc(pt(17.0, 17.0), 12.0, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 1.35, ink: shade })
+    for i in 0..4u64 {
+        let a = i.to_f32() * 1.570796
+        let peak = pt(17.0 + 17.0 * std.f32.sin(a), 17.0 - 17.0 * std.f32.cos(a))
+        let base = pt(17.0 + 4.0 * std.f32.sin(a), 17.0 - 4.0 * std.f32.cos(a))
+        c.tri_solid(peak, base, base.rotate(pt(17.0, 17.0), 1.570796), light, 0)
+        c.tri_solid(peak, base, base.rotate(pt(17.0, 17.0), -1.570796), shade, 0)
+    }
+}
+
+fn magnifier(mut c: ui.canvas.Ctx) {
+    let ink = rgb(0x95a6ba)
+    c.arc(pt(6.5, 6.5), 4.8, 0.0, 6.28318, ui.canvas.StrokeStyle { width: 1.6, ink })
+    stroke(mut c, 10.1, 10.1, 14.0, 14.0, 1.7, ink)
+}
+
+priv fn ridge(mut c: ui.canvas.Ctx, heights: [f32], ink: ui.Color, low: ui.Color) {
+    let step = 480.0 / (heights.len - 1).to_f32()
+    for i in 1..heights.len {
+        let right = i.to_f32() * step
+        let left = right - step
+        let a = pt(left, heights[i - 1])
+        let b = pt(right, heights[i])
+        c.tri(a, b, pt(left, 152.0), ink, ink, low, 0)
+        c.tri(pt(left, 152.0), b, pt(right, 152.0), low, ink, low, 0)
+    }
+}
+
+priv fn tower(mut c: ui.canvas.Ctx, x: f32, y: f32, w: f32, ink: ui.Color) {
+    let a = pt(x - w, y)
+    let b = pt(x + w, y)
+    c.tri_solid(a, b, pt(x, y - w * 4.6), ink, 0)
+    c.tri_solid(a, b, pt(x - w, 121.0), ink, 0)
+    c.tri_solid(b, pt(x - w, 121.0), pt(x + w, 121.0), ink, 0)
+    stroke(mut c, x, y + 3.0, x, y + w, 1.4, rgb(0xfde5a4))
+}
+
+fn skyline(mut c: ui.canvas.Ctx) {
+    let edge = rgb(0x172b40)
+    let zenith = rgb(0x12425c)
+    let horizon = rgb(0x45bba9)
+    let top = pt(270.0, 0.0)
+    let bottom = pt(270.0, 152.0)
+    c.tri(pt(0.0, 0.0), top, bottom, edge, zenith, horizon, 0)
+    c.tri(pt(0.0, 0.0), pt(0.0, 152.0), bottom, edge, edge, horizon, 0)
+    c.tri(top, bottom, pt(480.0, 0.0), zenith, horizon, rgb(0x192748), 0)
+    c.tri(bottom, pt(480.0, 0.0), pt(480.0, 152.0), horizon, rgb(0x192748), rgb(0x3c7396), 0)
+    let moon = pt(281.0, 67.0)
+    for i in 0..28u64 {
+        let a = i.to_f32() * 0.22439948
+        let b = a + 0.22439948
+        c.tri_solid(moon, pt(moon.x + 39.0 * std.f32.cos(a), moon.y + 39.0 * std.f32.sin(a)),
+            pt(moon.x + 39.0 * std.f32.cos(b), moon.y + 39.0 * std.f32.sin(b)), rgb(0xbbf8df), 0)
+    }
+    for i in 0..2u64 {
+        c.arc(moon, 47.0 + i.to_f32() * 8.0, 3.5, 5.94, ui.canvas.StrokeStyle {
+            width: 0.8, ink: ui.Color.from_rgb(0xa6ffe1, 0.37)
+        })
+    }
+    for i in 0..42u64 {
+        let x = 25.0 + ((i * 181 + 37) % 440).to_f32()
+        let y = 8.0 + ((i * i * 19 + 79 * i) % 58).to_f32()
+        if x < 226.0 || x > 336.0 {
+            stroke(mut c, x, y, x + 0.4, y, 1.1, ui.Color.from_rgb(0xc8f8ff, 0.6))
+        }
+    }
+    star(mut c, 199.0, 31.0, 4.0, rgb(0xd0ffff))
+    star(mut c, 351.0, 19.0, 3.0, rgb(0xe4fffb))
+    star(mut c, 108.0, 47.0, 2.8, rgb(0xd0ffff))
+    star(mut c, 274.0, 12.0, 3.0, rgb(0xe4fffb))
+    ridge(mut c, [120.0, 106.0, 96.0, 63.0, 79.0, 58.0, 75.0, 85.0, 63.0, 79.0, 53.0, 90.0, 66.0],
+        rgb(0x47959e), rgb(0x325379))
+    ridge(mut c, [123.0, 106.0, 115.0, 96.0, 76.0, 108.0, 88.0, 101.0, 94.0, 86.0, 61.0, 72.0, 46.0],
+        rgb(0x26546f), rgb(0x163951))
+    let night = rgb(0x11283f)
+    tower(mut c, 355.0, 80.0, 4.0, night)
+    tower(mut c, 369.0, 66.0, 6.0, night)
+    tower(mut c, 383.0, 53.0, 8.0, night)
+    tower(mut c, 399.0, 72.0, 5.0, night)
+    tower(mut c, 411.0, 81.0, 4.0, night)
+    ridge(mut c, [135.0, 118.0, 114.0, 131.0, 116.0, 121.0, 140.0, 128.0, 112.0, 86.0, 79.0, 99.0, 78.0],
+        night, rgb(0x0c1e34))
+    for i in 0..8u64 {
+        let x = if i < 4 { 85.0 + 18.0 * i.to_f32() } else { 350.0 + 17.0 * i.to_f32() }
+        let y = if i < 4 { 109.0 } else { 68.0 }
+        let top_y = y - ((i * 31) % 30).to_f32()
+        for j in 0..5u64 {
+            let span = 4.0 + 2.0 * j.to_f32()
+            let h = top_y + 7.0 * j.to_f32()
+            stroke(mut c, x, h, x - span, h + 12.0, 3.0, night)
+            stroke(mut c, x, h, x + span, h + 12.0, 3.0, night)
+        }
+        stroke(mut c, x, top_y + 3.0, x, top_y + 43.0, 4.0, night)
+    }
+    let clear = ui.Color.from_rgb(0x172b40, 0.0)
+    c.tri(pt(0.0, 0.0), pt(0.0, 152.0), pt(180.0, 0.0), edge, edge, clear, 0)
+    c.tri(pt(0.0, 152.0), pt(180.0, 0.0), pt(180.0, 152.0), edge, clear, clear, 0)
+}

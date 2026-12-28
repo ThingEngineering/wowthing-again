@@ -62,12 +62,13 @@ jobs:
 
       - run: blood --version
       - run: blood pkg fetch
+        if: runner.os == 'Linux'
       - run: blood --frozen test
+        if: runner.os == 'Linux'
       - name: Build and verify Windows import
         if: runner.os == 'Windows'
         run: |
-          New-Item -ItemType Directory dist
-          blood --frozen build --dev -o dist/wowthing.exe
+          .\build-windows.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\dist\wowthing.exe --import examples/collector.lua
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

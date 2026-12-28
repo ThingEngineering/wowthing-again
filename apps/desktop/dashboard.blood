@@ -1,6 +1,337 @@
 namespace wowthing
 
+priv const BG: u32 = 0x0c131e
+priv const PANEL: u32 = 0x131e2d
+priv const LINE: u32 = 0x263448
+priv const WHITE: u32 = 0xf2f6fc
+priv const SOFT: u32 = 0x9cadc3
+priv const MINT: u32 = 0x82e9cf
+priv const GOLD: u32 = 0xf7cf7e
+
+priv fn font(size: f32, ink: u32, face: u8) -> ui.Style {
+    ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(size, face) }
+}
+
+priv fn label(mut v: ui.View<Msg>, key: str, text: str, size: f32, ink: u32, face: u8) {
+    let style = v.style(font(size, ink, face))
+    v.text(key, text, style)
+}
+
+priv fn cell(mut v: ui.View<Msg>, key: str, text: str, width: ui.Sizing, size: f32, ink: u32, face: u8) {
+    let style = v.style(font(size, ink, face))
+    v.text_box(key, text, width, .Fixed(size + 6.0), style)
+}
+
+priv fn button(mut v: ui.View<Msg>, key: str, text: str, w: f32, primary: bool, move msg: Msg) {
+    let style = v.style(ui.Style {
+        radius: 8.0, bg: .Some(rgb(if primary { MINT } else { 0x202e41 })),
+        hover_bg: .Some(rgb(if primary { 0xa2f9e3 } else { 0x2d3e56 })),
+        pressed_bg: .Some(rgb(if primary { 0x5bc5b0 } else { 0x354c66 })),
+        color: .Some(rgb(if primary { 0x0d2930 } else { WHITE })),
+        font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD), text_align: .Some(.Center)
+    })
+    v.button_box(key, text, .Fixed(w), .Fixed(36.0), style, move msg)
+}
+
+priv fn panel(mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0,
+        radius: 14.0, clip_children: true
+    })
+}
+
+priv fn rule_line(mut v: ui.View<Msg>, key: str) {
+    let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: line })
+}
+
+priv fn dot(mut v: ui.View<Msg>, key: str, ink: u32, size: f32) {
+    let style = v.style(ui.Style { bg: .Some(rgb(ink)), radius: size / 2.0 })
+    v.rect(key, ui.Box { w: .Fixed(size), h: .Fixed(size), style })
+}
+
+priv fn header(s: State, mut v: ui.View<Msg>) {
+    v.row("top", ui.Box { align: .Center, gap: 12.0, h: .Fixed(42.0) }) { mut v =>
+        v.canvas_static("brand", ui.Size { w: 34.0, h: 34.0 }, compass)
+        label(mut v, "name", "WoWthing", 22.0, WHITE, ui.FACE_BOLD)
+        v.space()
+        if s.importing {
+            button(mut v, "back", "Back to roster", 128.0, false, .Cancel)
+        } else {
+            let demo = s.library.source.is_empty()
+            let issue = !s.warning.is_empty()
+            let status = if issue { "Check file" } else if demo { "Demo data" } else { "Auto-sync on" }
+            let ink = if issue || demo { GOLD } else { MINT }
+            v.row("status", ui.Box { w: .Hug, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                dot(mut v, "dot", ink, 7.0)
+                label(mut v, "mode", status, 13.0, SOFT, ui.FACE_MEDIUM)
+            }
+            if !demo { button(mut v, "refresh", "Refresh", 86.0, false, .Refresh) }
+            button(mut v, "import", "Import file", 110.0, true, .Open)
+        }
+    }
+}
+
+priv fn metric(mut v: ui.View<Msg>, key: str, text: str, value: str, ink: u32) {
+    v.col(key, ui.Box { gap: 4.0, w: .Hug }) { mut v =>
+        label(mut v, "caption", text, 12.5, 0xadc2d7, ui.FACE_MEDIUM)
+        label(mut v, "value", value, 23.0, ink, ui.FACE_SEMIBOLD)
+    }
+}
+
+priv fn vertical_rule(mut v: ui.View<Msg>, key: str) {
+    let style = v.style(ui.Style { bg: .Some(rgb(0x325068)) })
+    v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fixed(40.0), style })
+}
+
+priv fn overview(s: State, mut v: ui.View<Msg>, width: f32) {
+    let coins: i64 = 0
+    let keys: u64 = 0
+    for c in s.library.rows {
+        coins += c.copper
+        if active_key(c, s.now) > 0 { keys += 1 }
+    }
+    let bg = v.style(ui.Style { bg: .Some(rgb(0x172b40)), radius: 15.0, clip_children: true })
+    v.row("overview", ui.Box { style: bg, align: .Center, h: .Fixed(152.0) }) { mut v =>
+        v.col("summary", ui.Box { gap: 20.0, pad: ui.Insets { left: 28.0 } }) { mut v =>
+            label(mut v, "title", "Warband overview", 28.0, WHITE, ui.FACE_SEMIBOLD)
+            v.row("stats", ui.Box { align: .Center, gap: if width >= 1080.0 { 28.0 } else { 17.0 } }) { mut v =>
+                metric(mut v, "count", "Characters", "${s.library.rows.len()}", WHITE)
+                vertical_rule(mut v, "a")
+                metric(mut v, "gold", "Total gold", grouped(coins / 10000), GOLD)
+                vertical_rule(mut v, "b")
+                metric(mut v, "keys", "Mythic+ keys", "$keys", MINT)
+            }
+        }
+        // Crop the left side of the illustration on smaller screens.
+        let art_width = std.num.clamp<f32>(width - 522.0, 210.0, 480.0)
+        let clip = v.style(ui.Style { clip_children: true })
+        v.row("art", ui.Box { w: .Fixed(art_width), h: .Fill, style: clip, justify: .End }) { mut v =>
+            v.canvas_static("sky", ui.Size { w: 480.0, h: 152.0 }, skyline)
+        }
+    }
+}
+
+priv fn tint(guid: str) -> u32 {
+    let colors: [u32; 7] = [MINT, 0xfbb08b, 0xbea6fc, 0xff9fbe, 0x84bffc, GOLD, 0xadd990]
+    let id: u64 = 0
+    for i in 0..guid.len() { id = (id * 31 + guid.byte(i).to_u64()) % 997 }
+    colors[id % 7]
+}
+
+priv fn avatar(mut v: ui.View<Msg>, c: Character, large: bool) {
+    let col = tint(c.guid)
+    let size: f32 = if large { 56.0 } else { 36.0 }
+    let radius = if large { 16.0 } else { 10.0 }
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(col), 0.15)),
+        border: .Some(ui.Color.over_srgb(rgb(PANEL), rgb(col), 0.4)), border_w: 1.0,
+        radius, color: .Some(rgb(col)), text_align: .Some(.Center),
+        font: ui.Font.sized(size * 0.48, ui.FACE_SEMIBOLD)
+    })
+    let name = c.name
+    let letter = if name.is_empty() { "?" } else {
+        let end: u64 = 1
+        while !name.is_char_boundary(end) { end += 1 }
+        name[0..end].upper()
+    }
+    v.text_box("avatar", letter, .Fixed(size), .Fixed(size), st)
+}
+
+priv fn search_msg(move str_value: str) -> Msg { .Search(move str_value) }
+priv fn path_msg(move str_value: str) -> Msg { .Path(move str_value) }
+
+priv fn tools_row(s: State, mut v: ui.View<Msg>, narrow: bool) {
+    v.row("tools", ui.Box { align: .Center, h: .Fixed(70.0), gap: 10.0, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        label(mut v, "title", "Characters", 18.0, WHITE, ui.FACE_SEMIBOLD)
+        v.space()
+        let field = v.style(ui.Style { bg: .Some(rgb(BG)), radius: 8.0, border_w: 1.0, border: .Some(rgb(LINE)) })
+        let w: f32 = if narrow { 152.0 } else { 204.0 }
+        v.row("find", ui.Box { style: field, align: .Center, w: .Fixed(w), h: .Fixed(36.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.canvas_static("lens", ui.Size { w: 16.0, h: 16.0 }, magnifier)
+            let input = v.style(ui.Style {
+                color: .Some(rgb(WHITE)), bg: .Some(rgb(BG)), font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+                pad: ui.Insets.xy(7.0, 3.0), border_w: 0.0
+            })
+            v.field("search", "Search", s.search, ui.FieldSpec { style: input, h: .Fixed(30.0) }, search_msg)
+        }
+        button(mut v, "keys", if s.keys_only { "All characters" } else { "Has key" },
+            if s.keys_only { 112.0 } else { 84.0 }, s.keys_only, .ToggleKeys)
+    }
+}
+
+priv fn heading(s: State, mut v: ui.View<Msg>, by: Sort, name: str, width: ui.Sizing) {
+    let active = s.sort == by
+    let arrow = if !active { "" } else if s.descending { " ↓" } else { " ↑" }
+    let ink = if active { MINT } else { SOFT }
+    let style = v.style(ui.Style {
+        color: .Some(rgb(ink)), hover_color: .Some(rgb(WHITE)),
+        font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD), text_align: .Some(.Left), pad: ui.Insets.zero(),
+        bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear())
+    })
+    v.button_box(name, "$name$arrow", width, .Fixed(34.0), style, .Order(by))
+}
+
+priv fn roster_row(s: State, mut v: ui.View<Msg>, i: u64, narrow: bool) {
+    let c = s.library.rows[i]
+    let selected = s.selected == i
+    let bg = v.style(ui.Style {
+        bg: .Some(rgb(if selected { 0x1b3741 } else { PANEL })),
+        hover_bg: .Some(rgb(if selected { 0x20404b } else { 0x1a293c }))
+    })
+    v.row_ix(i, ui.Box { align: .Center, h: .Fixed(58.0), style: bg }) { mut v =>
+        v.on_click(.Choose(i))
+        let stripe = v.style(ui.Style { bg: .Some(if selected { rgb(MINT) } else { ui.Color.clear() }) })
+        v.rect("mark", ui.Box { w: .Fixed(3.0), h: .Fill, style: stripe })
+        v.spacer("gap", .Fixed(15.0), .Fill)
+        v.row("identity", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
+            avatar(mut v, c, false)
+            v.col("text", ui.Box { gap: 1.0, pad: ui.Insets { right: 6.0 } }) { mut v =>
+                cell(mut v, "name", display_name(c), .Fill, 14.5, WHITE, ui.FACE_SEMIBOLD)
+                cell(mut v, "place", if c.location.is_empty() { "Location unknown" } else { c.location },
+                    .Fill, 12.0, SOFT, ui.FACE_REGULAR)
+            }
+        }
+        cell(mut v, "level", if c.level == 0 { "—" } else { "${c.level}" }, .Fixed(68.0), 14.0, WHITE, ui.FACE_MEDIUM)
+        cell(mut v, "gold", grouped(c.copper / 10000), .Fixed(108.0), 14.0, GOLD, ui.FACE_MEDIUM)
+        let key = active_key(c, s.now)
+        cell(mut v, "key", if key > 0 { "+$key" } else { "—" }, .Fixed(70.0),
+            14.0, if key > 0 { MINT } else { SOFT }, ui.FACE_SEMIBOLD)
+        if !narrow { cell(mut v, "seen", elapsed(c.seen, s.now), .Fixed(108.0), 13.0, SOFT, ui.FACE_REGULAR) }
+    }
+}
+
+priv fn roster(s: State, mut v: ui.View<Msg>, narrow: bool) {
+    let card = panel(mut v)
+    v.col("roster", ui.Box { style: card, h: .Fill }) { mut v =>
+        tools_row(s, mut v, narrow)
+        let bar = v.style(ui.Style { bg: .Some(rgb(0x101a28)) })
+        v.row("columns", ui.Box { style: bar, align: .Center, h: .Fixed(35.0), pad: ui.Insets { left: 18.0 } }) { mut v =>
+            heading(s, mut v, .Name, "NAME", .Fill)
+            heading(s, mut v, .Level, "LEVEL", .Fixed(68.0))
+            heading(s, mut v, .Gold, "GOLD", .Fixed(108.0))
+            heading(s, mut v, .Key, "KEY", .Fixed(70.0))
+            if !narrow { heading(s, mut v, .Seen, "LAST SEEN", .Fixed(108.0)) }
+        }
+        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
+            for i in s.visible {
+                roster_row(s, mut v, i, narrow)
+                rule_line(mut v, "line$i")
+            }
+            if s.visible.is_empty() {
+                v.col("empty", ui.Box { align: .Center, gap: 16.0, pad: ui.Insets.all(30.0) }) { mut v =>
+                    label(mut v, "message", "No matching characters", 15.0, SOFT, ui.FACE_MEDIUM)
+                    button(mut v, "clear", "Clear filters", 116.0, false, .Clear)
+                }
+            }
+        }
+    }
+}
+
+priv fn detail(mut v: ui.View<Msg>, key: str, caption: str, data: str) {
+    v.col(key, ui.Box { gap: 2.0 }) { mut v =>
+        label(mut v, "caption", caption, 12.0, SOFT, ui.FACE_MEDIUM)
+        cell(mut v, "data", if data.is_empty() { "Unknown" } else { data }, .Fill, 14.0, WHITE, ui.FACE_MEDIUM)
+    }
+}
+
+priv fn coin(mut v: ui.View<Msg>, key: str, amount: i64, ink: u32) {
+    v.row(key, ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v =>
+        label(mut v, "amount", grouped(amount), 15.0, ink, ui.FACE_SEMIBOLD)
+        dot(mut v, "coin", ink, 8.0)
+    }
+}
+
+priv fn details(s: State, mut v: ui.View<Msg>, w: f32) {
+    let card = panel(mut v)
+    v.scroll("details", ui.Box { style: card, w: .Fixed(w), h: .Fill, pad: ui.Insets.all(21.0), gap: 17.0 }) { mut v =>
+        if s.visible.is_empty() {
+            label(mut v, "none", "No character selected", 14.0, SOFT, ui.FACE_MEDIUM)
+        } else {
+            let c = s.library.rows[s.selected]
+            v.row("profile", ui.Box { align: .Center, gap: 14.0 }) { mut v =>
+                avatar(mut v, c, true)
+                v.col("identity", ui.Box { gap: 2.0 }) { mut v =>
+                    cell(mut v, "name", display_name(c), .Fill, 21.0, WHITE, ui.FACE_SEMIBOLD)
+                    cell(mut v, "guild", if c.guild.is_empty() { "No guild recorded" } else { c.guild },
+                        .Fill, 13.0, tint(c.guid), ui.FACE_MEDIUM)
+                }
+            }
+            rule_line(mut v, "profile-line")
+            v.col("wallet", ui.Box { gap: 7.0 }) { mut v =>
+                label(mut v, "caption", "Money", 12.0, SOFT, ui.FACE_MEDIUM)
+                v.row("coins", ui.Box { align: .Center, gap: 14.0 }) { mut v =>
+                    coin(mut v, "gold", c.copper / 10000, GOLD)
+                    coin(mut v, "silver", c.copper / 100 % 100, 0xc3cfdd)
+                    coin(mut v, "copper", c.copper % 100, 0xe9a183)
+                }
+            }
+            let played = if c.played == 0 { "" } else { "${c.played / 86400}d ${c.played / 3600 % 24}h ${c.played / 60 % 60}m" }
+            detail(mut v, "hearth", "Hearthstone", c.hearth)
+            detail(mut v, "time", "Time played", played)
+            let key = active_key(c, s.now)
+            let key_text = if key > 0 {
+                if c.dungeon > 0 { "+$key   ·   Map ${c.dungeon}" } else { "+$key" }
+            } else if c.keystone > 0 { "Expired" } else { "None recorded" }
+            detail(mut v, "key", "Mythic+ keystone", key_text)
+            rule_line(mut v, "record-line")
+            detail(mut v, "updated", "Last seen", elapsed(c.seen, s.now))
+            cell(mut v, "guid", c.guid, .Fill, 11.5, SOFT, ui.FACE_MONO)
+        }
+    }
+}
+
+priv fn import_view(s: State, mut v: ui.View<Msg>) {
+    let card = panel(mut v)
+    v.col("setup", ui.Box { style: card, pad: ui.Insets.all(28.0), gap: 16.0 }) { mut v =>
+        label(mut v, "title", "Import your warband", 25.0, WHITE, ui.FACE_SEMIBOLD)
+        label(mut v, "instructions", "Log out of WoW with the WoWthing Collector addon enabled, then choose its saved file.",
+            14.0, SOFT, ui.FACE_REGULAR)
+        label(mut v, "hint", "_retail_ / WTF / Account / <account> / SavedVariables / WoWthing_Collector.lua",
+            13.0, MINT, ui.FACE_MONO)
+        v.row("file", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            let input = v.style(ui.Style {
+                color: .Some(rgb(WHITE)), bg: .Some(rgb(BG)), border_w: 1.0, border: .Some(rgb(LINE)),
+                radius: 8.0, font: ui.Font.sized(14.0, ui.FACE_REGULAR), pad: ui.Insets.xy(12.0, 4.0)
+            })
+            v.field("path", "Paste a file path", s.path, ui.FieldSpec { style: input, h: .Fixed(40.0) }, path_msg)
+            button(mut v, "browse", "Browse…", 100.0, false, .Browse)
+        }
+        if !s.form_error.is_empty() {
+            label(mut v, "error", s.form_error, 14.0, 0xffae94, ui.FACE_MEDIUM)
+        }
+        rule_line(mut v, "divider")
+        label(mut v, "privacy", "Data stays on this computer. The app watches the last imported file while it is open.",
+            13.0, SOFT, ui.FACE_REGULAR)
+        v.row("actions", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            v.space()
+            button(mut v, "cancel", "Cancel", 90.0, false, .Cancel)
+            button(mut v, "confirm", "Import characters", 158.0, true, .Import)
+        }
+    }
+    v.key(.Enter, ui.Mods {}, .Import)
+    v.key(.Escape, ui.Mods {}, .Cancel)
+}
+
 fn draw(s: State, mut v: ui.View<Msg>) {
-    v.label("WoWthing")
-    for i in s.visible { v.label(display_name(s.library.rows[i])) }
+    let width = v.width()
+    let narrow = width < 960.0
+    let inset: f32 = if narrow { 16.0 } else { 28.0 }
+    let base = v.style(ui.Style { bg: .Some(rgb(BG)), pad: ui.Insets.xy(inset, 22.0) })
+    v.col("main", ui.Box { style: base, gap: 20.0, h: .Fill }) { mut v =>
+        header(s, mut v)
+        if s.importing {
+            import_view(s, mut v)
+        } else {
+            if !s.warning.is_empty() { label(mut v, "warning", s.warning, 14.0, 0xffae94, ui.FACE_MEDIUM) }
+            overview(s, mut v, width)
+            v.row("contents", ui.Box { h: .Fill, gap: if narrow { 12.0 } else { 20.0 } }) { mut v =>
+                roster(s, mut v, narrow)
+                details(s, mut v, if narrow { 240.0 } else { 300.0 })
+            }
+            v.key(.Char('o'), ui.Mods { cmd: true }, .Open)
+            v.key(.Char('r'), ui.Mods { cmd: true }, .Refresh)
+            v.key(.Escape, ui.Mods {}, .Clear)
+        }
+    }
 }
