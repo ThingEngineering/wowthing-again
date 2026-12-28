@@ -276,6 +276,7 @@ fn accept_sync(mut s: State, move res: SyncJobResult) needs { std.sys.Fs, std.sy
             let previous = if s.library.rows.is_empty() { "" } else { s.library.rows[s.selected].guid.clone() }
             if move res.library is .Some(lib) { s.library = move lib }
             s.demo = false
+            s.icons.book = IconBook {}
             s.warning = ""
             s.form_error = ""
             s.sync_status = ""
@@ -317,6 +318,7 @@ fn accept_sync(mut s: State, move res: SyncJobResult) needs { std.sys.Fs, std.sy
             s.visible = []
         }
         s.demo = false
+        s.icons.book = IconBook {}
         if move res.meta is .Some(m) { s.cache.meta = move m }
         invalidate_caches(mut s)
         if move res.status is .Some(st) {

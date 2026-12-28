@@ -51,7 +51,7 @@ enum SyncAction {
 @derive(Eq)
 enum Msg {
     // Core actions
-    Idle, Tick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
+    Idle, Tick, IconTick, Open, Cancel, Browse, Import, Refresh, Menu, Language, Clear, Filter(Section),
     Search(str), Path(str), Choose(u64), Order(Sort), DismissNotice, ClosePromo,
     // Dashboard
     PollLoads, SetHomeRange(i64), OpenCharacter(str),
@@ -314,6 +314,7 @@ struct UiCatSummary {
     owned: i64 = 0
     total: i64 = 0
     extra: str = ""
+    icon: str = ""
     // Part of the open category above it.
     nested: bool = false
 }
@@ -324,6 +325,7 @@ struct UiCollectionEntry {
     group: str = ""
     status: str = ""
     extra: str = ""
+    icon: str = ""
 }
 
 struct UiCollectionsData {
@@ -352,6 +354,7 @@ struct UiWorldEntry {
     status: str = ""
     extra: str = ""
     highlight: bool = false
+    icon: str = ""
     // World quests only.
     place: str = ""
     endsAt: i64 = 0
@@ -362,6 +365,7 @@ struct UiEventLine {
     kind: str
     name: str
     status: str
+    icon: str = ""
 }
 
 // Event the regional world data shows under way.
@@ -401,6 +405,7 @@ struct UiRecipeRow {
     expansion: str = ""
     status: str = ""
     owners: str = ""
+    icon: str = ""
 }
 
 struct UiTraitTreeRow {
@@ -514,6 +519,7 @@ struct UiAuctionDealRow {
     realmId: i64 = 0
     qty: i64 = 0
     listings: i64 = 0
+    icon: str = ""
 }
 
 struct UiAuctionsData {

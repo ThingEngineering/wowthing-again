@@ -52,6 +52,7 @@ priv fn category_pane(s: State, mut v: ui.View<Msg>, title: str, cats: Vec<UiCat
                 }
                 v.col_ix(i, ui.Box { style: st, pad: ui.Insets.xy(10.0, 8.0), gap: 7.0 }) { mut v =>
                     v.row("t", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                        if !c.icon.is_empty() { game_tile(mut v, s.icons, "i", c.icon, .Hammer, 20.0) }
                         cell(mut v, "n", c.name, .Fill, 13.0, if lit { WHITE } else { 0xd6d6da }, F_MED)
                         label(mut v, "c", "${grouped(s, c.owned)}/${grouped(s, c.total)}", 11.5, MUTED, F_TEXT)
                     }
@@ -163,7 +164,7 @@ fn draw_collections_page(s: State, mut v: ui.View<Msg>, w: f32) {
                     let st = row_style(mut v, false)
                     v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(44.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
                         v.row("n", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
-                            plain_tile(mut v, "g", kind_glyph(col.kind), 26.0)
+                            game_tile(mut v, s.icons, "g", e.icon, kind_glyph(col.kind), 30.0)
                             cell(mut v, "t", e.name, .Fill, 13.0, WHITE, F_MED)
                         }
                         cell(mut v, "g", if e.extra.is_empty() { e.group } else { "${e.group} · ${e.extra}" }, .Fixed(220.0), 12.5, SOFT, F_TEXT)
@@ -251,7 +252,7 @@ fn draw_world_page(s: State, mut v: ui.View<Msg>, _w: f32) {
                     let e = wd.entries[i]
                     let st = row_style(mut v, false)
                     v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(52.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
-                        plain_tile(mut v, "g", glyph, 30.0)
+                        game_tile(mut v, s.icons, "g", e.icon, glyph, 32.0)
                         v.col("t", ui.Box { gap: 1.0 }) { mut v =>
                             cell(mut v, "n", e.name, .Fill, 13.0, WHITE, F_MED)
                             if !e.sub.is_empty() { cell(mut v, "s", e.sub, .Fill, 11.5, MUTED, F_TEXT) }
@@ -307,9 +308,10 @@ priv fn event_card(s: State, mut v: ui.View<Msg>, key: str, e: UiWorldEvent) {
             for i in 0..e.lines.len() {
                 let l = e.lines[i]
                 let have = l.status == "owned"
-                v.row_at("line", i, ui.Box { align: .Center, gap: 8.0, h: .Fixed(20.0) }) { mut v =>
+                v.row_at("line", i, ui.Box { align: .Center, gap: 8.0, h: .Fixed(24.0) }) { mut v =>
                     let mark: Glyph = match l.status { "owned" => .Done, "unknown" => .Info, _ => .Todo }
                     icon(mut v, "g", mark, if have { GREEN } else { FAINT }, 14.0)
+                    game_tile(mut v, s.icons, "i", l.icon, if l.kind == "achievements" { .Trophy } else { kind_glyph(l.kind) }, 22.0)
                     label(mut v, "k", event_kind(s, l.kind), 11.5, MUTED, F_TEXT)
                     cell(mut v, "n", l.name, .Fill, 12.5, if have { SOFT } else { 0xe2e2e6 }, F_TEXT)
                 }
@@ -372,7 +374,7 @@ priv fn draw_professions_view(s: State, mut v: ui.View<Msg>) {
                         let r = mp.recipes[i]
                         let st = row_style(mut v, false)
                         v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(50.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
-                            plain_tile(mut v, "g", .Scroll, 28.0)
+                            game_tile(mut v, s.icons, "g", r.icon, .Scroll, 32.0)
                             v.col("t", ui.Box { gap: 1.0 }) { mut v =>
                                 cell(mut v, "n", r.name, .Fill, 13.0, WHITE, F_MED)
                                 if !r.expansion.is_empty() { cell(mut v, "x", r.expansion, .Fill, 11.5, MUTED, F_TEXT) }
@@ -394,7 +396,7 @@ priv fn achievement_sheet(s: State, mut v: ui.View<Msg>, det: UiAchDetail) {
     v.col("detail", ui.Box { style: st, w: .Fixed(312.0), h: .Fill }) { mut v =>
         v.col("top", ui.Box { gap: 10.0, pad: ui.Insets { left: 18.0, right: 14.0, top: 14.0, bottom: 14.0 } }) { mut v =>
             v.row("h", ui.Box { align: .Center }) { mut v =>
-                icon_tile(mut v, "g", .Trophy, if det.earned { GREEN } else { ACCENT }, 36.0)
+                game_tile_or(mut v, s.icons, "g", kind_icon("achievements", det.id), .Trophy, if det.earned { GREEN } else { ACCENT }, 40.0)
                 v.space()
                 button(mut v, "close", .Some(.Close), "", .Ghost, .CloseAchDetail)
             }
@@ -456,7 +458,8 @@ priv fn draw_achievements_view(s: State, mut v: ui.View<Msg>) {
                     let a = mp.achRows[i]
                     let st = row_style(mut v, a.id == open)
                     v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(54.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
-                        icon(mut v, "g", if a.earned { .Done } else { .Todo }, if a.earned { GREEN } else { FAINT }, 17.0)
+                        game_tile(mut v, s.icons, "i", kind_icon("achievements", a.id), .Trophy, 34.0)
+                        if mp.achFilter == "all" { icon(mut v, "g", if a.earned { .Done } else { .Todo }, if a.earned { GREEN } else { FAINT }, 17.0) }
                         v.col("t", ui.Box { gap: 1.0 }) { mut v =>
                             cell(mut v, "n", a.name, .Fill, 13.0, WHITE, F_MED)
                             cell(mut v, "d", a.description, .Fill, 11.5, MUTED, F_TEXT)

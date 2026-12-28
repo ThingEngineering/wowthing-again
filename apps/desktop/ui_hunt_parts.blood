@@ -126,6 +126,33 @@ struct PickView {
     msg: Msg = .Idle
 }
 
+// An illusion on sale is its enchantment or the item teaching it, whose ids start far higher.
+fn gift_icon(kind: str, id: i64) -> str {
+    if kind == "illusions" && id > 20_000 { item_icon(id) } else { kind_icon(kind, id) }
+}
+
+// 0 is gold, items sit above one million, the rest are currencies.
+fn price_icon(id: i64) -> str { if id > 1_000_000 { item_icon(id - 1_000_000) } else { icon_of("currency", id) } }
+
+// The picture that stands for a finding: the reward itself whenever it is known.
+fn pick_icon(r: HuntReport, p: HuntPick) -> str {
+    let at = p.at.to_u64()
+    match p.part {
+        "set" => icon_of("class", r.sets[at].classId)
+        "token" => item_icon(r.tokens[at].itemId)
+        "offer" => {
+            let o = r.purses[at].offers[p.sub.to_u64()]
+            gift_icon(o.kind, o.id)
+        }
+        "chest" => chest_icon(r.chests[at])
+        _ => ""
+    }
+}
+
+fn chest_icon(c: HuntChest) -> str {
+    if c.gifts.is_empty() { "" } else { gift_icon(c.gifts[0].kind, c.gifts[0].id) }
+}
+
 fn slots_text(s: State, pieces: Vec<HuntPiece>) -> str {
     let names = Vec.new<str>()
     for p in pieces { if names.len() < 3 { names.push(slot_label(s, p.slot).lower()) } }
@@ -195,10 +222,11 @@ fn pick_view(s: State, r: HuntReport, p: HuntPick) -> PickView {
     }
 }
 
-fn pick_row(s: State, mut v: ui.View<Msg>, at: u64, p: PickView, wide: bool) {
+fn pick_row(s: State, mut v: ui.View<Msg>, at: u64, pick: HuntPick, wide: bool) {
+    let p = pick_view(s, s.cache.hunt.report, pick)
     let hover = v.style(ui.Style { radius: 10.0, hover_bg: .Some(rgb(INSET)) })
     v.row_at("pick", at, ui.Box { style: hover, align: .Center, gap: 12.0, h: .Fixed(54.0), pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-        icon_tile(mut v, "g", p.glyph, p.ink, 34.0)
+        game_tile_or(mut v, s.icons, "g", pick_icon(s.cache.hunt.report, pick), p.glyph, p.ink, 34.0)
         v.col("t", ui.Box { gap: 1.0 }) { mut v =>
             cell(mut v, "n", p.title, .Fill, 13.0, WHITE, F_MED)
             cell(mut v, "s", p.sub, .Fill, 12.0, MUTED, F_TEXT)
@@ -238,7 +266,7 @@ fn hunt_card(s: State, mut v: ui.View<Msg>, w: f32) {
             return
         }
         v.col("rows", ui.Box { h: .Fill, pad: ui.Insets.xy(8.0, 8.0) }) { mut v =>
-            for i in 0..std.num.min<u64>(4, r.picks.len()) { pick_row(s, mut v, i, pick_view(s, r, r.picks[i]), w >= 560.0) }
+            for i in 0..std.num.min<u64>(4, r.picks.len()) { pick_row(s, mut v, i, r.picks[i], w >= 560.0) }
         }
     }
 }

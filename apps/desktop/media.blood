@@ -150,5 +150,6 @@ fn media_cache_status(root: str) -> std.json.Value needs { std.sys.Fs } {
     out.push("files", jint(files))
     out.push("bytes", jint(bytes))
     out.push("byRegion", by_region.finish())
+    out.push("icons", jint(icon_cache_count(root)))
     out.finish()
 }

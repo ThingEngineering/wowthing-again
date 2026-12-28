@@ -36,6 +36,7 @@ struct State {
     char_tab: CharTab = .Overview
     settings: LocalSettings = LocalSettings {}
     cache: UiCache = UiCache {}
+    icons: IconStore = IconStore {}
     // In-app Battle.net OAuth & sync UI fields
     bnet_id_input: str = ""
     bnet_secret_input: str = ""

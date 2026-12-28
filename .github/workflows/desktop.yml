@@ -145,7 +145,7 @@ jobs:
           Copy-Item examples -Recurse -Destination dist/examples
           Copy-Item "$env:RUNNER_TEMP\toolchain\LICENSE" dist/BLOOD-LICENSE.txt
           Copy-Item assets/fonts/OFL.txt dist/INTER-LICENSE.txt
-          Copy-Item assets/LUCIDE-LICENSE.txt dist/
+          Copy-Item assets/LUCIDE-LICENSE.txt, assets/VP8-LICENSE.txt dist/
       - name: Build and verify Linux import and rendering
         if: runner.os == 'Linux'
         run: |
@@ -156,7 +156,7 @@ jobs:
           cp -r examples dist/
           cp "$RUNNER_TEMP/toolchain/LICENSE" dist/BLOOD-LICENSE.txt
           cp assets/fonts/OFL.txt dist/INTER-LICENSE.txt
-          cp assets/LUCIDE-LICENSE.txt dist/
+          cp assets/LUCIDE-LICENSE.txt assets/VP8-LICENSE.txt dist/
           curl -fsSL https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/LICENSE.MIT -o dist/WGPU-LICENSE.txt
           patchelf --set-rpath '$ORIGIN' dist/wowthing
           dist/wowthing --import examples/collector.lua

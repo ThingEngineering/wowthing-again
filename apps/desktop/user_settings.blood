@@ -16,6 +16,7 @@ struct LocalSettings {
     minCharSyncLevel: i64 = 70
     syncCharMaxAgeSecs: i64 = 3600
     syncMedia: bool = false
+    gameIcons: bool = true
     hideUnavailableCollections: bool = false
     hideFutureCollections: bool = false
     completionistMode: bool = false
@@ -111,6 +112,7 @@ fn update_local_setting(root: str, key: str, value: str) -> std.json.Value
             s.syncCharMaxAgeSecs = age
         }
         "syncMedia" => s.syncMedia = parse_bool_flag(value)?
+        "gameIcons" => s.gameIcons = parse_bool_flag(value)?
         "hideUnavailableCollections" => s.hideUnavailableCollections = parse_bool_flag(value)?
         "hideFutureCollections" => s.hideFutureCollections = parse_bool_flag(value)?
         "completionistMode" => s.completionistMode = parse_bool_flag(value)?

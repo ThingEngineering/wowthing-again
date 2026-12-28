@@ -1,0 +1,645 @@
+namespace wowthing
+
+// Decodes the game icons: one lossy WebP picture, that is a VP8 key frame (RFC 6386) in a RIFF
+// container. Everything else is refused and the caller keeps its vector glyph.
+
+const PICTURE_MAX_SIDE: u64 = 512
+// Rows and columns of the block being rebuilt, with its neighbours above and to the left.
+priv const WORK_ROW: u64 = 32
+
+struct Picture { w: u64, h: u64, rgba: Vec<u8> }
+
+// Boolean decoder over one partition. `span` is the coding range minus one.
+struct BitSource { data: Vec<u8>, at: u64 = 0, span: u32 = 254, bits: u32 = 0, count: u32 = 0, dry: bool = false }
+
+struct Vp8 {
+    w: u64
+    h: u64
+    cols: u64
+    rows: u64
+    head: BitSource
+    parts: Vec<BitSource> = []
+    odds: Vec<u8>
+    // Segments: quantizer and filter strength can differ per block.
+    segmented: bool = false
+    remap: bool = false
+    relative: bool = false
+    seg_odds: [u8; 3] = [255u8; 3]
+    seg_step: [i32; 4] = [0; 4]
+    seg_level: [i32; 4] = [0; 4]
+    segment: u64 = 0
+    // Per segment: luma, second-order luma and chroma steps, DC then AC.
+    steps: [i32; 24] = [0; 24]
+    plain_filter: bool = false
+    level: i32 = 0
+    sharp: i32 = 0
+    ref_shift: i32 = 0
+    mode_shift: i32 = 0
+    can_skip: bool = false
+    skip_odds: u8 = 0
+    // Neighbour state: 4x4 modes, then non-zero flags (4 luma, 2 + 2 chroma, 1 second-order).
+    up_modes: Vec<u8>
+    left_modes: [u8; 4] = [0u8; 4]
+    up_flags: Vec<u8>
+    left_flags: [u8; 9] = [0u8; 9]
+    modes: [u8; 16] = [0u8; 16]
+    coeff: Vec<i32>
+    work: Vec<u8>
+    luma: Vec<u8>
+    blue: Vec<u8>
+    red: Vec<u8>
+    // Per block: edge limit, interior limit, high-variance limit, inner edges on.
+    limits: Vec<i32>
+}
+
+priv fn take(mut s: BitSource, odds: u8) -> bool {
+    if s.count < 8 {
+        if s.at >= s.data.len() { s.dry = true; return false }
+        s.bits |= s.data[s.at].to_u32() << (8 - s.count)
+        s.at += 1
+        s.count += 8
+    }
+    let split = ((s.span * odds.to_u32()) >> 8) + 1
+    let hit = s.bits >= split << 8
+    if hit { s.span -= split; s.bits -= split << 8 } else { s.span = split - 1 }
+    while s.span < 127 {
+        s.span = s.span * 2 + 1
+        s.bits <<= 1
+        s.count -= 1
+    }
+    hit
+}
+
+priv fn take_uint(mut s: BitSource, width: u64) -> i32 {
+    let out: i32 = 0
+    for _ in 0..width { out = out * 2 + (if take(mut s, 128u8) { 1 } else { 0 }) }
+    out
+}
+
+priv fn take_signed(mut s: BitSource, width: u64) -> i32 {
+    if !take(mut s, 128u8) { return 0 }
+    let size = take_uint(mut s, width)
+    if take(mut s, 128u8) { -size } else { size }
+}
+
+priv fn clamp_i32(x: i32, low: i32, high: i32) -> i32 { if x < low { low } else if x > high { high } else { x } }
+priv fn to_byte(x: i32) -> u8 { clamp_i32(x, 0, 255).to_u8() }
+priv fn size_i32(x: i32) -> i32 { if x < 0 { -x } else { x } }
+
+priv fn le24(b: Vec<u8>, at: u64) -> u64 { b[at].to_u64() | (b[at + 1].to_u64() << 8) | (b[at + 2].to_u64() << 16) }
+
+// --- Headers ---
+
+priv fn read_segments(mut d: Vp8) {
+    d.segmented = take(mut d.head, 128u8)
+    if !d.segmented { return }
+    d.remap = take(mut d.head, 128u8)
+    if take(mut d.head, 128u8) {
+        d.relative = !take(mut d.head, 128u8)
+        for i in 0..4u64 { d.seg_step[i] = take_signed(mut d.head, 7) }
+        for i in 0..4u64 { d.seg_level[i] = take_signed(mut d.head, 6) }
+    }
+    if d.remap {
+        for i in 0..3u64 { d.seg_odds[i] = if take(mut d.head, 128u8) { take_uint(mut d.head, 8).to_u8() } else { 255u8 } }
+    }
+}
+
+priv fn read_filter(mut d: Vp8) {
+    d.plain_filter = take(mut d.head, 128u8)
+    d.level = take_uint(mut d.head, 6)
+    d.sharp = take_uint(mut d.head, 3)
+    if take(mut d.head, 128u8) && take(mut d.head, 128u8) {
+        // Only the first shift of each kind concerns a still picture.
+        for i in 0..4u64 { let x = take_signed(mut d.head, 6); if i == 0 { d.ref_shift = x } }
+        for i in 0..4u64 { let x = take_signed(mut d.head, 6); if i == 0 { d.mode_shift = x } }
+    }
+}
+
+priv fn read_steps(mut d: Vp8) {
+    let base = take_uint(mut d.head, 7)
+    let shift: [i32; 5] = [0; 5]
+    for i in 0..5u64 { shift[i] = take_signed(mut d.head, 4) }
+    for s in 0..4u64 {
+        let q = if !d.segmented { base } else if d.relative { base + d.seg_step[s] } else { d.seg_step[s] }
+        let at = s * 6
+        d.steps[at] = STEP_DC[clamp_i32(q + shift[0], 0, 127).to_u64()]
+        d.steps[at + 1] = STEP_AC[clamp_i32(q, 0, 127).to_u64()]
+        d.steps[at + 2] = STEP_DC[clamp_i32(q + shift[1], 0, 127).to_u64()] * 2
+        d.steps[at + 3] = std.num.max<i32>(STEP_AC[clamp_i32(q + shift[2], 0, 127).to_u64()] * 155 / 100, 8)
+        d.steps[at + 4] = STEP_DC[clamp_i32(q + shift[3], 0, 117).to_u64()]
+        d.steps[at + 5] = STEP_AC[clamp_i32(q + shift[4], 0, 127).to_u64()]
+    }
+}
+
+priv fn open_frame(bytes: Vec<u8>, from: u64, len: u64) -> Vp8 fails { ImportError } {
+    if len < 10 || from + len > bytes.len() { fail .Invalid }
+    let tag = le24(bytes, from)
+    // Bit 0 clear means a key frame.
+    if tag & 1 != 0 || bytes[from + 3] != 0x9Du8 || bytes[from + 4] != 0x01u8 || bytes[from + 5] != 0x2Au8 { fail .Invalid }
+    let w = (bytes[from + 6].to_u64() | (bytes[from + 7].to_u64() << 8)) & 0x3FFF
+    let h = (bytes[from + 8].to_u64() | (bytes[from + 9].to_u64() << 8)) & 0x3FFF
+    if w == 0 || h == 0 || w > PICTURE_MAX_SIDE || h > PICTURE_MAX_SIDE { fail .Invalid }
+    let first = tag >> 5
+    let end = from + len
+    let body = from + 10 + first
+    if body > end { fail .Invalid }
+    let cols = (w + 15) / 16
+    let rows = (h + 15) / 16
+    let d = Vp8 {
+        w, h, cols, rows,
+        head: BitSource { data: slice_bytes(bytes, from + 10, body) },
+        odds: Vec.with_capacity<u8>(1056),
+        up_modes: Vec.filled(cols * 4, 0u8), up_flags: Vec.filled(cols * 9, 0u8),
+        coeff: Vec.filled(400, 0i32), work: Vec.filled(26 * WORK_ROW, 0u8),
+        luma: Vec.filled(cols * rows * 256, 0u8),
+        blue: Vec.filled(cols * rows * 64, 0u8), red: Vec.filled(cols * rows * 64, 0u8),
+        limits: Vec.filled(cols * rows * 4, 0i32),
+    }
+    // Colour space and clamping hints do not matter here.
+    let _ = take_uint(mut d.head, 2)
+    read_segments(mut d)
+    read_filter(mut d)
+    let count = 1u64 << take_uint(mut d.head, 2).to_u64()
+    let at = body + 3 * (count - 1)
+    if at > end { fail .Invalid }
+    for i in 0..count {
+        let stop = if i + 1 == count { end } else { at + le24(bytes, body + 3 * i) }
+        if stop > end { fail .Invalid }
+        d.parts.push(BitSource { data: slice_bytes(bytes, at, stop) })
+        at = stop
+    }
+    read_steps(mut d)
+    let _ = take(mut d.head, 128u8)
+    for i in 0..1056u64 {
+        d.odds.push(if take(mut d.head, TOKEN_UPDATE[i]) { take_uint(mut d.head, 8).to_u8() } else { TOKEN_START[i] })
+    }
+    d.can_skip = take(mut d.head, 128u8)
+    if d.can_skip { d.skip_odds = take_uint(mut d.head, 8).to_u8() }
+    if d.head.dry { fail .Invalid }
+    move d
+}
+
+priv fn slice_bytes(bytes: Vec<u8>, from: u64, to: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(to - from)
+    for i in from..to { out.push(bytes[i]) }
+    move out
+}
+
+// --- Coefficients ---
+
+priv const BANDS: [u64; 17] = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0]
+priv const ZIGZAG: [u64; 16] = [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15]
+// Extra bits of the four largest token classes, zero-terminated.
+priv const LARGE: [u8; 48] = [
+    173, 148, 140, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    176, 155, 140, 135, 0, 0, 0, 0, 0, 0, 0, 0,
+    180, 157, 141, 134, 130, 0, 0, 0, 0, 0, 0, 0,
+    254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129, 0,
+]
+
+priv fn token_size(mut s: BitSource, odds: Vec<u8>, p: u64) -> i32 {
+    if !take(mut s, odds[p + 3]) {
+        if !take(mut s, odds[p + 4]) { return 2 }
+        return if take(mut s, odds[p + 5]) { 4 } else { 3 }
+    }
+    if !take(mut s, odds[p + 6]) {
+        if !take(mut s, odds[p + 7]) { return if take(mut s, 159u8) { 6 } else { 5 } }
+        let high = if take(mut s, 165u8) { 2 } else { 0 }
+        return 7 + high + (if take(mut s, 145u8) { 1 } else { 0 })
+    }
+    let high: u64 = if take(mut s, odds[p + 8]) { 1 } else { 0 }
+    let class = high * 2 + (if take(mut s, odds[p + 9 + high]) { 1u64 } else { 0u64 })
+    let extra: i32 = 0
+    for i in 0..12u64 {
+        let chance = LARGE[class * 12 + i]
+        if chance == 0 { break }
+        extra = extra * 2 + (if take(mut s, chance) { 1 } else { 0 })
+    }
+    extra + 3 + (8i32 << class.to_i32())
+}
+
+// Reads one 4x4 block and tells whether it holds anything.
+priv fn read_block(mut s: BitSource, odds: Vec<u8>, mut coeff: Vec<i32>, plane: u64, context: u8, start: u64, dc: i32, ac: i32, at: u64) -> u8 {
+    let n = start
+    let p = ((plane * 8 + BANDS[n]) * 3 + context.to_u64()) * 11
+    if !take(mut s, odds[p]) { return 0u8 }
+    while n < 16 {
+        n += 1
+        let next = (plane * 8 + BANDS[n]) * 33
+        if !take(mut s, odds[p + 1]) { p = next; continue }
+        let size: i32 = 1
+        if take(mut s, odds[p + 2]) {
+            size = token_size(mut s, odds, p)
+            p = next + 22
+        } else {
+            p = next + 11
+        }
+        let z = ZIGZAG[n - 1]
+        let value = size * (if z > 0 { ac } else { dc })
+        coeff[at + z] = if take(mut s, 128u8) { -value } else { value }
+        if n == 16 || !take(mut s, odds[p]) { break }
+    }
+    1u8
+}
+
+// Undoes the second-order transform: its output is the DC of the 16 luma blocks.
+priv fn spread_dc(mut c: Vec<i32>) {
+    let m: [i32; 16] = [0; 16]
+    for i in 0..4u64 {
+        let a0 = c[384 + i] + c[396 + i]
+        let a1 = c[388 + i] + c[392 + i]
+        let a2 = c[388 + i] - c[392 + i]
+        let a3 = c[384 + i] - c[396 + i]
+        m[i] = a0 + a1
+        m[8 + i] = a0 - a1
+        m[4 + i] = a3 + a2
+        m[12 + i] = a3 - a2
+    }
+    for i in 0..4u64 {
+        let k = i * 4
+        let a0 = m[k] + 3 + m[k + 3]
+        let a1 = m[k + 1] + m[k + 2]
+        let a2 = m[k + 1] - m[k + 2]
+        let a3 = m[k] + 3 - m[k + 3]
+        c[i * 64] = (a0 + a1) >> 3
+        c[i * 64 + 16] = (a3 + a2) >> 3
+        c[i * 64 + 32] = (a0 - a1) >> 3
+        c[i * 64 + 48] = (a3 - a2) >> 3
+    }
+}
+
+// Fills the coefficients of one macroblock; true when all of them are zero.
+priv fn read_coeffs(mut d: Vp8, col: u64, row: u64, whole: bool) -> bool {
+    let k = row % d.parts.len()
+    let q = d.segment * 6
+    let up = col * 9
+    let plane: u64 = 3
+    let start: u64 = 0
+    let any = false
+    if whole {
+        let flag = read_block(mut d.parts[k], d.odds, mut d.coeff, 1, d.left_flags[8] + d.up_flags[up + 8], 0, d.steps[q + 2], d.steps[q + 3], 384)
+        d.left_flags[8] = flag
+        d.up_flags[up + 8] = flag
+        if flag > 0 { any = true; spread_dc(mut d.coeff) }
+        plane = 0
+        start = 1
+    }
+    for n in 0..24u64 {
+        // Luma is a 4x4 grid, then each chroma plane is a 2x2 one.
+        let chroma = n >= 16
+        let x = if chroma { 4 + (n - 16) / 4 * 2 + n % 2 } else { n % 4 }
+        let y = if chroma { 4 + (n - 16) / 4 * 2 + n % 4 / 2 } else { n / 4 }
+        let context = d.left_flags[y] + d.up_flags[up + x]
+        let flag = if chroma { read_block(mut d.parts[k], d.odds, mut d.coeff, 2, context, 0, d.steps[q + 4], d.steps[q + 5], n * 16) }
+            else { read_block(mut d.parts[k], d.odds, mut d.coeff, plane, context, start, d.steps[q], d.steps[q + 1], n * 16) }
+        d.left_flags[y] = flag
+        d.up_flags[up + x] = flag
+        if flag > 0 { any = true }
+    }
+    !any
+}
+
+// A damaged file can carry values far past the valid range, hence 64 bits.
+priv fn part(x: i32, k: i64) -> i32 { ((x.to_i64() * k) >> 16).to_i32() }
+
+// Adds the residual of one block to the prediction already in `work`.
+priv fn add_residual(mut work: Vec<u8>, coeff: Vec<i32>, from: u64, at: u64) {
+    let m: [i32; 16] = [0; 16]
+    let blank = for i in 0..16u64 { if coeff[from + i] != 0 { break false } } else { true }
+    if blank { return }
+    for i in 0..4u64 {
+        let c0 = coeff[from + i]
+        let c1 = coeff[from + 4 + i]
+        let c2 = coeff[from + 8 + i]
+        let c3 = coeff[from + 12 + i]
+        let c = part(c1, 35468) - part(c3, 85627)
+        let e = part(c1, 85627) + part(c3, 35468)
+        m[i * 4] = c0 + c2 + e
+        m[i * 4 + 1] = c0 - c2 + c
+        m[i * 4 + 2] = c0 - c2 - c
+        m[i * 4 + 3] = c0 + c2 - e
+    }
+    for j in 0..4u64 {
+        let a = m[j] + 4 + m[8 + j]
+        let b = m[j] + 4 - m[8 + j]
+        let c = part(m[4 + j], 35468) - part(m[12 + j], 85627)
+        let e = part(m[4 + j], 85627) + part(m[12 + j], 35468)
+        let p = at + j * WORK_ROW
+        work[p] = to_byte(work[p].to_i32() + ((a + e) >> 3))
+        work[p + 1] = to_byte(work[p + 1].to_i32() + ((b + c) >> 3))
+        work[p + 2] = to_byte(work[p + 2].to_i32() + ((b - c) >> 3))
+        work[p + 3] = to_byte(work[p + 3].to_i32() + ((a - e) >> 3))
+    }
+}
+
+// --- Prediction ---
+
+// Modes, in the order of MODE_ODDS: DC, TrueMotion, vertical, horizontal, then six diagonals.
+priv fn read_small_mode(mut s: BitSource, above: u8, left: u8) -> u8 {
+    let p = (above.to_u64() * 10 + left.to_u64()) * 9
+    if !take(mut s, MODE_ODDS[p]) { return 0u8 }
+    if !take(mut s, MODE_ODDS[p + 1]) { return 1u8 }
+    if !take(mut s, MODE_ODDS[p + 2]) { return 2u8 }
+    if !take(mut s, MODE_ODDS[p + 3]) {
+        if !take(mut s, MODE_ODDS[p + 4]) { return 3u8 }
+        return if take(mut s, MODE_ODDS[p + 5]) { 5u8 } else { 4u8 }
+    }
+    if !take(mut s, MODE_ODDS[p + 6]) { return 6u8 }
+    if !take(mut s, MODE_ODDS[p + 7]) { return 7u8 }
+    if take(mut s, MODE_ODDS[p + 8]) { 9u8 } else { 8u8 }
+}
+
+priv fn mean2(e: [i32; 15], i: u64) -> i32 { (e[i] + e[i + 1] + 1) >> 1 }
+priv fn mean3(e: [i32; 15], i: u64) -> i32 { (e[i - 1] + 2 * e[i] + e[i + 1] + 2) >> 2 }
+
+// Predicts one 4x4 block whose top-left sample is at `at`.
+priv fn predict_small(mut work: Vec<u8>, at: u64, mode: u8) {
+    // The edge, from the bottom of the left side to the far right of the top one, ends doubled.
+    let e: [i32; 15] = [0; 15]
+    for i in 0..4u64 { e[4 - i] = work[at + i * WORK_ROW - 1].to_i32() }
+    for i in 0..9u64 { e[5 + i] = work[at - WORK_ROW + i - 1].to_i32() }
+    e[0] = e[1]
+    e[14] = e[13]
+    let dc: i32 = 4
+    for i in 0..4u64 { dc += e[1 + i] + e[6 + i] }
+    for y in 0..4u64 {
+        for x in 0..4u64 {
+            let value = match mode {
+                0 => dc >> 3
+                1 => clamp_i32(e[4 - y] + e[6 + x] - e[5], 0, 255)
+                2 => mean3(e, 6 + x)
+                3 => mean3(e, 4 - y)
+                4 => mean3(e, 5 + x - y)
+                5 => match y {
+                    0 => mean2(e, 5 + x)
+                    1 => mean3(e, 5 + x)
+                    2 => if x == 0 { mean3(e, 4) } else { mean2(e, 4 + x) }
+                    _ => if x == 0 { mean3(e, 3) } else { mean3(e, 4 + x) }
+                }
+                6 => mean3(e, 7 + x + y)
+                7 => match y {
+                    0 => mean2(e, 6 + x)
+                    1 => mean3(e, 7 + x)
+                    2 => if x < 3 { mean2(e, 7 + x) } else { mean3(e, 11) }
+                    _ => if x < 3 { mean3(e, 8 + x) } else { mean3(e, 12) }
+                }
+                8 => match x {
+                    0 => mean2(e, 4 - y)
+                    1 => mean3(e, 5 - y)
+                    2 => if y == 0 { mean3(e, 6) } else { mean2(e, 5 - y) }
+                    _ => if y == 0 { mean3(e, 7) } else { mean3(e, 6 - y) }
+                }
+                _ => {
+                    let k = x + 2 * y
+                    if k > 5 { e[1] } else if k % 2 == 0 { mean2(e, 3 - k / 2) } else { mean3(e, 3 - k / 2) }
+                }
+            }
+            work[at + y * WORK_ROW + x] = value.to_u8()
+        }
+    }
+}
+
+// Predicts a whole luma (16) or chroma (8) block. Missing neighbours only change the DC mode.
+priv fn predict_large(mut work: Vec<u8>, at: u64, side: u64, mode: u8, has_up: bool, has_left: bool) {
+    let sum: i32 = 0
+    if has_up { for i in 0..side { sum += work[at - WORK_ROW + i].to_i32() } }
+    if has_left { for i in 0..side { sum += work[at + i * WORK_ROW - 1].to_i32() } }
+    let n = side.to_i32()
+    let dc = if has_up && has_left { (sum + n) / (2 * n) } else if has_up || has_left { (sum + n / 2) / n } else { 128 }
+    let corner = work[at - WORK_ROW - 1].to_i32()
+    for y in 0..side {
+        let p = at + y * WORK_ROW
+        let left = work[p - 1].to_i32()
+        for x in 0..side {
+            work[p + x] = match mode {
+                0 => dc.to_u8()
+                1 => to_byte(left + work[at - WORK_ROW + x].to_i32() - corner)
+                2 => work[at - WORK_ROW + x]
+                _ => left.to_u8()
+            }
+        }
+    }
+}
+
+// Copies the samples around a macroblock into `work`; outside the picture they are constants.
+priv fn load_edges(mut d: Vp8, col: u64, row: u64) {
+    for y in 0..26u64 {
+        let p = y * WORK_ROW
+        d.work[p + 7] = if col == 0 { 129u8 } else if y < 17 { d.work[p + 23] } else { d.work[p + 15] }
+        if y >= 17 { d.work[p + 23] = if col == 0 { 129u8 } else { d.work[p + 31] } }
+    }
+    let chroma = 17 * WORK_ROW
+    if row == 0 {
+        for x in 7..28u64 { d.work[x] = 127u8 }
+        for x in 7..16u64 { d.work[chroma + x] = 127u8; d.work[chroma + 16 + x] = 127u8 }
+    } else {
+        let above = (16 * row - 1) * d.cols * 16 + 16 * col
+        for i in 0..20u64 { d.work[8 + i] = d.luma[above + (if i > 15 && col + 1 == d.cols { 15u64 } else { i })] }
+        let beside = (8 * row - 1) * d.cols * 8 + 8 * col
+        for i in 0..8u64 {
+            d.work[chroma + 8 + i] = d.blue[beside + i]
+            d.work[chroma + 24 + i] = d.red[beside + i]
+        }
+    }
+    // The lower rows of 4x4 blocks reuse the samples above and to the right of the macroblock.
+    for y in 1..4u64 { for x in 24..28u64 { d.work[y * 4 * WORK_ROW + x] = d.work[x] } }
+}
+
+priv fn build_block(mut d: Vp8, col: u64, row: u64) {
+    if d.remap {
+        let high = take(mut d.head, d.seg_odds[0])
+        let low = take(mut d.head, d.seg_odds[if high { 2u64 } else { 1u64 }])
+        d.segment = (if high { 2u64 } else { 0u64 }) + (if low { 1u64 } else { 0u64 })
+    }
+    let skip = d.can_skip && take(mut d.head, d.skip_odds)
+    for i in 0..400u64 { d.coeff[i] = 0 }
+    load_edges(mut d, col, row)
+    let whole = take(mut d.head, 145u8)
+    let mode: u8 = 0
+    if whole {
+        mode = if take(mut d.head, 156u8) { if take(mut d.head, 128u8) { 1u8 } else { 3u8 } } else if take(mut d.head, 163u8) { 2u8 } else { 0u8 }
+        for i in 0..4u64 { d.up_modes[col * 4 + i] = mode; d.left_modes[i] = mode }
+    } else {
+        for n in 0..16u64 {
+            let small = read_small_mode(mut d.head, d.up_modes[col * 4 + n % 4], d.left_modes[n / 4])
+            d.modes[n] = small
+            d.up_modes[col * 4 + n % 4] = small
+            d.left_modes[n / 4] = small
+        }
+    }
+    let tint: u8 = if !take(mut d.head, 142u8) { 0u8 } else if !take(mut d.head, 114u8) { 2u8 } else if take(mut d.head, 183u8) { 1u8 } else { 3u8 }
+    let empty = true
+    if skip {
+        // The second-order flag survives a skipped block that has no such transform.
+        for i in 0..8u64 { d.left_flags[i] = 0u8; d.up_flags[col * 9 + i] = 0u8 }
+        if whole { d.left_flags[8] = 0u8; d.up_flags[col * 9 + 8] = 0u8 }
+    } else {
+        empty = read_coeffs(mut d, col, row, whole)
+    }
+    let origin = WORK_ROW + 8
+    if whole { predict_large(mut d.work, origin, 16, mode, row > 0, col > 0) }
+    for n in 0..16u64 {
+        let at = origin + n / 4 * 4 * WORK_ROW + n % 4 * 4
+        if !whole { predict_small(mut d.work, at, d.modes[n]) }
+        if !empty { add_residual(mut d.work, d.coeff, n * 16, at) }
+    }
+    for plane in 0..2u64 {
+        let at = 18 * WORK_ROW + 8 + plane * 16
+        predict_large(mut d.work, at, 8, tint, row > 0, col > 0)
+        if !empty { for n in 0..4u64 { add_residual(mut d.work, d.coeff, (16 + plane * 4 + n) * 16, at + n / 2 * 4 * WORK_ROW + n % 2 * 4) } }
+    }
+    for y in 0..16u64 {
+        let to = (row * 16 + y) * d.cols * 16 + col * 16
+        for x in 0..16u64 { d.luma[to + x] = d.work[origin + y * WORK_ROW + x] }
+    }
+    for y in 0..8u64 {
+        let to = (row * 8 + y) * d.cols * 8 + col * 8
+        for x in 0..8u64 {
+            d.blue[to + x] = d.work[(18 + y) * WORK_ROW + 8 + x]
+            d.red[to + x] = d.work[(18 + y) * WORK_ROW + 24 + x]
+        }
+    }
+    set_limits(mut d, row * d.cols + col, whole, empty)
+}
+
+// --- Loop filter ---
+
+priv fn set_limits(mut d: Vp8, block: u64, whole: bool, empty: bool) {
+    let level = if !d.segmented { d.level } else { d.seg_level[d.segment] + (if d.relative { d.level } else { 0 }) }
+    level += d.ref_shift + (if whole { 0 } else { d.mode_shift })
+    if level <= 0 { return }
+    level = std.num.min<i32>(level, 63)
+    let inner = level
+    if d.sharp > 0 { inner = std.num.min<i32>(inner >> (if d.sharp > 4 { 2 } else { 1 }), 9 - d.sharp) }
+    inner = std.num.max<i32>(inner, 1)
+    let at = block * 4
+    d.limits[at] = 2 * level + inner
+    d.limits[at + 1] = inner
+    d.limits[at + 2] = if level < 15 { 0 } else if level < 40 { 1 } else { 2 }
+    d.limits[at + 3] = if whole && empty { 0 } else { 1 }
+}
+
+// Smooths `n` samples along an edge at `at`; `across` steps over the edge, `along` follows it.
+priv fn smooth(mut px: Vec<u8>, n: u64, limit: i32, inner: i32, busy: i32, at: u64, along: u64, across: u64, plain: bool, outer: bool) {
+    for i in 0..n {
+        let q = at + i * along
+        let p1 = px[q - 2 * across].to_i32()
+        let p0 = px[q - across].to_i32()
+        let q0 = px[q].to_i32()
+        let q1 = px[q + across].to_i32()
+        if size_i32(p0 - q0) * 2 + (size_i32(p1 - q1) >> 1) > limit { continue }
+        let rough = plain
+        if !plain {
+            let p3 = px[q - 4 * across].to_i32()
+            let p2 = px[q - 3 * across].to_i32()
+            let q2 = px[q + 2 * across].to_i32()
+            let q3 = px[q + 3 * across].to_i32()
+            if size_i32(p3 - p2) > inner || size_i32(p2 - p1) > inner || size_i32(p1 - p0) > inner
+                || size_i32(q1 - q0) > inner || size_i32(q2 - q1) > inner || size_i32(q3 - q2) > inner { continue }
+            rough = size_i32(p1 - p0) > busy || size_i32(q1 - q0) > busy
+            if !rough && outer {
+                let a = clamp_i32(3 * (q0 - p0) + clamp_i32(p1 - q1, -128, 127), -128, 127)
+                let a1 = (27 * a + 63) >> 7
+                let a2 = (18 * a + 63) >> 7
+                let a3 = (9 * a + 63) >> 7
+                px[q - 3 * across] = to_byte(p2 + a3)
+                px[q - 2 * across] = to_byte(p1 + a2)
+                px[q - across] = to_byte(p0 + a1)
+                px[q] = to_byte(q0 - a1)
+                px[q + across] = to_byte(q1 - a2)
+                px[q + 2 * across] = to_byte(q2 - a3)
+                continue
+            }
+        }
+        let a = 3 * (q0 - p0) + (if rough { clamp_i32(p1 - q1, -128, 127) } else { 0 })
+        let a1 = clamp_i32((a + 4) >> 3, -16, 15)
+        let a2 = clamp_i32((a + 3) >> 3, -16, 15)
+        px[q - across] = to_byte(p0 + a2)
+        px[q] = to_byte(q0 - a1)
+        if !rough {
+            let a3 = (a1 + 1) >> 1
+            px[q - 2 * across] = to_byte(p1 + a3)
+            px[q + across] = to_byte(q1 - a3)
+        }
+    }
+}
+
+priv fn smooth_plane(mut px: Vec<u8>, cols: u64, limits: Vec<i32>, block: u64, side: u64, plain: bool) {
+    let row = block / cols
+    let col = block % cols
+    let wide = cols * side
+    let at = (row * wide + col) * side
+    let limit = limits[block * 4]
+    let inner = limits[block * 4 + 1]
+    let busy = limits[block * 4 + 2]
+    let split = limits[block * 4 + 3] > 0
+    if col > 0 { smooth(mut px, side, limit + 4, inner, busy, at, wide, 1, plain, true) }
+    if split { for i in 1..side / 4 { smooth(mut px, side, limit, inner, busy, at + i * 4, wide, 1, plain, false) } }
+    if row > 0 { smooth(mut px, side, limit + 4, inner, busy, at, 1, wide, plain, true) }
+    if split { for i in 1..side / 4 { smooth(mut px, side, limit, inner, busy, at + i * 4 * wide, 1, wide, plain, false) } }
+}
+
+// --- Colour ---
+
+priv fn colour(x: i32) -> u8 { to_byte(x >> 6) }
+
+priv fn put_pixel(mut out: Vec<u8>, luma: u8, u: i32, v: i32) {
+    let y = (luma.to_i32() * 19077) >> 8
+    out.push(colour(y + ((v * 26149) >> 8) - 14234))
+    out.push(colour(y - ((u * 6419) >> 8) - ((v * 13320) >> 8) + 8708))
+    out.push(colour(y + ((u * 33050) >> 8) - 17685))
+    out.push(255u8)
+}
+
+// Chroma between its half-resolution samples: 9/16 of the nearest, 3/16, 3/16 and 1/16.
+priv fn chroma_at(px: Vec<u8>, wide: u64, w: u64, h: u64, x: u64, y: u64) -> i32 {
+    let near_x = x / 2
+    let near_y = y / 2
+    let far_x = if x % 2 == 0 { if x == 0 { 0u64 } else { near_x - 1 } } else if x + 1 == w { near_x } else { near_x + 1 }
+    let far_y = if y % 2 == 0 { if y == 0 { 0u64 } else { near_y - 1 } } else if y + 1 == h { near_y } else { near_y + 1 }
+    let a = px[near_y * wide + near_x].to_i32()
+    let b = px[near_y * wide + far_x].to_i32()
+    let c = px[far_y * wide + near_x].to_i32()
+    let e = px[far_y * wide + far_x].to_i32()
+    // Same rounding as the reference decoder.
+    if near_x == far_x { return (3 * a + c + 2) >> 2 }
+    (((a + b + c + e + 8 + 2 * (b + c)) >> 3) + a) >> 1
+}
+
+// Finds the picture in the container; an alpha layer next to it is ignored.
+fn decode_webp(bytes: Vec<u8>) -> Picture fails { ImportError } {
+    if detect_image_ext(bytes) != "webp" { fail .Invalid }
+    let at: u64 = 12
+    while at + 8 <= bytes.len() {
+        let size = le24(bytes, at + 4) | (bytes[at + 7].to_u64() << 24)
+        if bytes[at] == 'V' && bytes[at + 1] == 'P' && bytes[at + 2] == '8' && bytes[at + 3] == ' ' {
+            let d = open_frame(bytes, at + 8, size)?
+            for row in 0..d.rows {
+                for i in 0..4u64 { d.left_modes[i] = 0u8 }
+                for i in 0..9u64 { d.left_flags[i] = 0u8 }
+                for col in 0..d.cols { build_block(mut d, col, row) }
+            }
+            for p in d.parts { if p.dry { fail .Invalid } }
+            if d.head.dry { fail .Invalid }
+            if d.level > 0 {
+                for block in 0..d.cols * d.rows {
+                    if d.limits[block * 4] == 0 { continue }
+                    smooth_plane(mut d.luma, d.cols, d.limits, block, 16, d.plain_filter)
+                    if d.plain_filter { continue }
+                    smooth_plane(mut d.blue, d.cols, d.limits, block, 8, false)
+                    smooth_plane(mut d.red, d.cols, d.limits, block, 8, false)
+                }
+            }
+            let rgba = Vec.with_capacity<u8>(d.w * d.h * 4)
+            let wide = d.cols * 8
+            for y in 0..d.h {
+                for x in 0..d.w {
+                    put_pixel(mut rgba, d.luma[y * d.cols * 16 + x], chroma_at(d.blue, wide, d.w, d.h, x, y), chroma_at(d.red, wide, d.w, d.h, x, y))
+                }
+            }
+            return Picture { w: d.w, h: d.h, rgba: move rgba }
+        }
+        at += 8 + size + size % 2
+    }
+    fail .Invalid
+}

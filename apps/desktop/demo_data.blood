@@ -13,18 +13,31 @@ priv fn demo_card(key: str, en: str, fr: str, owned: i64, total: i64, page: Page
 // An assault two days from its end, half collected.
 priv fn demo_event(s: State) -> UiWorldEvent {
     let out = UiWorldEvent { key: "maw-assault-night-fae", startsAt: s.now - 116000, endsAt: s.now + 186400, owned: 4, total: 9 }
-    for (kind, en, fr, have) in [
-        ("appearances", "Shaded Skull Shoulderguards", "Garde-épaules du crâne ombreux", false),
-        ("pets", "Infused Etherwyrm", "Wyrm d’éther imprégné", true),
-        ("mounts", "Legsplitter War Harness", "Harnais de guerre tranche-pattes", false),
-        ("pets", "Invasive Buzzer", "Bourdonneuse invasive", true),
-        ("unlocks", "Hippo Soul", "Âme de potamodonte", false),
-        ("appearances", "Death’s Advance Battlefield Drape", "Drapé de guerre de l’Avancée de la mort", true),
-        ("achievements", "Jailer’s Personal Stash", "La réserve personnelle du Geôlier", true),
-        ("achievements", "Rooting Out the Evil", "Détruire le mal à la racine", false),
-        ("achievements", "Krrprripripkraak’s Heroes", "Les héros de Krrprripripkraak", false),
-    ] { out.lines.push(UiEventLine { kind: kind.clone(), name: tr(s, en, fr), status: if have { "owned" } else { "missing" } }) }
+    for (kind, en, fr, icon, have) in [
+        ("appearances", "Shaded Skull Shoulderguards", "Garde-épaules du crâne ombreux", "item/187251", false),
+        ("pets", "Infused Etherwyrm", "Wyrm d’éther imprégné", "npc/179025", true),
+        ("mounts", "Legsplitter War Harness", "Harnais de guerre tranche-pattes", "spell/352441", false),
+        ("pets", "Invasive Buzzer", "Bourdonneuse invasive", "npc/179180", true),
+        ("unlocks", "Hippo Soul", "Âme de potamodonte", "item/185052", false),
+        ("appearances", "Death’s Advance Battlefield Drape", "Drapé de guerre de l’Avancée de la mort", "item/187410", true),
+        ("achievements", "Jailer’s Personal Stash", "La réserve personnelle du Geôlier", "achievement/15001", true),
+        ("achievements", "Rooting Out the Evil", "Détruire le mal à la racine", "achievement/15000", false),
+        ("achievements", "Krrprripripkraak’s Heroes", "Les héros de Krrprripripkraak", "achievement/15037", false),
+    ] { out.lines.push(UiEventLine { kind: kind.clone(), icon: icon.clone(), name: tr(s, en, fr), status: if have { "owned" } else { "missing" } }) }
     move out
+}
+
+// Names the image server gives the demo's mounts, pets and decor: --demo runs without a catalog.
+fn demo_icon_book() -> IconBook {
+    let book = IconBook { ready: true }
+    for (id, spell) in [
+        (185i64, 41252i64), (213i64, 46628i64), (237i64, 54753i64), (246i64, 59567i64), (248i64, 59569i64), (249i64, 59570i64),
+        (264i64, 59996i64), (278i64, 61294i64), (280i64, 61425i64), (286i64, 61465i64), (304i64, 63796i64), (349i64, 69395i64),
+        (363i64, 72286i64), (944i64, 242882i64), (2535i64, 1228865i64), (2935i64, 1282936i64),
+    ] { book.mounts.insert(id, spell) }
+    for (id, creature) in [(335i64, 54487i64), (1938i64, 113855i64), (3287i64, 189111i64), (3528i64, 204286i64)] { book.pets.insert(id, creature) }
+    book.decor.insert(1, 245282)
+    move book
 }
 
 fn demo_everything(s: State) -> UiEverythingData {
@@ -112,9 +125,10 @@ fn demo_detail(s: State, guid: str) -> UiCharDetail {
     let names = ["Dawnwoven Hood", "Sunstrand Locket", "Dawnwoven Mantle", "Cloak of Quiet Tides", "Dawnwoven Robe",
         "Lightbound Cuffs", "Dawnwoven Gloves", "Cord of the Spire", "Dawnwoven Leggings", "Treads of the Isles",
         "Seal of the Wayfinder", "Band of Still Water", "Emberglass Prism", "Harbinger’s Hourglass", "Staff of Morning Light"]
+    let looks = [16914i64, 42793, 16917, 3475, 16916, 16918, 16913, 16818, 16915, 16912, 17110, 5007, 12048, 28034, 873]
     for i in 0..slots.len() {
         out.gear.push(UiGearRow {
-            slot: slots[i].clone(), itemId: 230000 + i.to_i64(), name: names[i].clone(),
+            slot: slots[i].clone(), itemId: looks[i], name: names[i].clone(),
             ilvl: ilvl - 6 + (i * 5 % 13).to_i64(), quality: if i % 5 == 4 { 5 } else { 4 },
         })
     }
@@ -237,26 +251,24 @@ fn demo_collections(s: State) -> UiCollectionsData {
         UiCatSummary { slug: "tww", name: "The War Within", owned: 101, total: 196 },
     ]
     let needle = out.search.trim().lower()
-    let id: i64 = 0
-    for (en, fr, group, have) in [
-        ("Invincible’s Reins", "Rênes d’Invincible", "Icecrown Citadel", false),
-        ("Mimiron’s Head", "Tête de Mimiron", "Ulduar", false),
-        ("Blue Proto-Drake", "Proto-drake bleu", "Utgarde Pinnacle", true),
-        ("Onyxian Drake", "Drake onyxien", "Onyxia’s Lair", false),
-        ("Azure Drake", "Drake azur", "The Eye of Eternity", true),
-        ("Green Proto-Drake", "Proto-drake vert", "The Oracles", true),
-        ("Grand Black War Mammoth", "Grand mammouth de guerre noir", "Vault of Archavon", false),
-        ("White Polar Bear", "Ours polaire blanc", "Brunnhildar", true),
-        ("Bronze Drake", "Drake de bronze", "Culling of Stratholme", true),
-        ("Raven Lord", "Seigneur corbeau", "Sethekk Halls", false),
-        ("Swift White Hawkstrider", "Faucon-pérégrin blanc rapide", "Magisters' Terrace", false),
-        ("Red Drake", "Drake rouge", "Wyrmrest Temple", true),
+    for (id, en, fr, group, have) in [
+        (363i64, "Invincible’s Reins", "Rênes d’Invincible", "Icecrown Citadel", false),
+        (304i64, "Mimiron’s Head", "Tête de Mimiron", "Ulduar", false),
+        (264i64, "Blue Proto-Drake", "Proto-drake bleu", "Utgarde Pinnacle", true),
+        (349i64, "Onyxian Drake", "Drake onyxien", "Onyxia’s Lair", false),
+        (246i64, "Azure Drake", "Drake azur", "The Eye of Eternity", true),
+        (278i64, "Green Proto-Drake", "Proto-drake vert", "The Oracles", true),
+        (286i64, "Grand Black War Mammoth", "Grand mammouth de guerre noir", "Vault of Archavon", false),
+        (237i64, "White Polar Bear", "Ours polaire blanc", "Brunnhildar", true),
+        (248i64, "Bronze Drake", "Drake de bronze", "Culling of Stratholme", true),
+        (185i64, "Raven Lord", "Seigneur corbeau", "Sethekk Halls", false),
+        (213i64, "Swift White Hawkstrider", "Faucon-pérégrin blanc rapide", "Magisters' Terrace", false),
+        (249i64, "Red Drake", "Drake rouge", "Wyrmrest Temple", true),
     ] {
-        id += 1
         let name = tr(s, en, fr)
         if (out.filter == "missing" && have) || (out.filter == "owned" && !have) { continue }
         if !needle.is_empty() && !name.lower().contains(needle) { continue }
-        out.entries.push(UiCollectionEntry { id, name: move name, group: group.clone(), status: if have { "owned" } else { "missing" } })
+        out.entries.push(UiCollectionEntry { id, icon: kind_icon("mounts", id), name: move name, group: group.clone(), status: if have { "owned" } else { "missing" } })
     }
     out.totalFiltered = out.entries.len()
     move out
@@ -275,19 +287,19 @@ fn demo_world(s: State) -> UiWorldData {
         }
         out.events = [demo_event(s)]
         let needle = out.search.trim().lower()
-        for (en, fr, zone_en, zone_fr, loot_en, loot_fr, left, have) in [
-            ("The Smiths’ Rest", "Le repos des forgerons", "The Coiled Isle", "Île Annelée", "Skytalon Cape", "Cape de serre-du-ciel", 188000i64, false),
-            ("Residual Corruption", "Corruption rémanente", "Voidstorm", "Tempête du Vide", "Ice-Lacquered Gloves", "Gants laqués de glace", 5400i64, false),
-            ("Elemental Dominance", "Domination élémentaire", "Harandar", "Harandar", "Warmonger’s Leggings", "Jambières du belliciste", 23900i64, false),
-            ("A Helping Hand", "Un coup de main", "Eversong Woods", "Bois des Chants éternels", "Gold", "Or", 61000i64, true),
-            ("Cargo Astray", "Cargaison égarée", "Undermine", "Terremine", "Salvager’s Shoulders", "Épaulières de récupérateur", 97000i64, false),
-            ("Stone Fiends", "Démons de pierre", "Revendreth", "Revendreth", "Stone-Steeped Sabatons", "Solerets imprégnés de pierre", 143000i64, false),
+        for (en, fr, zone_en, zone_fr, loot_en, loot_fr, icon, left, have) in [
+            ("The Smiths’ Rest", "Le repos des forgerons", "The Coiled Isle", "Île Annelée", "Skytalon Cape", "Cape de serre-du-ciel", 3475i64, 188000i64, false),
+            ("Residual Corruption", "Corruption rémanente", "Voidstorm", "Tempête du Vide", "Ice-Lacquered Gloves", "Gants laqués de glace", 16913i64, 5400i64, false),
+            ("Elemental Dominance", "Domination élémentaire", "Harandar", "Harandar", "Warmonger’s Leggings", "Jambières du belliciste", 206814i64, 23900i64, false),
+            ("A Helping Hand", "Un coup de main", "Eversong Woods", "Bois des Chants éternels", "Gold", "Or", 0i64, 61000i64, true),
+            ("Cargo Astray", "Cargaison égarée", "Undermine", "Terremine", "Salvager’s Shoulders", "Épaulières de récupérateur", 32264i64, 97000i64, false),
+            ("Stone Fiends", "Démons de pierre", "Revendreth", "Revendreth", "Stone-Steeped Sabatons", "Solerets imprégnés de pierre", 37962i64, 143000i64, false),
         ] {
             let name = tr(s, en, fr)
             let place = tr(s, zone_en, zone_fr)
             if now.filter == "missing" && have { continue }
             if !needle.is_empty() && !name.lower().contains(needle) && !place.lower().contains(needle) { continue }
-            out.entries.push(UiWorldEntry { name: move name, sub: tr(s, loot_en, loot_fr), status: if have { "owned" } else { "missing" }, place: move place, endsAt: s.now + left })
+            out.entries.push(UiWorldEntry { name: move name, icon: item_icon(icon), sub: tr(s, loot_en, loot_fr), status: if have { "owned" } else { "missing" }, place: move place, endsAt: s.now + left })
         }
         out.totalFiltered = out.entries.len()
         return out
@@ -299,14 +311,14 @@ fn demo_world(s: State) -> UiWorldData {
             UiCatSummary { slug: "saron", name: "Pit of Saron", owned: 64, total: 64 },
         ]
     }
-    for (name, sub, have, note) in [
-        ("Emberglass Prism", "Trinket", false, "639"), ("Cord of the Spire", "Waist", true, "636"),
-        ("Staff of Morning Light", "Staff", false, "642"), ("Seal of the Wayfinder", "Finger", false, "639"),
-        ("Treads of the Isles", "Feet", true, "636"), ("Cloak of Quiet Tides", "Back", false, "639"),
+    for (id, name, sub, have, note) in [
+        (12048i64, "Emberglass Prism", "Trinket", false, "639"), (16818i64, "Cord of the Spire", "Waist", true, "636"),
+        (873i64, "Staff of Morning Light", "Staff", false, "642"), (17110i64, "Seal of the Wayfinder", "Finger", false, "639"),
+        (16912i64, "Treads of the Isles", "Feet", true, "636"), (3475i64, "Cloak of Quiet Tides", "Back", false, "639"),
     ] {
         if now.filter == "missing" && have { continue }
         if now.filter == "owned" && !have { continue }
-        out.entries.push(UiWorldEntry { name: name.clone(), sub: sub.clone(), status: if have { "owned" } else { "missing" }, extra: "ilvl $note" })
+        out.entries.push(UiWorldEntry { name: name.clone(), icon: item_icon(id), sub: sub.clone(), status: if have { "owned" } else { "missing" }, extra: "ilvl $note" })
     }
     move out
 }
@@ -319,11 +331,11 @@ fn demo_progress(s: State) -> UiMetaData {
         achCategory: if !now.achCategory.is_empty() { now.achCategory.clone() } else if now.achByEra { "expansion/wrath/pet-battles" } else { "explore" },
         achFilter: now.achFilter.clone(), achEarned: 4982, achTotal: 11212, achPtsEarned: 28640, achPtsTotal: 62705,
         profCats: [
-            UiCatSummary { slug: "alchemy", name: tr(s, "Alchemy", "Alchimie"), owned: 402, total: 611 },
-            UiCatSummary { slug: "blacksmithing", name: tr(s, "Blacksmithing", "Forge"), owned: 688, total: 1204 },
-            UiCatSummary { slug: "enchanting", name: tr(s, "Enchanting", "Enchantement"), owned: 512, total: 803 },
-            UiCatSummary { slug: "leatherworking", name: tr(s, "Leatherworking", "Travail du cuir"), owned: 391, total: 1312 },
-            UiCatSummary { slug: "tailoring", name: tr(s, "Tailoring", "Couture"), owned: 744, total: 1066 },
+            UiCatSummary { slug: "alchemy", icon: profession_icon("alchemy"), name: tr(s, "Alchemy", "Alchimie"), owned: 402, total: 611 },
+            UiCatSummary { slug: "blacksmithing", icon: profession_icon("blacksmithing"), name: tr(s, "Blacksmithing", "Forge"), owned: 688, total: 1204 },
+            UiCatSummary { slug: "enchanting", icon: profession_icon("enchanting"), name: tr(s, "Enchanting", "Enchantement"), owned: 512, total: 803 },
+            UiCatSummary { slug: "leatherworking", icon: profession_icon("leatherworking"), name: tr(s, "Leatherworking", "Travail du cuir"), owned: 391, total: 1312 },
+            UiCatSummary { slug: "tailoring", icon: profession_icon("tailoring"), name: tr(s, "Tailoring", "Couture"), owned: 744, total: 1066 },
         ],
         traitTrees: [
             UiTraitTreeRow { name: tr(s, "Threadworks", "Travail du fil"), character: "Elowen", spent: 62, maxPts: 100 },
@@ -369,18 +381,16 @@ fn demo_progress(s: State) -> UiMetaData {
         }
         return out
     }
-    for (en, fr, have) in [("Dawnwoven Mantle", "Mantelet tissé d’aube", false), ("Sunstrand Spool", "Bobine solaire", true), ("Dawnwoven Robe", "Robe tissée d’aube", false), ("Tideweave Bag", "Sac tisse-marée", true), ("Cord of Embers", "Cordon de braises", false)] {
+    for (id, en, fr, have) in [(16917i64, "Dawnwoven Mantle", "Mantelet tissé d’aube", false), (4305i64, "Sunstrand Spool", "Bobine solaire", true), (16916i64, "Dawnwoven Robe", "Robe tissée d’aube", false), (14046i64, "Tideweave Bag", "Sac tisse-marée", true), (16818i64, "Cord of Embers", "Cordon de braises", false)] {
         if (now.profFilter == "missing" && have) || (now.profFilter == "known" && !have) { continue }
-        out.recipes.push(UiRecipeRow { name: tr(s, en, fr), expansion: "Midnight", status: if have { "known" } else { "missing" }, owners: if have { "Elowen" } else { "" } })
+        out.recipes.push(UiRecipeRow { icon: item_icon(id), name: tr(s, en, fr), expansion: "Midnight", status: if have { "known" } else { "missing" }, owners: if have { "Elowen" } else { "" } })
     }
-    let id: i64 = 900
-    for (en, fr, sub_en, sub_fr, points, have) in [
-        ("Isle Wanderer", "Vagabond des îles", "Explore every shore of the new isles.", "Explorez tous les rivages des nouvelles îles.", 10i64, false),
-        ("Spire Climber", "Grimpeur de flèche", "Finish Windrunner Spire at any level.", "Terminez la flèche des Coursevent.", 10i64, true),
-        ("Keeper of Keys", "Gardien des clés", "Finish a level 12 keystone in time.", "Terminez une clé de niveau 12 dans les temps.", 25i64, false),
-        ("Patient Angler", "Pêcheur patient", "Catch 1,000 fish.", "Pêchez 1 000 poissons.", 5i64, true),
+    for (id, en, fr, sub_en, sub_fr, points, have) in [
+        (46i64, "Isle Wanderer", "Vagabond des îles", "Explore every shore of the new isles.", "Explorez tous les rivages des nouvelles îles.", 10i64, false),
+        (2136i64, "Spire Climber", "Grimpeur de flèche", "Finish Windrunner Spire at any level.", "Terminez la flèche des Coursevent.", 10i64, true),
+        (11162i64, "Keeper of Keys", "Gardien des clés", "Finish a level 12 keystone in time.", "Terminez une clé de niveau 12 dans les temps.", 25i64, false),
+        (1556i64, "Patient Angler", "Pêcheur patient", "Catch 1,000 fish.", "Pêchez 1 000 poissons.", 5i64, true),
     ] {
-        id += 1
         if (now.achFilter == "missing" && have) || (now.achFilter == "earned" && !have) { continue }
         out.achRows.push(UiAchRow { id, name: tr(s, en, fr), description: tr(s, sub_en, sub_fr), points, earned: have })
     }
@@ -393,7 +403,7 @@ fn demo_inventory(s: State) -> UiInventoryData {
     for (id, en, fr, total, en_at, fr_at) in [
         (210796i64, "Mycobloom", "Mycofleur", 1840i64, "Warband bank ×1,200  ·  Elowen ×640", "Banque de bataillon ×1 200  ·  Elowen ×640"),
         (222776i64, "Feast of the Isles", "Festin des îles", 42i64, "Kaelor ×22  ·  Nyxara ×20", "Kaelor ×22  ·  Nyxara ×20"),
-        (211297i64, "Tempered Potion", "Potion tempérée", 180i64, "Warband bank ×120  ·  Elowen ×60", "Banque de bataillon ×120  ·  Elowen ×60"),
+        (212265i64, "Tempered Potion", "Potion tempérée", 180i64, "Warband bank ×120  ·  Elowen ×60", "Banque de bataillon ×120  ·  Elowen ×60"),
         (224069i64, "Rune of the Tides", "Rune des marées", 12i64, "Elowen ×12", "Elowen ×12"),
         (190456i64, "Artisan’s Token", "Jeton d’artisan", 640i64, "Sylvara ×400  ·  Rime ×240", "Sylvara ×400  ·  Rime ×240"),
     ] {
@@ -410,14 +420,14 @@ fn demo_auctions(s: State) -> UiAuctionsData {
         loaded: true, tab: now.tab, kind: now.kind.clone(), maxGoldText: now.maxGoldText.clone(), cachedMarkets: 3, totalMatches: 418,
         countMounts: 14, countPets: 96, countToys: 31, countRecipes: 142, countAppearances: 118, countDecor: 17,
     }
-    for (kind, en, fr, gold, realm, qty) in [
-        ("pets", "Lil’ Emberling", "P’tit braisillon", 1240i64, 1302i64, 3i64), ("mounts", "Reins of the Tideglider", "Rênes de glisse-marée", 184500i64, 1302i64, 1i64),
-        ("toys", "Pocket Lighthouse", "Phare de poche", 5600i64, 0i64, 2i64), ("recipes", "Plans: Sunforged Plate", "Plans : plate soléforgée", 9800i64, 1096i64, 1i64),
-        ("appearances", "Cloak of Quiet Tides", "Cape des marées calmes", 420i64, 1302i64, 5i64), ("decor", "Carved Moonwood Shelf", "Étagère en bois-de-lune", 2150i64, 0i64, 4i64),
-        ("pets", "Moss Turtle", "Tortue moussue", 310i64, 1096i64, 7i64),
+    for (kind, icon, en, fr, gold, realm, qty) in [
+        ("pets", "npc/9657", "Lil’ Emberling", "P’tit braisillon", 1240i64, 1302i64, 3i64), ("mounts", "spell/64731", "Reins of the Tideglider", "Rênes de glisse-marée", 184500i64, 1302i64, 1i64),
+        ("toys", "item/140231", "Pocket Lighthouse", "Phare de poche", 5600i64, 0i64, 2i64), ("recipes", "item/3608", "Plans: Sunforged Plate", "Plans : plate soléforgée", 9800i64, 1096i64, 1i64),
+        ("appearances", "item/3475", "Cloak of Quiet Tides", "Cape des marées calmes", 420i64, 1302i64, 5i64), ("decor", "item/245702", "Carved Moonwood Shelf", "Étagère en bois-de-lune", 2150i64, 0i64, 4i64),
+        ("pets", "npc/54487", "Moss Turtle", "Tortue moussue", 310i64, 1096i64, 7i64),
     ] {
         if now.tab == .Missing && now.kind != "all" && now.kind != kind { continue }
-        out.rows.push(UiAuctionDealRow { kind: kind.clone(), name: tr(s, en, fr), gold, realmId: realm, qty, listings: qty })
+        out.rows.push(UiAuctionDealRow { kind: kind.clone(), icon: icon.clone(), name: tr(s, en, fr), gold, realmId: realm, qty, listings: qty })
     }
     move out
 }

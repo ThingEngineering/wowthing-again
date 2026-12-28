@@ -35,7 +35,7 @@ fn draw_inventory_page(s: State, mut v: ui.View<Msg>, _w: f32) {
                 let st = row_style(mut v, false)
                 v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(48.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
                     v.row("id", ui.Box { w: .Fixed(290.0), align: .Center, gap: 11.0 }) { mut v =>
-                        plain_tile(mut v, "g", .Bag, 28.0)
+                        game_tile(mut v, s.icons, "g", item_icon(r.itemId), .Bag, 32.0)
                         v.col("t", ui.Box { gap: 1.0 }) { mut v =>
                             cell(mut v, "n", r.name, .Fill, 13.0, WHITE, F_MED)
                             cell(mut v, "i", "${r.itemId}", .Fill, 11.5, MUTED, F_TEXT)
@@ -148,7 +148,7 @@ fn draw_auctions_page(s: State, mut v: ui.View<Msg>, w: f32) {
                 let st = row_style(mut v, false)
                 v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(46.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
                     v.row("n", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
-                        plain_tile(mut v, "g", deal_glyph(r.kind), 28.0)
+                        game_tile(mut v, s.icons, "g", r.icon, deal_glyph(r.kind), 30.0)
                         cell(mut v, "t", r.name, .Fill, 13.0, WHITE, F_MED)
                     }
                     cell(mut v, "k", deal_name(s, r.kind), .Fixed(110.0), 12.5, SOFT, F_TEXT)

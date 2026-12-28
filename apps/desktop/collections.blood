@@ -56,10 +56,13 @@ priv fn scan_account(root: str, account: str, kind: str) -> std.json.Value
     out.finish()
 }
 
-priv fn add_piece_detail(mut obj: std.json.ObjectBuilder, pieces: SetProgress) {
+priv fn add_piece_detail(mut obj: std.json.ObjectBuilder, pieces: SetProgress, detail: PieceDetail) {
     obj.push("ownedPieces", jint(pieces.owned))
     obj.push("missingPieces", jint(pieces.missing))
     obj.push("unknownPieces", jint(pieces.unknown))
+    if detail == .CountsOnly && pieces.iconItemId > 0 {
+        obj.push("iconItemId", jint(pieces.iconItemId))
+    }
     let list = std.buf.new<std.json.Value>()
     for piece in pieces.pieces { list.push(piece.clone()) }
     obj.push("pieces", .List { items: move list })
@@ -109,7 +112,7 @@ fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownershi
         } else if kind == "pets" && status == "owned" {
             obj.push("copies", jint(seen.copies.get(key) ?? 0))
             obj.push("bestLevel", jint(seen.ids.get(key) ?? 0))
-        } else if kind == "sets" { add_piece_detail(mut obj, pieces) }
+        } else if kind == "sets" { add_piece_detail(mut obj, pieces, detail) }
         obj.push("status", jtext(status))
         list.push(obj.finish())
     }

@@ -130,6 +130,7 @@ struct SetProgress {
     owned: i64 = 0
     missing: i64 = 0
     unknown: i64 = 0
+    iconItemId: i64 = 0
     pieces: Vec<std.json.Value> = []
 }
 
@@ -152,6 +153,7 @@ priv fn eligible_item(item: ItemDef, classes: i64, flags: i64) -> bool {
 fn set_progress(groups: std.json.Value, index: Vec<ItemDef>, seen: Ownership, details: bool,
     classes: i64, flags: i64) -> SetProgress fails { ImportError } {
     let progress = SetProgress {}
+    let icon_rank: i64 = 0
     let slots = Map.new<i64, i64>()
     let .List { items } = groups else { fail .Invalid }
     for i in 0..items.len() {
@@ -182,6 +184,9 @@ fn set_progress(groups: std.json.Value, index: Vec<ItemDef>, seen: Ownership, de
             }
             let direct = seen.sources.contains(id * 1000 + modifier)
             let status = if direct { "owned" } else { owned_state(seen, look) }
+            // Chest (5) represents a set, then head (1), else the first piece.
+            let irank: i64 = if slot == 5 { 3 } else if slot == 1 { 2 } else { 1 }
+            if irank > icon_rank { icon_rank = irank; progress.iconItemId = id }
             // Any owned variant completes the slot. An unidentified variant
             // with no known match keeps the slot indeterminate.
             let rank: i64 = if status == "owned" { 3 } else if status == "unknown" { 2 } else { 1 }

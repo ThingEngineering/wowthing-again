@@ -7,8 +7,9 @@ priv fn demo_pieces(slots: Vec<i64>, bosses: Vec<str>) -> Vec<HuntPiece> {
     for i in 0..slots.len() {
         // Slots tokens never cover come from the Catalyst.
         let made = match slots[i] { 6 | 8 | 9 | 16 => true, _ => false }
+        let look: i64 = match slots[i] { 1 => 16914, 3 => 16917, 5 => 16916, 6 => 16818, 7 => 16915, 8 => 16912, 9 => 16918, 10 => 16913, _ => 3475 }
         out.push(HuntPiece {
-            itemId: 500000 + i.to_i64(), slot: slots[i], via: if made { "catalyst" } else { "token" },
+            itemId: look, slot: slots[i], via: if made { "catalyst" } else { "token" },
             boss: if made { "" } else { bosses[i % bosses.len()].clone() },
         })
     }
@@ -33,12 +34,12 @@ priv fn demo_set(d: DemoSet, bosses: Vec<str>) -> HuntSet {
     move set
 }
 
-priv struct DemoOffer { kind: str, name: str, price: str, id: i64, amount: i64, have: i64, vendor: str, place: str, who: str, sure: bool = true, gain: i64 = 0, note: str = "" }
+priv struct DemoOffer { gift: i64, kind: str, name: str, price: str, id: i64, amount: i64, have: i64, vendor: str, place: str, who: str, sure: bool = true, gain: i64 = 0, note: str = "" }
 
 priv fn demo_offer(d: DemoOffer) -> HuntOffer {
     let part = part_of(d.have, d.amount)
     HuntOffer {
-        kind: d.kind.clone(), id: d.amount, name: d.name.clone(), quality: 4, state: if part >= 1000 { "ready" } else if part >= 700 { "near" } else { "far" },
+        kind: d.kind.clone(), id: d.gift, name: d.name.clone(), quality: 4, state: if part >= 1000 { "ready" } else if part >= 700 { "near" } else { "far" },
         sure: d.sure, part, prices: [HuntPrice { id: d.id, name: d.price.clone(), amount: d.amount, have: d.have }],
         vendor: d.vendor.clone(), place: d.place.clone(), who: d.who.clone(), gain: d.gain, note: d.note.clone(),
     }
@@ -92,24 +93,24 @@ fn demo_hunt(s: State) -> HuntReport {
     }
     out.tokens = [
         HuntToken {
-            itemId: 1, name: tr(s, "Zenith Melting Fluid", "Liquide de corruption du zénith"), level: 4, count: 1, holder: "Rime", free: true, raidId: 1208, state: "use",
+            itemId: 202630, name: tr(s, "Zenith Melting Fluid", "Liquide de corruption du zénith"), level: 4, count: 1, holder: "Rime", free: true, raidId: 1208, state: "use",
             uses: [HuntUse { classId: 13, itemId: 1, slot: 1, owned: 8, total: 9, gain: 22, who: ["Zephyra"] }, HuntUse { classId: 1, itemId: 2, slot: 1, owned: 3, total: 9, who: ["Thorin"] }],
         },
         HuntToken {
-            itemId: 2, name: tr(s, "Venomwoven Icon", "Icône tissée de venin"), level: 4, count: 1, holder: "Elowen", raidId: 1320, state: "use",
+            itemId: 270926, name: tr(s, "Venomwoven Icon", "Icône tissée de venin"), level: 4, count: 1, holder: "Elowen", raidId: 1320, state: "use",
             uses: [HuntUse { classId: 8, itemId: 3, slot: 5, owned: 7, total: 9, who: ["Elowen"] }],
         },
         HuntToken {
-            itemId: 3, name: tr(s, "Dreadful Topaz Forgestone", "Forgepierre en topaze effroyable"), level: 3, count: 2, holder: "Brannoc", free: true, raidId: 1207, state: "use",
+            itemId: 196590, name: tr(s, "Dreadful Topaz Forgestone", "Forgepierre en topaze effroyable"), level: 3, count: 2, holder: "Brannoc", free: true, raidId: 1207, state: "use",
             uses: [HuntUse { classId: 12, itemId: 4, slot: 7, owned: 5, total: 9, who: ["Nyxara"] }, HuntUse { classId: 6, itemId: 5, slot: 7, owned: 2, total: 9, who: ["Rime"] }],
         },
-        HuntToken { itemId: 4, name: tr(s, "Mystic Shoulder Module", "Module scapulaire mystique"), level: 2, count: 1, raidId: 1207, free: true, state: "done" },
+        HuntToken { itemId: 191007, name: tr(s, "Mystic Shoulder Module", "Module scapulaire mystique"), level: 2, count: 1, raidId: 1207, free: true, state: "done" },
     ]
     out.usefulTokens = 4
     out.drops = [
-        HuntDrop { raidId: 1320, itemId: 2, name: tr(s, "Venomwoven Icon", "Icône tissée de venin"), boss: abyss[0].clone(), slot: 5, needs: [HuntNeed { classId: 8, levels: [1, 3, 4] }, HuntNeed { classId: 5, levels: [2, 3, 4] }, HuntNeed { classId: 9, levels: [1, 2, 3, 4] }] },
-        HuntDrop { raidId: 1320, itemId: 5, name: tr(s, "Venomforged Relic", "Relique forgée dans le venin"), boss: abyss[1].clone(), slot: 7, needs: [HuntNeed { classId: 1, levels: [2, 3, 4] }, HuntNeed { classId: 2, levels: [3, 4] }, HuntNeed { classId: 6, levels: [1, 4] }] },
-        HuntDrop { raidId: 1320, itemId: 6, name: tr(s, "Venomcured Effigy", "Effigie tannée au venin"), boss: abyss[2].clone(), slot: 1, needs: [HuntNeed { classId: 4, levels: [1, 2, 3, 4] }, HuntNeed { classId: 10, levels: [3, 4] }, HuntNeed { classId: 11, levels: [4] }, HuntNeed { classId: 12, levels: [2, 4] }] },
+        HuntDrop { raidId: 1320, itemId: 270926, name: tr(s, "Venomwoven Icon", "Icône tissée de venin"), boss: abyss[0].clone(), slot: 5, needs: [HuntNeed { classId: 8, levels: [1, 3, 4] }, HuntNeed { classId: 5, levels: [2, 3, 4] }, HuntNeed { classId: 9, levels: [1, 2, 3, 4] }] },
+        HuntDrop { raidId: 1320, itemId: 270921, name: tr(s, "Venomforged Relic", "Relique forgée dans le venin"), boss: abyss[1].clone(), slot: 7, needs: [HuntNeed { classId: 1, levels: [2, 3, 4] }, HuntNeed { classId: 2, levels: [3, 4] }, HuntNeed { classId: 6, levels: [1, 4] }] },
+        HuntDrop { raidId: 1320, itemId: 270915, name: tr(s, "Venomcured Effigy", "Effigie tannée au venin"), boss: abyss[2].clone(), slot: 1, needs: [HuntNeed { classId: 4, levels: [1, 2, 3, 4] }, HuntNeed { classId: 10, levels: [3, 4] }, HuntNeed { classId: 11, levels: [4] }, HuntNeed { classId: 12, levels: [2, 4] }] },
     ]
 
     let marl = tr(s, "Voidlight Marl", "Marne de Lumière du Vide")
@@ -119,52 +120,52 @@ fn demo_hunt(s: State) -> HuntReport {
         HuntPurse {
             id: 3316, name: marl.clone(), kind: "currency", who: "Maelis", have: 14250, total: 14250, pooled: true, ready: 31, near: 3, buys: 6,
             offers: [
-                demo_offer(DemoOffer { kind: "mounts", name: tr(s, "Dusk-Touched Hawkstrider", "Faucon-pérégrin du crépuscule"), price: marl.clone(), id: 3316, amount: 10000, have: 14250, vendor: "Naleidea Rivergleam", place: "Silvermoon City", who: "Maelis" }),
-                demo_offer(DemoOffer { kind: "pets", name: "Frigicus Maximus", price: marl.clone(), id: 3316, amount: 3500, have: 14250, vendor: "Naleidea Rivergleam", place: "Silvermoon City", who: "Maelis" }),
-                demo_offer(DemoOffer { kind: "ensembles", name: tr(s, "Ensemble: Court Regalia", "Ensemble : apparat de la cour"), price: marl.clone(), id: 3316, amount: 4200, have: 14250, vendor: "Caeris Fairdawn", place: "Silvermoon City", who: "Maelis", gain: 9 }),
-                demo_offer(DemoOffer { kind: "decor", name: tr(s, "Sunlit Reading Nook", "Coin lecture ensoleillé"), price: marl.clone(), id: 3316, amount: 900, have: 14250, vendor: "Caeris Fairdawn", place: "Silvermoon City", who: "Maelis" }),
-                demo_offer(DemoOffer { kind: "mounts", name: tr(s, "Gilded Lynx", "Lynx doré"), price: marl.clone(), id: 3316, amount: 16000, have: 14250, vendor: "Naleidea Rivergleam", place: "Silvermoon City", who: "Maelis" }),
+                demo_offer(DemoOffer { gift: 2935, kind: "mounts", name: tr(s, "Dusk-Touched Hawkstrider", "Faucon-pérégrin du crépuscule"), price: marl.clone(), id: 3316, amount: 10000, have: 14250, vendor: "Naleidea Rivergleam", place: "Silvermoon City", who: "Maelis" }),
+                demo_offer(DemoOffer { gift: 335, kind: "pets", name: "Frigicus Maximus", price: marl.clone(), id: 3316, amount: 3500, have: 14250, vendor: "Naleidea Rivergleam", place: "Silvermoon City", who: "Maelis" }),
+                demo_offer(DemoOffer { gift: 128473, kind: "ensembles", name: tr(s, "Ensemble: Court Regalia", "Ensemble : apparat de la cour"), price: marl.clone(), id: 3316, amount: 4200, have: 14250, vendor: "Caeris Fairdawn", place: "Silvermoon City", who: "Maelis", gain: 9 }),
+                demo_offer(DemoOffer { gift: 1, kind: "decor", name: tr(s, "Sunlit Reading Nook", "Coin lecture ensoleillé"), price: marl.clone(), id: 3316, amount: 900, have: 14250, vendor: "Caeris Fairdawn", place: "Silvermoon City", who: "Maelis" }),
+                demo_offer(DemoOffer { gift: 2535, kind: "mounts", name: tr(s, "Gilded Lynx", "Lynx doré"), price: marl.clone(), id: 3316, amount: 16000, have: 14250, vendor: "Naleidea Rivergleam", place: "Silvermoon City", who: "Maelis" }),
             ],
         },
         HuntPurse {
             id: 1166, name: badge.clone(), kind: "currency", who: "Orwen", have: 5480, total: 5480, pooled: true, ready: 48, near: 2, buys: 9,
             offers: [
-                demo_offer(DemoOffer { kind: "mounts", name: tr(s, "Timeless Mechanical Dragonling", "Petit dragon mécanique intemporel"), price: badge.clone(), id: 1166, amount: 5000, have: 5480, vendor: "Kiatke", place: "Stormwind City", who: "Orwen", note: "timewalking" }),
-                demo_offer(DemoOffer { kind: "toys", name: tr(s, "Whole-Body Shrinka’", "Rapetisseur intégral"), price: badge.clone(), id: 1166, amount: 1000, have: 5480, vendor: "Mistweaver Xia", place: "Timeless Isle", who: "Orwen", note: "timewalking" }),
+                demo_offer(DemoOffer { gift: 248, kind: "mounts", name: tr(s, "Timeless Mechanical Dragonling", "Petit dragon mécanique intemporel"), price: badge.clone(), id: 1166, amount: 5000, have: 5480, vendor: "Kiatke", place: "Stormwind City", who: "Orwen", note: "timewalking" }),
+                demo_offer(DemoOffer { gift: 97919, kind: "toys", name: tr(s, "Whole-Body Shrinka’", "Rapetisseur intégral"), price: badge.clone(), id: 1166, amount: 1000, have: 5480, vendor: "Mistweaver Xia", place: "Timeless Isle", who: "Orwen", note: "timewalking" }),
             ],
         },
         HuntPurse {
             id: 2003, name: supplies.clone(), kind: "currency", who: "Sylvara", have: 3120, total: 3120, pooled: true, ready: 22, near: 1, buys: 12,
             offers: [
-                demo_offer(DemoOffer { kind: "pets", name: "Paulie", price: supplies.clone(), id: 2003, amount: 550, have: 3120, vendor: "Cataloger Jakes", place: "Waking Shores", who: "Sylvara" }),
-                demo_offer(DemoOffer { kind: "toys", name: tr(s, "Personal Shell", "Coquille personnelle"), price: supplies.clone(), id: 2003, amount: 3600, have: 3120, vendor: "Granpa Boolook", place: "Azure Span", who: "Sylvara" }),
+                demo_offer(DemoOffer { gift: 3528, kind: "pets", name: "Paulie", price: supplies.clone(), id: 2003, amount: 550, have: 3120, vendor: "Cataloger Jakes", place: "Waking Shores", who: "Sylvara" }),
+                demo_offer(DemoOffer { gift: 198409, kind: "toys", name: tr(s, "Personal Shell", "Coquille personnelle"), price: supplies.clone(), id: 2003, amount: 3600, have: 3120, vendor: "Granpa Boolook", place: "Azure Span", who: "Sylvara" }),
             ],
         },
         HuntPurse {
             id: 0, name: "", kind: "gold", have: 552000, total: 552000, pooled: true, ready: 98, near: 0, buys: 95,
-            offers: [demo_offer(DemoOffer { kind: "mounts", name: tr(s, "Traveler’s Tundra Mammoth", "Mammouth de la toundra du voyageur"), price: "", id: 0, amount: 20000, have: 552000, vendor: "Mei Francis", place: "Dalaran", who: "Elowen" })],
+            offers: [demo_offer(DemoOffer { gift: 280, kind: "mounts", name: tr(s, "Traveler’s Tundra Mammoth", "Mammouth de la toundra du voyageur"), price: "", id: 0, amount: 20000, have: 552000, vendor: "Mei Francis", place: "Dalaran", who: "Elowen" })],
         },
     ]
     out.factions = [
         HuntFaction {
             id: 1, name: tr(s, "The Singularity", "La Singularité"), renown: true, shared: true, have: 44600, need: 45000, level: 118, behind: 2, open: 5, ready: 5,
             offers: [
-                behind_step(tr(s, "The Singularity", "La Singularité"), 118, 44600, 45000, DemoOffer { kind: "mounts", name: tr(s, "Void-Scaled Drake", "Drake aux écailles du Vide"), price: marl.clone(), id: 3316, amount: 8000, have: 14250, vendor: "Curator Ennis", place: "Voidstorm", who: "Maelis" }),
-                behind_step(tr(s, "The Singularity", "La Singularité"), 118, 44600, 45000, DemoOffer { kind: "toys", name: tr(s, "Pocket Singularity", "Singularité de poche"), price: marl.clone(), id: 3316, amount: 2500, have: 14250, vendor: "Curator Ennis", place: "Voidstorm", who: "Maelis" }),
+                behind_step(tr(s, "The Singularity", "La Singularité"), 118, 44600, 45000, DemoOffer { gift: 349, kind: "mounts", name: tr(s, "Void-Scaled Drake", "Drake aux écailles du Vide"), price: marl.clone(), id: 3316, amount: 8000, have: 14250, vendor: "Curator Ennis", place: "Voidstorm", who: "Maelis" }),
+                behind_step(tr(s, "The Singularity", "La Singularité"), 118, 44600, 45000, DemoOffer { gift: 140231, kind: "toys", name: tr(s, "Pocket Singularity", "Singularité de poche"), price: marl.clone(), id: 3316, amount: 2500, have: 14250, vendor: "Curator Ennis", place: "Voidstorm", who: "Maelis" }),
             ],
         },
         HuntFaction {
             id: 2, name: tr(s, "Highmountain Tribe", "Tribu de Haut-Roc"), who: "Orwen", have: 37520, need: 42000, level: 4, behind: 1, open: 3, ready: 3,
-            offers: [behind_step(tr(s, "Highmountain Tribe", "Tribu de Haut-Roc"), 4, 37520, 42000, DemoOffer { kind: "toys", name: tr(s, "Majestic Elderhorn Hoof", "Sabot de vieux-cor majestueux"), price: "", id: 0, amount: 500, have: 552000, vendor: "Ransa Greyfeather", place: "Highmountain", who: "Orwen" })],
+            offers: [behind_step(tr(s, "Highmountain Tribe", "Tribu de Haut-Roc"), 4, 37520, 42000, DemoOffer { gift: 131900, kind: "toys", name: tr(s, "Majestic Elderhorn Hoof", "Sabot de vieux-cor majestueux"), price: "", id: 0, amount: 500, have: 552000, vendor: "Ransa Greyfeather", place: "Highmountain", who: "Orwen" })],
         },
         HuntFaction {
             id: 3, name: tr(s, "Iskaara Tuskarr", "Rohart iskaarien"), renown: true, shared: true, have: 75000, level: 130, open: 12, ready: 9,
-            offers: [behind_step(tr(s, "Iskaara Tuskarr", "Rohart iskaarien"), 125, 75000, 62500, DemoOffer { kind: "pets", name: tr(s, "Ghostflame", "Flamme-fantôme"), price: supplies.clone(), id: 2003, amount: 750, have: 3120, vendor: "Tatto", place: "Azure Span", who: "Sylvara" })],
+            offers: [behind_step(tr(s, "Iskaara Tuskarr", "Rohart iskaarien"), 125, 75000, 62500, DemoOffer { gift: 3287, kind: "pets", name: tr(s, "Ghostflame", "Flamme-fantôme"), price: supplies.clone(), id: 2003, amount: 750, have: 3120, vendor: "Tatto", place: "Azure Span", who: "Sylvara" })],
         },
     ]
     out.chests = [
-        HuntChest { faction: 4, name: tr(s, "Dream Wardens", "Gardiens du Rêve"), pending: true, current: 0, max: 7500, gifts: [HuntGift { kind: "pets", id: 1, name: tr(s, "Dreaming Fawn", "Faon rêveur") }] },
-        HuntChest { faction: 5, name: "Valarjar", who: "Thorin", current: 9090, max: 10000, gifts: [HuntGift { kind: "mounts", id: 2, name: tr(s, "Valarjar Stormwing", "Aile-tempête valarjar") }] },
+        HuntChest { faction: 4, name: tr(s, "Dream Wardens", "Gardiens du Rêve"), pending: true, current: 0, max: 7500, gifts: [HuntGift { kind: "pets", id: 1938, name: tr(s, "Dreaming Fawn", "Faon rêveur") }] },
+        HuntChest { faction: 5, name: "Valarjar", who: "Thorin", current: 9090, max: 10000, gifts: [HuntGift { kind: "mounts", id: 944, name: tr(s, "Valarjar Stormwing", "Aile-tempête valarjar") }] },
     ]
     out.pendingChests = 1
     out.picks = hunt_picks(out)

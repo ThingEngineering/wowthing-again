@@ -12,6 +12,10 @@ A native Linux and Windows desktop application written 100% in Blood (zero Rust 
 | --- | --- |
 | ![What is within reach now](docs/opportunities.png) | ![Sets by class and difficulty](docs/class-sets.png) |
 
+| Collections with the game's icons | Raid tokens |
+| --- | --- |
+| ![Missing mounts by expansion](docs/collections.png) | ![Which character should get each token](docs/raid-tokens.png) |
+
 | Events and world quests | Achievements by expansion |
 | --- | --- |
 | ![Maw assault under way and world quests with a missing reward](docs/world-quests.png) | ![Achievements grouped by expansion](docs/expansions.png) |
@@ -20,7 +24,7 @@ A native Linux and Windows desktop application written 100% in Blood (zero Rust 
 
 Download the artifact for your platform from a successful [Desktop build](https://github.com/HussonAxel/wowthing-again/actions/workflows/desktop.yml). Unzip the Windows archive and run `wowthing.exe`. On Linux, unpack the inner tarball and run `./wowthing` alongside `libwgpu_native.so`. Linux needs Wayland or X11 and Vulkan. The Inter typeface is built in. Windows uses the experimental Win32 and Direct3D 12 backend.
 
-1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, `--size 1280x800` to choose the window size, or `--page NAME` to jump directly to a view: `dashboard`, `opportunities`, `near-sets`, `tokens`, `raid-tokens`, `currencies`, `renown`, `roster`, `gear`, `keys`, `reputations`, `tasks`, `sets`, `matrix`, `collections`, `world`, `vendors`, `zones`, `world-quests`, `professions`, `achievements`, `expansions`, `inventory`, `auctions`, `spare-pets`, `sync`, `settings` or `search`.
+1. Open the app. A new profile shows synthetic characters until the first import. Use **FR** or **EN** (or `--fr` / `--en`) to switch language, `--demo` to open the synthetic roster, `--size 1280x800` to choose the window size, or `--page NAME` to jump directly to a view: `dashboard`, `opportunities`, `near-sets`, `tokens`, `raid-tokens`, `currencies`, `renown`, `roster`, `gear`, `keys`, `reputations`, `tasks`, `sets`, `matrix`, `collections`, `mounts`, `pets`, `toys`, `heirlooms`, `illusions`, `ensembles`, `appearances`, `decor`, `customizations`, `world`, `vendors`, `zones`, `world-quests`, `professions`, `achievements`, `expansions`, `inventory`, `auctions`, `spare-pets`, `sync`, `settings` or `search`.
 2. Open **Data & sync** (**Ctrl+O**, the **Import** button or the foot of the sidebar) to configure everything without PowerShell/terminal commands:
    - Pick or paste `_retail_/WTF/Account/<account>/SavedVariables/WoWthing_Collector.lua` and click **Import** (auto-watched every 5 seconds while open).
    - Enter your Battle.net **Client ID** and **Client Secret** (`http://127.0.0.1:49173/oauth/callback` registered on `develop.battle.net`), click **Save and check**, then **Sign in with Battle.net** (or **Sign in by pasting the address**).
@@ -234,6 +238,8 @@ The app never executes Lua. It reads a bounded subset of the Collector format (u
 - Windows uses `%LOCALAPPDATA%\WoWthingDesktop\roster.sqlite3`.
 
 The `catalog/` and `bnet/` folders sit next to the database. Keep the database, normalized profile files, private exports, saved responses and generated reports private. Use the Git-ignored `apps/desktop/private-data/` folder for local fixtures in a checkout. The app makes no automatic uploads. Close it before backing up the data folder.
+
+Mounts, pets, toys, items, achievements, currencies and classes show the game's own icons. They belong to Blizzard Entertainment and are not shipped with the app, which asks `img.wowthing.org`, the image server of the website, for each one the first time a page shows it and keeps it under `media/icons/`. Each request carries the public ID of the item, mount or achievement and nothing about your account. An icon that is missing or offline is replaced by a vector glyph. Turn **Game icons** off in the settings, or run `--settings set gameIcons false`, to stop all of these requests.
 
 ## Build from source
 

@@ -1,0 +1,154 @@
+namespace wowthing
+
+// A 56 x 56 test picture drawn for this file, lossy like the real ones.
+priv const SWATCH: str = "UklGRoIBAABXRUJQVlA4IHYBAAAQCwCdASo4ADgAPm0okUW4NKGYDP4BgAbEswBOnOBqfxX+2caRz5HKeriGeoZ7zEBO6BsEiviViOC83wy0MOOgycCVNcz9fOLX6ew/lYCLmR8XvqWiuPPmtJj9/n762LJ8AP73rze6sH+W1+w0yyz0oP+Mlkg87VpWttxFsT3hTv2pV3NcaJtvGXrn9ab/E/sDBQpakbRJYputmCJMC+s+5/JE8HFAduAAj94v9l2gn38mN5AxBbTLIx7Yfi0540mFnqTD5PoohOZnMHf5S+gM/lGt6YSFdrKv/8C4xb/RSGKYV7yjx9etG3mNbmkuBPb99ugC6Yc8j5gDBg7MZvY/g5RCP5AZWbxuYki0Fw0+7MQI8Wkrmh5nlbYp/lyLdbmZY/jJ6qStOgzgiR5cjoBLmhkuAJ6zC7dPEicjptakSxZ9A2memrrnrdnnQqmQQyUKAht1O3nuabVQ3M6HJtMkn2SwGLAal9pGW6+2pkRRzgQg9h+AAA=="
+
+priv fn swatch() -> Vec<u8> fails { std.Malformed } { std.enc.base64_decode_vec(std.bytes.of_str(SWATCH).view_of(), .Standard)? }
+
+test "a WebP icon decodes to the reference pixels, a damaged one never breaks the app" {
+    let raw = swatch()?
+    let pic = decode_webp(raw)?
+    assert pic.w == 56 && pic.h == 56 && pic.rgba.len() == 56 * 56 * 4
+    // Checksum of what libwebp makes of the same file.
+    let sum: u64 = 0
+    for b in pic.rgba { sum = (sum * 31 + b.to_u64()) % 4294967291 }
+    assert sum == 4110469362
+    assert whole_webp(raw)
+
+    let seed: u64 = 4242
+    let refused: u64 = 0
+    for round in 0..400u64 {
+        let bad = raw.clone()
+        for _ in 0..(1 + round % 9) {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            bad[12 + (seed / 7) % (bad.len() - 12)] = ((seed / 65536) % 256).to_u8()
+        }
+        if round % 4 == 0 { bad.truncate(8 + seed % (bad.len() - 8)); assert !whole_webp(bad) }
+        let got: Option<Picture> = try decode_webp(bad)
+        if got is .None { refused += 1 }
+    }
+    assert refused > 50
+}
+
+test "icons are named after the game's own ids and nothing else reaches a path" {
+    assert valid_icon("item/19019") && valid_icon("item/19019_3") && valid_icon("class/8")
+    for bad in ["", "item", "item/", "item/../1", "../item/1", "item/1/2", "item/1.webp", "item/1 2", "secret/1", "item/-1", "Item/1"] {
+        assert !valid_icon(bad)
+    }
+    assert kind_icon("mounts", 6) == "mount/6" && kind_icon("pets", 47) == "pet/47" && kind_icon("decor", 9) == "decor/9"
+    assert kind_icon("toys", 500) == "item/500" && kind_icon("illusions", 6675) == "enchantment/6675"
+    assert kind_icon("mounts", 0).is_empty()
+    assert reward_icon(2, 6) == "mount/6" && reward_icon(8, 40) == "achievement/40" && reward_icon(11, 3405) == "currency/3405"
+    assert reward_icon(11, 0).is_empty() && reward_icon(3, 65505).is_empty() && reward_icon(102, 1).is_empty()
+    assert price_icon(0).is_empty() && price_icon(1220) == "currency/1220" && price_icon(1_137_642) == "item/137642"
+    assert gift_icon("illusions", 5394) == "enchantment/5394" && gift_icon("illusions", 138787) == "item/138787"
+    assert profession_icon("alchemy") == "spell/2259" && profession_icon("unknown").is_empty()
+
+    let book = IconBook { ready: true }
+    book.mounts.insert(6, 458)
+    book.pets.insert(47, 7390)
+    book.decor.insert(9, 235523)
+    assert book.file("mount/6") == "spell/458" && book.file("pet/47") == "npc/7390" && book.file("decor/9") == "item/235523"
+    assert book.file("mount/7").is_empty() && book.file("item/500") == "item/500" && book.file("item/..").is_empty()
+}
+
+test "curl gets one bounded transfer per icon and its log is read back" {
+    assert curl_batch("curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0") == 48
+    assert curl_batch("curl 7.66.0 (Windows)") == 48 && curl_batch("curl 7.55.1 (Windows)") == 12 && curl_batch("") == 12
+    let args = icon_fetch_args("/data/icons", ["item/1", "npc/2"], true)
+    assert args[0] == "-q" && args.contains("--fail") && args.contains("=https") && args.contains("--max-filesize") && args.contains("--parallel")
+    assert args[args.len() - 4] == "--output" && args[args.len() - 3] == "/data/icons/npc/2.webp"
+    assert args[args.len() - 1] == "https://img.wowthing.org/56/npc/2.webp"
+    assert !icon_fetch_args("/data/icons", ["item/1"], false).contains("--parallel")
+
+    let (code, name) = log_line("404 https://img.wowthing.org/56/item/7.webp")
+    assert code == 404 && name == "item/7"
+    for bad in ["", "404", "404 https://example.org/56/item/7.webp", "404 https://img.wowthing.org/56/../../x.webp"] {
+        let (_, none) = log_line(bad)
+        assert none.is_empty()
+    }
+}
+
+test "icons load from disk into sheets, absent and half-written ones wait" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("wt-icons-")?
+        defer { let _ = try folder.close() }
+        let dir = folder.path()
+        std.sys.Fs.make_dir_all("$dir/item")?
+        let raw = swatch()?
+        let names: Vec<str> = []
+        for i in 1..71i64 {
+            names.push("item/$i")
+            std.sys.Fs.write("$dir/item/$i.webp", raw)?
+        }
+        let half = raw.clone()
+        half.truncate(200)
+        std.sys.Fs.write("$dir/item/900.webp", half)?
+        std.sys.Fs.write("$dir/item/901.webp", Vec.new<u8>())?
+        names.push("item/900")
+        names.push("item/901")
+        names.push("mount/5")
+        names.push("")
+
+        // Nothing is fetched while downloads are on hold.
+        let now = std.sys.Clock.wall().ns / 1_000_000
+        let store = IconStore { hold: now + 3_600_000 }
+        assert store.pass(dir, names, now) == 8
+        assert store.sheets.len() == 1 && store.sheets[0].used == 16 && store.sheets[0].changed
+        for _ in 0..3u64 { assert store.pass(dir, names, now) == 8 }
+        assert store.pass(dir, names, now) == 0
+        assert store.sheets.len() == 2 && store.sheets[1].used == 6 && store.jobs.is_empty()
+        assert store.cells.lookup("item/1") == .Some(0) && store.cells.lookup("item/70") == .Some(69)
+        assert store.cells.lookup("item/901") == .Some(-1) && store.cells.lookup("item/900") is .None && store.cells.lookup("mount/5") is .None
+
+        // Cell 9 sits at column 1, row 1, with the icon's own edge repeated around it.
+        let pic = decode_webp(raw)?
+        for (x, y, sx, sy) in [(0u64, 0u64, 0u64, 0u64), (1u64, 1u64, 0u64, 0u64), (21u64, 31u64, 20u64, 30u64), (57u64, 57u64, 55u64, 55u64)] {
+            let at = ((ICON_CELL + y) * ICON_SHEET_PX + ICON_CELL + x) * 4
+            for c in 0..4u64 { assert store.sheets[0].texels[at + c] == pic.rgba[(sy * 56 + sx) * 4 + c] }
+        }
+
+        // A finished batch: one icon the server lacks, one lost on the way.
+        std.sys.write_text("$dir/fetch-0.log", "404 https://img.wowthing.org/56/item/950.webp\n000 https://img.wowthing.org/56/item/951.webp\n")?
+        store.hold = 0
+        store.jobs.push(IconJob { names: ["item/950", "item/951"], log: "$dir/fetch-0.log", until: now + 45_000 })
+        assert store.pass(dir, ["item/950", "item/951"], now) == 0
+        assert store.jobs.is_empty() && store.hold > now && !(std.sys.Fs.exists("$dir/fetch-0.log")?)
+        assert store.cells.lookup("item/950") == .Some(-1) && store.cells.lookup("item/951") is .None
+        // Asked for again once the mark is old.
+        assert read_icon(dir, "item/950", now) is .Absent && read_icon(dir, "item/950", now + 15 * 86_400_000) is .Missing
+    }
+}
+
+// What a click on the tile column opens, every six points down the list.
+priv fn opened_rows(mut scene: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell) -> Vec<i64>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, ui.desktop.Host } {
+    let out: Vec<i64> = []
+    for step in 0..60u64 {
+        s.cache.hunt.open = -1
+        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let y = 260.0 + step.to_f32() * 6.0
+        scene.input_with(mut s, ui.Input.Down { x: 592.0, y }, draw, on)
+        scene.input_with(mut s, ui.Input.Up { x: 592.0, y }, draw, on)
+        if s.cache.hunt.open >= 0 && !out.contains(s.cache.hunt.open) { out.push(s.cache.hunt.open) }
+    }
+    move out
+}
+
+test "a row still answers to a click on its icon" {
+    provide { std.sys.Host, ui.desktop.Host.Memory } {
+        let now: i64 = 1798243010
+        let s = State { library: sample(now), now, demo: true, french: true }
+        let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        ui.dispatch_with(mut scene, mut s, .SetHuntTab(.Sets), draw, on)
+        let names = page_icons(s)
+        assert names.contains("class/8")
+        let plain = opened_rows(mut scene, mut s, mut sh)
+        s.icons.sheets.push(IconSheet { image: 1, used: 64 })
+        for i in 0..names.len() { s.icons.cells.insert(names[i].clone(), (63 - i).to_i64()) }
+        let pictured = opened_rows(mut scene, mut s, mut sh)
+        // The sheet behind a tile is far larger than the tile: it must not catch the pointer.
+        assert plain.len() > 4 && pictured == plain
+    }
+}
