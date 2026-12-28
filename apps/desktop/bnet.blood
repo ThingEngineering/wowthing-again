@@ -1,0 +1,186 @@
+namespace wowthing
+
+// Endpoint and response layouts mirror UserCharactersJob and UserBulkDataJob.
+// Keep the Battle.net namespace separate from both Web IDs and local GUIDs.
+fn region_id(area: str) -> i64 {
+    match area {
+        "us" => 1
+        "kr" => 2
+        "eu" => 3
+        "tw" => 4
+        _ => 0
+    }
+}
+
+fn token_valid(token: str) -> bool {
+    if token.is_empty() || token.len() > 8192 { return false }
+    for i in 0..token.len() {
+        let byte = token.byte(i)
+        if byte < 33 || byte > 126 { return false }
+    }
+    true
+}
+
+priv fn bnet_part(area: str, folder: str, part: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    if !folder.is_empty() { return catalog_files(folder, part)? }
+    let endpoint = if part == "profile" { "" } else { "/collections/$part" }
+    let url = "https://$area.api.blizzard.com/profile/user/wow$endpoint?namespace=profile-$area"
+    let text = fetch_data(url, true)?
+    std.json.Value.parse(text) catch { _ => fail .Invalid }
+}
+
+fn bnet_roster(profile: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = jget(profile, "wow_accounts") else { fail .Invalid }
+    let chars = std.buf.new<std.json.Value>()
+    for i in 0..items.len() {
+        let account = items.get(i)
+        let rows = jget(account, "characters")
+        if !rows.is_array() { fail .Invalid }
+        for j in 0..rows.len() {
+            if chars.len() >= 4096 { fail .TooLarge }
+            let row = element(rows, j)
+            let realm = jget(row, "realm")
+            let name = field_text(row, "name")
+            if number(row, "id") <= 0 || number(realm, "id") <= 0 || name.is_empty() { fail .Invalid }
+            let entry = std.json.object()
+            entry.push("gameAccount", jint(i.to_i64() + 1))
+            entry.push("blizzardId", jint(number(row, "id")))
+            entry.push("name", jtext(name))
+            entry.push("level", jint(number(row, "level")))
+            entry.push("realmId", jint(number(realm, "id")))
+            entry.push("realmSlug", jtext(field_text(realm, "slug")))
+            entry.push("classId", jint(number(jget(row, "playable_class"), "id")))
+            entry.push("raceId", jint(number(jget(row, "playable_race"), "id")))
+            entry.push("faction", jtext(field_text(jget(row, "faction"), "type")))
+            entry.push("gender", jtext(field_text(jget(row, "gender"), "type")))
+            chars.push(entry.finish())
+        }
+    }
+    .List { items: move chars }
+}
+
+fn bnet_ids(rows: std.json.Value, field: str) -> std.json.Value fails { ImportError } {
+    let .List { items } = rows else { fail .Invalid }
+    let ids = std.buf.new<std.json.Value>()
+    for i in 0..items.len() {
+        let id = number(jget(items.get(i), field), "id")
+        if id <= 0 { fail .Invalid }
+        ids.push(jint(id))
+    }
+    .List { items: move ids }
+}
+
+fn bnet_heirlooms(rows: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = rows else { fail .Invalid }
+    let levels = std.json.object()
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let id = number(jget(row, "heirloom"), "id")
+        let level = jget(jget(row, "upgrade"), "level").as_i64() ?? -1
+        if id <= 0 || level < 0 { fail .Invalid }
+        levels.push("$id", jint(level))
+    }
+    levels.finish()
+}
+
+fn bnet_pets(rows: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = rows else { fail .Invalid }
+    let grouped = Map.new<i64, Vec<u64>>()
+    for i in 0..items.len() {
+        let id = number(jget(items.get(i), "species"), "id")
+        if id <= 0 || number(items.get(i), "level") <= 0 { fail .Invalid }
+        let indices = grouped.get(id) ?? Vec.new<u64>()
+        if indices.len() > 1024 { fail .TooLarge }
+        indices.push(i)
+        grouped.insert(id, move indices)
+    }
+    let species = std.json.object()
+    for id in grouped.keys_view() {
+        let pets = std.buf.new<std.json.Value>()
+        for i in grouped.get(id) ?? Vec.new<u64>() {
+            let item = items.get(i)
+            let pet = std.json.object()
+            pet.push("level", jint(number(item, "level")))
+            pet.push("quality", jtext(field_text(jget(item, "quality"), "type")))
+            pet.push("breedId", jint(number(jget(item, "stats"), "breed_id")))
+            pets.push(pet.finish())
+        }
+        species.push("$id", .List { items: move pets })
+    }
+    species.finish()
+}
+
+fn bnet_appearances(slots: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = slots else { fail .Invalid }
+    let ids = std.buf.new<std.json.Value>()
+    let unique = Map.new<i64, bool>()
+    for i in 0..items.len() {
+        let appearances = jget(items.get(i), "appearances")
+        if !appearances.is_array() { fail .Invalid }
+        for j in 0..appearances.len() {
+            let id = number(element(appearances, j), "id")
+            if id <= 0 { fail .Invalid }
+            if unique.contains(id) { continue }
+            unique.insert(id, true)
+            ids.push(jint(id))
+        }
+    }
+    .List { items: move ids }
+}
+
+fn bnet_cache(root: str, area: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    let saved = catalog_files("$root/bnet", area)?
+    if field_text(saved, "region") != area || !jget(saved, "account").is_object() || !jget(saved, "characters").is_array() { fail .Invalid }
+    move saved
+}
+
+fn bnet_sync(root: str, area: str, folder: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    if folder.is_empty() && !token_valid(std.sys.Env.var("WOWTHING_BNET_TOKEN") ?? "") { fail .Empty }
+    let profile = bnet_part(area, folder, "profile")?
+    let roster = bnet_roster(profile)?
+    let account = std.json.object()
+    let summary = std.json.object()
+    summary.push("region", jtext(area))
+    summary.push("characters", jint(roster.len().to_i64()))
+    for part in ["mounts", "pets", "toys", "heirlooms", "transmogs"] {
+        let response = bnet_part(area, folder, part)?
+        let field = if part == "transmogs" { "slots" } else { part.clone() }
+        let rows = jget(response, field)
+        let data = match part {
+            "mounts" => bnet_ids(rows, "mount")?
+            "toys" => bnet_ids(rows, "toy")?
+            "pets" => bnet_pets(rows)?
+            "heirlooms" => bnet_heirlooms(rows)?
+            _ => bnet_appearances(rows)?
+        }
+        let name = match part {
+            "mounts" => "mountIds"
+            "pets" => "petsBySpecies"
+            "heirlooms" => "heirlooms"
+            "toys" => "toyIds"
+            _ => "appearanceIds"
+        }
+        account.push(name, data)
+        summary.push(name, jint(data.len().to_i64()))
+    }
+    // Only keep the allowlisted normalized values. Publish once all six
+    // endpoints succeed, so an expired token cannot erase a previous scan.
+    let snapshot = std.json.object()
+    snapshot.push("source", jtext("Battle.net"))
+    snapshot.push("region", jtext(area))
+    snapshot.push("importedAt", jint(clock_seconds()))
+    snapshot.push("characters", roster)
+    snapshot.push("account", account.finish())
+    std.sys.Fs.make_dir_all(root) catch { _ => fail .Storage }
+    if !(std.sys.Fs.exists("$root/bnet") ?? false) {
+        std.sys.Fs.create_dir_mode("$root/bnet", 448) catch { _ => fail .Storage }
+    }
+    let encoded = std.json.encode(snapshot.finish())
+    if encoded.len() > 67108864 { fail .TooLarge }
+    std.sys.Fs.write_atomic("$root/bnet/$area.json", encoded) catch { _ => fail .Storage }
+    summary.finish()
+}

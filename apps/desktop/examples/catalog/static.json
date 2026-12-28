@@ -1,0 +1,175 @@
+{
+  "rawMounts": [
+    [
+      6,
+      2,
+      458,
+      "Example Pony",
+      [
+        901
+      ]
+    ]
+  ],
+  "rawPets": [
+    [
+      47,
+      2,
+      2,
+      2,
+      7390,
+      10680,
+      "Example Bird",
+      [
+        5678
+      ]
+    ]
+  ],
+  "rawToys": [
+    [
+      1,
+      0,
+      500,
+      "Example Orb"
+    ]
+  ],
+  "rawCurrencies": [
+    [
+      2003,
+      250,
+      0,
+      0,
+      1000,
+      0,
+      0,
+      0,
+      "Test Token",
+      ""
+    ]
+  ],
+  "rawReputations": [
+    [
+      72,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      false,
+      "Test City",
+      [],
+      [
+        42000
+      ]
+    ]
+  ],
+  "reputationTiers": {
+    "0": {
+      "names": [
+        "Friendly",
+        "Honored",
+        "Revered",
+        "Exalted"
+      ],
+      "minValues": [
+        3000,
+        9000,
+        21000,
+        42000
+      ]
+    }
+  },
+  "rawTransmogSets": [
+    [
+      2,
+      "Example Set",
+      128,
+      1,
+      1,
+      [
+        [
+          0,
+          1234,
+          4444
+        ]
+      ]
+    ]
+  ],
+  "rawRealms": [
+    [
+      42,
+      3,
+      200,
+      "Example Realm",
+      "example",
+      "enUS"
+    ]
+  ],
+  "rawChallengeDungeons": [
+    [
+      503,
+      10,
+      101,
+      "Example Cave",
+      [
+        1800,
+        1440,
+        1080
+      ]
+    ]
+  ],
+  "instancesRaw": [
+    [
+      12,
+      10,
+      "Example Keep",
+      "EK"
+    ]
+  ],
+  "characterClasses": {
+    "8": {
+      "id": 8,
+      "name": "Mage"
+    }
+  },
+  "characterRaces": {
+    "1": {
+      "id": 1,
+      "name": "Human"
+    }
+  },
+  "characterSpecializations": {
+    "62": {
+      "id": 62,
+      "name": "Arcane",
+      "classId": 8
+    }
+  },
+  "heirlooms": [
+    {
+      "id": 1,
+      "itemId": 1234,
+      "upgradeItemIds": [
+        101,
+        102,
+        103
+      ]
+    }
+  ],
+  "illusions": {
+    "2": {
+      "id": 2,
+      "enchantmentId": 203,
+      "name": "Example Fire"
+    }
+  },
+  "rawProfessions": [
+    [
+      164,
+      0,
+      "Example Trade",
+      "example"
+    ]
+  ]
+}

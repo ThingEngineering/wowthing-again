@@ -1,0 +1,80 @@
+namespace wowthing
+
+// Source IDs in transmogSourcesSquishV2 are keys into the ItemModifiedAppearance
+// game table. UserUploadJob.cs derives both appearance and source ownership
+// from this table. The legacy transmogIdsSquish list can include unowned looks.
+@derive(Copy)
+struct ModifiedAppearance {
+    id: i64
+    itemId: i64
+    modifier: i64
+    appearanceId: i64
+    sourceType: i64
+}
+
+fn read_appearance_table(raw: str) -> Vec<ModifiedAppearance> fails { ImportError } {
+    let rows = Vec.new<ModifiedAppearance>()
+    let header = "ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum"
+    let lines = raw.split("\n")
+    if lines.is_empty() || (lines[0].trim() != header && lines[0].trim() != "$header,Flags") { fail .Invalid }
+    let previous: i64 = 0
+    for i in 1..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() { continue }
+        let fields = line.split(",")
+        if fields.len() != 6 && fields.len() != 7 { fail .Invalid }
+        let id = literal(fields[0])
+        let item = literal(fields[1])
+        let modifier = std.num.parse_i64(fields[2]) ?? -1
+        let appearance = std.num.parse_i64(fields[3]) ?? -1
+        let source = std.num.parse_i64(fields[5]) ?? -1
+        if id <= previous || item <= 0 || item > 2147483647 || modifier < 0 || modifier >= 1000
+            || appearance < 0 || source < 0 { fail .Invalid }
+        previous = id
+        // Match the Warglaives override in DumpsTool.ImportItemAppearances.
+        if (item == 32837 || item == 32838) && modifier == 0 { appearance = 34777 }
+        rows.push(ModifiedAppearance { id, itemId: item, modifier, appearanceId: appearance, sourceType: source })
+    }
+    if rows.is_empty() { fail .Invalid }
+    move rows
+}
+
+fn collector_looks(ids: std.json.Value, rows: Vec<ModifiedAppearance>, items: Vec<ItemDef>) -> Ownership fails { ImportError } {
+    let source_ids = Ownership {}
+    read_owned_ids(mut source_ids, ids, true)?
+    let seen = Ownership {}
+    if !source_ids.known { return move seen }
+    let valid = Map.new<i64, bool>()
+    let confirmed = Map.new<i64, bool>()
+    let collected = Map.new<i64, bool>()
+    let resolved: i64 = 0
+    for row in rows {
+        let collectible = row.sourceType != 6 && row.sourceType != 9
+        if collectible { valid.insert(row.appearanceId, true) }
+        if !source_ids.ids.contains(row.id) { continue }
+        resolved += 1
+        seen.sources.insert(row.itemId * 1000 + row.modifier, true)
+        if row.appearanceId <= 0 { continue }
+        if collectible { confirmed.insert(row.appearanceId, true) }
+        let canonical = appearance_id(items, row.itemId, row.modifier)
+        collected.insert(row.appearanceId, true)
+        if canonical > 0 && collectible { seen.ids.insert(canonical, 1) }
+    }
+    // CacheService filters appearances for which the player has no valid
+    // source. Unknown table IDs must not turn a partial scan into negatives.
+    for id in collected.keys_view() {
+        if !valid.contains(id) || confirmed.contains(id) { seen.ids.insert(id, 1) }
+    }
+    seen.known = resolved == source_ids.ids.len().to_i64()
+    seen.resolved = resolved
+    seen.unmapped = source_ids.ids.len().to_i64() - resolved
+    move seen
+}
+
+fn collector_set_ownership(folder: str, data: std.json.Value, items: Vec<ItemDef>) -> Ownership
+    needs { std.sys.Fs } fails { ImportError } {
+    let ids = jget(data, "transmogSourcesSquishV2")
+    if ids.is_null() || ids.len() == 0 { return Ownership {} }
+    let raw = bounded_text("$folder/itemmodifiedappearance.csv")?
+    collector_looks(ids, read_appearance_table(raw)?, items)?
+}

@@ -1,0 +1,54 @@
+namespace wowthing
+
+// Saved settings only apply when explicitly paired with that user's Web
+// response. Their account IDs and character IDs have no local GUID meaning.
+priv fn setting_ids(settings: std.json.Value, key: str) -> Vec<i64> fails { ImportError } {
+    let ids = Vec.new<i64>()
+    let rows = jget(settings, key)
+    if rows.is_null() { return move ids }
+    let .List { items } = rows else { fail .Invalid }
+    if items.len() > 4096 { fail .TooLarge }
+    for i in 0..items.len() {
+        let id = items.get(i).as_i64() ?? 0
+        if id <= 0 { fail .Invalid }
+        ids.push(id)
+    }
+    move ids
+}
+
+fn apply_site_settings(raw: std.json.Value, settings: std.json.Value) -> std.json.Value fails { ImportError } {
+    let prefs = jget(settings, "characters")
+    let accounts = jget(settings, "accounts")
+    let shared = jget(raw, "public").as_bool() ?? false
+    if !prefs.is_object() || (!accounts.is_object() && !shared) { fail .Invalid }
+    let hidden = setting_ids(prefs, "hiddenCharacters")?
+    let ignored = setting_ids(prefs, "ignoredCharacters")?
+    let pinned = setting_ids(prefs, "pinnedCharacters")?
+    let .List { items } = jget(raw, "charactersRaw") else { fail .Invalid }
+    if items.len() > 1024 { fail .TooLarge }
+    let positions = Map.new<i64, u64>()
+    let others = Vec.new<u64>()
+    for i in 0..items.len() {
+        let row = items.get(i)
+        if row.len() != 54 || !row.is_array() { fail .Invalid }
+        let id = row_num(row, 0)
+        let account = row_num(row, 4)
+        if !shared && !(jget(jget(accounts, "$account"), "enabled").as_bool() ?? false) { continue }
+        if hidden.contains(id) || ignored.contains(id) { continue }
+        if pinned.contains(id) { positions.insert(id, i) }
+        else { others.push(i) }
+    }
+    let chars = std.buf.new<std.json.Value>()
+    for id in pinned {
+        let i: Option<u64> = try positions.get(id)
+        if i is .Some(pos) {
+            chars.push(items.get(pos).clone())
+            positions.remove(id)
+        }
+    }
+    for i in others { chars.push(items.get(i).clone()) }
+    let result = std.json.object()
+    append_fields(mut result, raw, "charactersRaw")
+    result.push("charactersRaw", .List { items: move chars })
+    result.finish()
+}

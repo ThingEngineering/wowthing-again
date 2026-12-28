@@ -1,0 +1,131 @@
+namespace wowthing
+
+test "Collector transmog comes from the modified appearance table, not a legacy ID list" {
+    let rows = read_appearance_table("ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum,Flags\r\n600,100,4,85,0,2,0\r\n601,101,0,99,0,9,0\r\n602,102,0,99,0,1,0\r\n")?
+    let items = Vec.new<ItemDef>()
+    let seen = collector_looks(std.json.Value.parse("[600,601]")?, rows, items)?
+    assert seen.resolved == 2 && seen.unmapped == 0 && seen.known
+    assert seen.sources.contains(100004) && seen.ids.contains(85) && !seen.ids.contains(99)
+    let incomplete = collector_looks(std.json.Value.parse("[600,700]")?, rows, items)?
+    assert owned_state(incomplete, 85) == "owned" && owned_state(incomplete, 99) == "unknown"
+    assert incomplete.unmapped == 1
+    assert (try read_appearance_table("wrong,columns\n1,2,3")) is .Err(.Invalid)
+}
+
+test "Battle.net matching requires unambiguous character, realm and region IDs" {
+    let profile = std.json.Value.parse(r#"{"region":"eu","characters":[{"name":"Renamed","realmId":42,"blizzardId":2801},{"name":"Same","realmId":42,"blizzardId":2},{"name":"Same","realmId":43,"blizzardId":2801}]}"#)?
+    let realms = std.json.Value.parse(r#"[{"id":42,"regionId":3,"connectedRealmId":99},{"id":43,"regionId":1}]"#)?
+    let roster = Library { rows: [Character { guid: "Player-42-0AF1", name: "Same" }, Character { guid: "Player-43-0AF1" }] }
+    let linked = match_roster(profile, roster, realms)
+    assert at_path(linked, "characters/0/collectorGuid") == jtext("Player-42-0AF1")
+    assert at_path(linked, "characters/1/collectorGuid").is_null()
+    assert at_path(linked, "characters/2/collectorGuid").is_null()
+    let group = Library { rows: [Character { guid: "Player-99-0AF1" }] }
+    assert at_path(match_roster(profile, group, realms), "characters/0/collectorGuid") == jtext("Player-99-0AF1")
+    assert blizzard_key("Player-42-🐾").is_empty()
+    roster.rows.push(Character { guid: "Player-42-af1" })
+    assert at_path(match_roster(profile, roster, realms), "characters/0/collectorGuid").is_null()
+}
+
+test "catalog items expand delta IDs, names, item classes and modifier pairs" {
+    let source = r#"{"rawItems":[[100,0,0,0,0,2,0,0,11,266,0,0,[],[80,0,81,4]],[5,1,0,0,0,3,0,0,11,270]],"names":["Cuirasse","Gants"],"classIdSubclassIdInventoryTypes":[[4,3,5]]}"#
+    let items = item_index(source)?
+    assert item_name(items, 105) == "Gants" && item_name(items, 104).is_empty()
+    assert items[0].subclass == 3 && items[0].inventoryType == 5 && items[1].itemLevel == 270
+    assert appearance_id(items, 100, 4) == 81 && appearance_id(items, 100, 5) == 0
+    assert (try item_index(r#"{"rawItems":[[1,2,0,0,0,1,0,0,0,2]],"names":["A"],"classIdSubclassIdInventoryTypes":[[0,0,0]]}"#)) is .Err(.Invalid)
+    assert (try check_part("static", r#"{"rawToys":[1]}"#)) is .Err(.Invalid)
+    assert !valid_locale("../enUS") && valid_locale("frFR")
+}
+
+test "unknown collections differ from empty scans and from visible pets" {
+    let source = std.json.Value.parse(r#"{"charactersRaw":[],"toysPacked":""}"#)?
+    let account = jget(site_report(source, "collections")?, "account")
+    assert owned_state(owned_for("pets", account, false)?, 47) == "unknown"
+    assert owned_state(owned_for("mounts", account, false)?, 6) == "unknown"
+    assert owned_state(owned_for("toys", account, false)?, 1) == "missing"
+    let local = std.json.Value.parse(r#"{"toys":[],"battlePets":{"one":{"speciesId":47,"level":25},"two":{"speciesId":47,"level":5}}}"#)?
+    assert owned_state(owned_for("toys", local, true)?, 1) == "unknown"
+    let pets = owned_for("pets", local, true)?
+    assert pets.copies.get(47)? == 2 && pets.ids.get(47)? == 25
+    assert (try owned_for("pets", std.json.Value.parse(r#"{"battlePets":{"bad":{}}}"#)?, true)) is .Err(.Invalid)
+}
+
+test "illusions use enchantment IDs and heirloom level zero is owned" {
+    let account = std.json.Value.parse(r#"{"illusionIds":[1899],"heirlooms":{"9":0}}"#)?
+    let rows = std.json.Value.parse(r#"[{"id":2,"enchantmentId":1899},{"id":1899,"enchantmentId":74}]"#)?
+    let items = Vec.new<ItemDef>()
+    let illusions = collection_progress(rows, items, owned_for("illusions", account, false)?, "illusions", "owned", false)?
+    assert number(illusions, "owned") == 1 && at_path(illusions, "results/0/id") == jint(2)
+    let heirlooms = std.json.Value.parse(r#"[{"id":9,"itemId":922,"upgradeItemIds":[13,14]}]"#)?
+    let result = collection_progress(heirlooms, items, owned_for("heirlooms", account, false)?, "heirlooms", "owned", false)?
+    assert at_path(result, "results/0/nextUpgradeItemId") == jint(13)
+    assert at_path(result, "results/0/upgradeLevel") == jint(0)
+}
+
+test "sets restart item deltas at each modifier and retain unknown appearances" {
+    let items: Vec<ItemDef> = [
+        ItemDef { id: 100, name: "Belt", appearances: [1,0,2,4] },
+        ItemDef { id: 102, name: "Hat", appearances: [3,0] }
+    ]
+    let account = std.json.Value.parse(r#"{"appearanceIds":[1],"itemIdsByModifier":{"4":[100]}}"#)?
+    let seen = owned_for("sets", account, false)?
+    let groups = std.json.Value.parse("[[0,100,2],[4,100],[5,102]]")?
+    let result = set_progress(groups, items, seen, true, 0, 0)?
+    assert result.owned == 2 && result.missing == 1 && result.unknown == 1
+    assert result.state() == "partial" && number(result.pieces[2], "itemId") == 100
+    assert set_progress(groups, items, Ownership {}, false, 0, 0)?.state() == "unknown"
+    assert (try set_progress(std.json.Value.parse("[[1,5,-2]]")?, items, seen, false, 0, 0)) is .Err(.Invalid)
+}
+
+test "primary items decode before slot grouping, with class, faction and quality restrictions" {
+    let items: Vec<ItemDef> = [
+        ItemDef { id: 11, name: "Robe", inventoryType: 20, appearances: [1,0] },
+        ItemDef { id: 12, name: "Chest", inventoryType: 5, appearances: [2,0] },
+        ItemDef { id: 13, name: "Hat", inventoryType: 1, classMask: 2 },
+        ItemDef { id: 14, name: "Belt", inventoryType: 6, flags: 8 },
+        ItemDef { id: 15, name: "Legendary", inventoryType: 9, quality: 5 }
+    ]
+    let seen = owned_for("sets", std.json.Value.parse(r#"{"appearanceIds":[2]}"#)?, false)?
+    let groups = std.json.Value.parse("[[0,10000011,1,1,1,1]]")?
+    let result = set_progress(groups, items, seen, true, 1, 4)?
+    assert result.pieces.len() == 2 && result.owned == 1 && result.state() == "owned"
+    assert number(result.pieces[1], "itemId") == 12 && jget(result.pieces[1], "primary") == jbool(true)
+}
+
+test "Battle.net profile and pets keep only needed fields and deduplicate appearances" {
+    let source = std.json.Value.parse(r#"{"id":888,"wow_accounts":[{"id":123,"characters":[{"id":900,"realm":{"id":80},"name":"Test","_links":{"secret":"private"}}]}]}"#)?
+    let chars = bnet_roster(source)?
+    assert at_path(chars, "0/blizzardId") == jint(900)
+    assert !chars.encode().contains("private") && !chars.encode().contains("123")
+    let pets = bnet_pets(std.json.Value.parse(r#"[{"level":25,"species":{"id":47},"stats":{"breed_id":8}},{"level":2,"species":{"id":47}}]"#)?)?
+    assert jget(pets, "47").len() == 2 && at_path(pets, "47/0/breedId") == jint(8)
+    let ids = bnet_appearances(std.json.Value.parse(r#"[{"appearances":[{"id":41}]},{"appearances":[{"id":41},{"id":45}]}]"#)?)?
+    assert ids.encode() == "[41,45]"
+    assert (try bnet_ids(std.json.Value.parse("[{}]")?, "toy")) is .Err(.Invalid)
+    assert (try bnet_roster(std.json.Value.parse(r#"{"error":"denied"}"#)?)) is .Err(.Invalid)
+    assert region_id("eu") == 3 && region_id("../eu") == 0 && !token_valid("line\nbreak") && !token_valid("")
+}
+
+test "reputation tiers handle negative progress, exact thresholds and renown caps" {
+    let tiers = std.json.Value.parse(r#"{"0":{"names":["Unfriendly","Neutral","Friendly"],"minValues":[-3000,0,3000]}}"#)?
+    let caps = Map.new<i64, i64>()
+    let def = std.json.Value.parse(r#"{"tierId":0,"id":72}"#)?
+    let low = standing(def, -250, tiers, caps)
+    assert number(low, "current") == 2750 && number(low, "remaining") == 250
+    assert field_text(standing(def, 0, tiers, caps), "standing") == "Neutral"
+    assert number(standing(def, 42000, tiers, caps), "remaining") == 0
+    caps.insert(99, 10)
+    let renown = std.json.Value.parse(r#"{"renownCurrencyId":99,"maxValues":[2500]}"#)?
+    assert number(standing(renown, 18450, tiers, caps), "remaining") == 1550
+    assert number(standing(renown, 25000, tiers, caps), "remaining") == 0
+}
+
+test "inventory searches only slots, matches local names and preserves owners" {
+    let source = std.json.Value.parse(r#"{"owners":[{"owner":"Player-1-1","data":{"items":{"countByItemId":{"55":4},"containers":{"b0":{"location":"bags","slots":{"s1":{"count":4,"itemId":55}}}}}}},{"owner":"account-1","data":{"warbank":{"inventory":{"containers":{"b13":{"location":"warband","slots":{"s1":{"count":5,"itemId":55}}}}}}}}]}"#)?
+    let q = StockQuery { term: "anneau", index: [ItemDef { id: 55, name: "Anneau noir" }] }
+    scan_stock(mut q, source)
+    assert q.totals.get(55)? == 9 && q.positions.len() == 2
+    assert field_text(q.positions[1], "owner") == "account-1"
+    assert field_text(q.positions[1], "location") == "warband"
+}

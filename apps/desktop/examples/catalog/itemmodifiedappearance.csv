@@ -1,0 +1,5 @@
+ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum,Flags
+600,1234,0,4885,0,1,0
+601,1234,0,4885,1,2,0
+602,5678,4,5050,0,2,0
+603,5678,0,4000,0,1,0

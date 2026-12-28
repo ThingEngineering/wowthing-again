@@ -1,0 +1,116 @@
+namespace wowthing
+
+@derive(std.Json)
+struct ItemDef {
+    id: i64
+    name: str
+    quality: i64 = 0
+    expansion: i64 = 0
+    itemLevel: i64 = 0
+    itemClass: i64 = 0
+    subclass: i64 = 0
+    inventoryType: i64 = 0
+    flags: i64 = 0
+    classMask: i64 = 0
+    appearances: Vec<i64> = []
+}
+
+priv fn at_number(row: std.json.DocNode, index: u64) -> i64 fails { ImportError } {
+    let .Some(value) = row.at(index) else { fail .Invalid }
+    let .Some(n) = value.as_i64() else { fail .Invalid }
+    n
+}
+
+// The first column is a delta. Resolve name and item class dictionary
+// references once at sync time, walking the compact JSON without a deep copy.
+fn item_index(raw: str) -> Vec<ItemDef> fails { ImportError } {
+    let doc = std.json.Doc.parse(raw) catch { _ => fail .Invalid }
+    let .Some(names_node) = doc.root().get("names") else { fail .Invalid }
+    let .Some(types_node) = doc.root().get("classIdSubclassIdInventoryTypes") else { fail .Invalid }
+    let .Some(rows) = doc.root().get("rawItems") else { fail .Invalid }
+    let names = std.json.decode_bytes<Vec<str>>(names_node.raw_bytes()) catch { _ => fail .Invalid }
+    let types = std.json.decode_bytes<Vec<Vec<i64>>>(types_node.raw_bytes()) catch { _ => fail .Invalid }
+    let masks = Vec.new<i64>()
+    if doc.root().get("classMasks") is .Some(values) {
+        masks = std.json.decode_bytes<Vec<i64>>(values.raw_bytes()) catch { _ => fail .Invalid }
+    }
+    let canonical = Map.new<i64, i64>()
+    if doc.root().get("appearanceMap") is .Some(mapping) && mapping.to_value() is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let id = literal(keys.get(i))
+            let target = values.get(i).as_i64() ?? 0
+            if id > 0 && target > 0 { canonical.insert(id, target) }
+        }
+    }
+    let entries = Vec.new<ItemDef>()
+    let cursor = rows.elems()
+    let id: i64 = 0
+    while cursor.next(rows) is .Some(row) {
+        let diff = at_number(row, 0)?
+        let name_key = at_number(row, 1)?
+        let class_key = at_number(row, 4)?
+        if diff < 1 || diff > 2_147_483_647 - id || name_key < 0 || name_key.to_u64() >= names.len()
+            || class_key < 0 || class_key.to_u64() >= types.len() { fail .Invalid }
+        id += diff
+        let definition = types[class_key.to_u64()]
+        if definition.len() < 3 { fail .Invalid }
+        let mask_key = at_number(row, 2)?
+        if mask_key < 0 || (!masks.is_empty() && mask_key.to_u64() >= masks.len()) { fail .Invalid }
+        let looks = Vec.new<i64>()
+        if row.at(13) is .Some(pairs) && !pairs.is_null() {
+            looks = std.json.decode_bytes<Vec<i64>>(pairs.raw_bytes()) catch { _ => fail .Invalid }
+            if looks.len() % 2 != 0 { fail .Invalid }
+            for i in 0..looks.len()/2 {
+                let id = looks[i*2]
+                looks[i*2] = canonical.get(id) ?? id
+            }
+        }
+        entries.push(ItemDef {
+            id, name: names[name_key.to_u64()].clone(),
+            itemClass: definition[0], subclass: definition[1], inventoryType: definition[2],
+            flags: at_number(row, 7)?, classMask: if masks.is_empty() { 0 } else { masks[mask_key.to_u64()] },
+            quality: at_number(row, 5)?, expansion: at_number(row, 8)?, itemLevel: at_number(row, 9)?,
+            appearances: move looks
+        })
+    }
+    if entries.is_empty() { fail .Invalid }
+    move entries
+}
+
+fn write_item_index(folder: str, raw: str) needs { std.sys.Fs } fails { ImportError } {
+    let items = item_index(raw)?
+    let index = std.json.encode(items)
+    if index.len() > 67108864 { fail .TooLarge }
+    std.sys.Fs.write_atomic("$folder/index.json", index) catch { _ => fail .Storage }
+}
+
+fn catalog_items(folder: str) -> Vec<ItemDef> needs { std.sys.Fs } fails { ImportError } {
+    let bytes = std.sys.Fs.read_regular_bounded("$folder/index.json", 67108864) catch { _ => fail .Storage }
+    std.json.decode_bytes<Vec<ItemDef>>(bytes) catch { _ => fail .Invalid }
+}
+
+fn item_pos(items: Vec<ItemDef>, id: i64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = items.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if items[mid].id < id { lo = mid + 1 }
+        else if items[mid].id > id { hi = mid }
+        else { return .Some(mid) }
+    }
+    .None
+}
+
+fn item_name(items: Vec<ItemDef>, id: i64) -> str {
+    if item_pos(items, id) is .Some(i) { return items[i].name.clone() }
+    ""
+}
+
+fn appearance_id(items: Vec<ItemDef>, id: i64, modifier: i64) -> i64 {
+    let .Some(index) = item_pos(items, id) else { return 0 }
+    let looks = items[index].appearances
+    for i in 0..looks.len()/2 {
+        if looks[2*i+1] == modifier { return looks[2*i] }
+    }
+    0
+}

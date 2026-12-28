@@ -1,51 +1,51 @@
 # Parité fonctionnelle avec WoWthing
 
-État du prototype au 28 décembre 2026. La référence est le [routeur de l’espace utilisateur](https://github.com/ThingEngineering/wowthing-again/blob/38f700d47/apps/frontend/user-home/Routes.svelte). Les chemins `/` et `/table` ouvrent le même tableau. Le compte des rubriques inclut les raccourcis vers les collections. Il exclut les outils d’administration et les applications séparées comme les classements et les équipes.
+État du prototype au 28 décembre 2026. La référence est le [routeur de l’espace utilisateur](https://github.com/ThingEngineering/wowthing-again/blob/38f700d47/apps/frontend/user-home/Routes.svelte). Les chemins `/` et `/table` ouvrent le même tableau. Le compte inclut les raccourcis vers les collections. Il exclut les outils d’administration et les applications séparées comme les classements et les équipes.
 
-Sur 29 rubriques, 20 proposent au moins une fonction exploitable et 9 restent à commencer. Aucune ne reproduit encore l’ensemble des opérations du site. Le nombre de rubriques ne mesure pas le pourcentage du travail réalisé. Les dépendances communes, les calculs et la profondeur des sous-rubriques diffèrent beaucoup.
+**Les 29 rubriques ont désormais au moins une fonction exploitable. Aucune n’a encore atteint la parité complète.** La profondeur varie beaucoup. Les paramètres se limitent par exemple à quelques filtres sur les personnages, tandis que le calcul des ensembles exploite les sources de transmogrification, les restrictions et les variantes par emplacement. Ce décompte ne donne pas un pourcentage du travail terminé.
 
-**Fenêtre** désigne les interactions déjà disponibles dans l’application. **Collector** désigne les résultats de `--report` après import de la sauvegarde Lua. **Web** désigne les résultats de `--site` sur une réponse JSON enregistrée localement. Les deux commandes s’exécutent dans le même binaire. Les résultats des commandes sont destinés à alimenter les futurs écrans.
+La fenêtre actuelle sert au tableau et aux fiches. Le reste est accessible en ligne de commande dans le même exécutable. Les [exemples du guide](../README.md) utilisent des données synthétiques.
 
-| Rubrique | Disponible | À compléter pour se rapprocher du site |
+* **Collector** lit la dernière sauvegarde importée avec `--import`. Les rapports bruts restent accessibles sans catalogue.
+* **Web** lit une réponse JSON du site avec `--site`. Les réglages facultatifs restent liés au fichier choisi.
+* **Catalogue** utilise sept fichiers publics de WoWthing et la table des apparences de [wow-dumps](https://github.com/ThingEngineering/wow-dumps). Une mise à jour complète avec `--sync frFR` permet ensuite les recherches locales.
+* **Battle.net** traite un profil et cinq réponses de collections avec `--bnet`, depuis un dossier ou à l’aide d’un jeton existant. Les tests reproductibles utilisent des réponses synthétiques.
+
+| Rubrique | Disponible | À compléter pour la parité |
 | --- | --- | --- |
-| Tableau | Fenêtre, Collector et Web · personnages, guilde, or, niveau, clés, tri et filtres | Colonnes configurables, corvées, calculs de progression, données Battle.net à jour |
-| Personnages | Fenêtre, Collector et Web · fiche, équipement, statistiques et spécialisations selon la source | Noms localisés, comparaison des améliorations, talents et inspection complète |
-| Historique | Collector et Web · variations à chaque relevé local et historique du site par royaume et compte | Concordance des données et agrégations par période |
-| Objets | Collector et Web · piles, sacs, banques, équipement, enchantements, gemmes et quantités par ID | Recherche par nom, règles de stockage, catalogues et restrictions |
-| Métiers | Collector et Web · compétences, recettes connues, traits, commandes et temps de recharge | Recettes manquantes, calcul des connaissances et objectifs hebdomadaires |
-| Hauts faits | Collector et Web · critères, acquisition et somme des statistiques du site | Catégories, prérequis, points et progression comparée |
-| Monnaies | Collector et Web · soldes, plafonds, reste hebdomadaire et transferts | Catégories, règles par saison et équivalences objets |
-| Héritages | Web et anciens exports Collector · objets et niveau d’amélioration | Catalogue complet et coût des niveaux manquants |
-| Illusions | Collector et Web · identifiants appris | Sources, conditions et liste des manquantes |
-| Verrouillages | Collector et Web · instances, difficultés, boss vaincus, échéances | Regroupement des difficultés et règles des anciens raids |
-| Matrice | Web · regroupement de personnages sur deux axes, professions principales et tri par niveau | Royaumes connectés, groupes de races, axes multiples et combinaisons vides |
-| Mythique+ | Collector et Web · clés, semaines, saisons, niveaux dans le temps ou hors délai, scores, coffre, données Raider.IO présentes dans le JSON | Prévision de gain de score, rotation complète, affixes régionaux et actualisation des classements |
-| Progression | Collector et Web · quêtes terminées et en cours, objectifs, sorts et gouffres | Moteur des tâches par extension, dépendances et réinitialisations |
-| Réputations | Collector et Web · valeurs de faction et parangon, progression et récompenses à récupérer | Paliers, renom et filtres par extension |
-| Expéditions | Collector et Web · zones, coordonnées, récompenses et expiration quand fournies | Règles d’éligibilité, cartes et agrégation régionale |
-| Collections | Collector et Web · données de décor, métiers et collections | Artefacts, tour des Mages, complétion des familles |
-| Apparences | Collector et Web · identifiants décompressés et sources par modificateur | Règles d’éligibilité, sources partagées et objets manquants |
-| Montures | Web · identifiants acquis. Collector lit les listes si elles existent | Catalogue, sources d’obtention et suivi des manquantes |
-| Mascottes | Collector et Web · espèces, niveaux, qualité et race si fournie | Doublons utiles, familles, collection manquante et provenance |
-| Jouets | Web · identifiants acquis. Collector lit les listes si elles existent | Correspondance jouet et objet, catalogue et provenance |
+| Tableau | Fenêtre, Collector et Web · personnages, guilde, or, niveau, clés, tri et filtres | Colonnes configurables, corvées et mises à jour en arrière-plan |
+| Personnages | Fiches, équipement, statistiques et spécialisations selon la source. Rapprochement prudent des GUID et des profils Battle.net par région, royaume et identifiant | Comparaison des améliorations, talents et inspection complète |
+| Historique | Variations à chaque relevé local et historique du site par royaume et compte | Concordance des données et agrégations par période |
+| Objets | Recherche par nom ou ID, équipement, sacs, banques, quantités, emplacements, gemmes et enchantements | Règles de stockage, restrictions et filtres avancés |
+| Métiers | Compétences, recettes connues, traits, commandes et temps de recharge | Recettes manquantes, calcul des connaissances et objectifs hebdomadaires |
+| Hauts faits | Critères, acquisition, statistiques et recherche avec points et liens de succession | Arbre des critères, prérequis, points acquis et progression comparée |
+| Monnaies | Noms, soldes, plafonds, reste hebdomadaire, transferts et coûts chez les marchands | Catégories, règles par saison et équivalences objets |
+| Héritages | Catalogue, possession, niveau et prochain objet d’amélioration quand renseigné | Coûts, niveaux maximum selon l’époque et exceptions |
+| Illusions | Correspondance par enchantement, noms, acquisitions et manquantes | Conditions et sources exhaustives |
+| Verrouillages | Instances, difficultés, boss vaincus, échéances | Regroupement des difficultés et règles des anciens raids |
+| Matrice | Regroupement des personnages Web sur deux axes, professions principales et tri par niveau | Groupes de royaumes et de races, axes multiples et combinaisons vides |
+| Mythique+ | Clés, donjons, semaines, saisons, niveaux dans le temps ou hors délai, scores, coffre et données Raider.IO présentes | Prévision de score, rotations, affixes régionaux et actualisation des classements |
+| Progression | Quêtes terminées et en cours, objectifs, sorts et gouffres | Moteur des tâches par extension, dépendances et réinitialisations |
+| Réputations | Paliers localisés, renom, reste à obtenir, parangon et récompenses à récupérer | Exceptions par faction, bonus et filtres par extension |
+| Expéditions | Zones, coordonnées, récompenses et expiration quand fournies | Règles d’éligibilité et agrégation régionale |
+| Collections | Données de décor, métiers et collections | Artefacts, tour des Mages et complétion des familles |
+| Apparences | Sources modifiées du Collector, apparences associées, modificateurs et sources Web | Sources équivalentes entre factions, modes de complétion et filtres personnels |
+| Montures | Catalogue, objets associés, types de source et statut d’acquisition sur profil renseigné | Variantes, exclusions et catégories du site |
+| Mascottes | Espèces, copies, meilleur niveau, familles, qualité et race si fournies | Comparaison des caractéristiques, équipes et doublons utiles |
+| Jouets | Correspondance jouet et objet, type de source, acquis et manquants | Catégories et disponibilité saisonnière |
+| Enchères | Relevé Blizzard ou réponse Web spécifique, filtre par objet ou espèce, royaume connecté, composants régionaux, prix et quantités | Historique, bonnes affaires, alertes et listes de manquants |
+| Explorer | Recherche paginée par nom ou ID, correspondances entre objets, collections et sources | Fêtes, modificateurs avancés et relations entre quêtes |
+| Paramètres | Application ponctuelle des comptes activés et personnages masqués, ignorés ou épinglés à un export Web | Édition, profils persistants, groupes, vues, synchronisation et confidentialité |
+| Cartes de zones | Points d’intérêt, coordonnées, faction, prérequis et récompenses | Éligibilité par personnage, collecte quotidienne et filtres géographiques |
+| Tout | Synthèse des acquis, partiels, manquants et inconnus de six collections | Autres familles de contenu, catégories du site et filtres transversaux |
+| Journal | Recherche par instance ou boss, butin, variantes et difficultés | Filtres de classe, suivi par difficulté et croisement avec les verrouillages |
+| Ensembles | Pièces principales, variantes par emplacement, critères de classe, faction et qualité, complétion par apparence | Groupes manuels, choix du mode complétionniste et exceptions par extension |
+| Marchands | Lieux, prix en monnaies et objets, conditions et récompenses | Achats possibles par personnage et suivi des ensembles vendus |
+| Personnalisations | Recherche par groupe ou nom, objet, quête, haut fait, sort et modificateur liés | Évaluation automatique du déblocage par race et personnage |
 
-## Les neuf rubriques sans équivalent
+## Ce qui reste à vérifier
 
-| Rubrique | Fonction à porter |
-| --- | --- |
-| Enchères | Marchés des royaumes, prix et recherche. Le relevé du marché noir est une source distincte. |
-| Explorer | Recherche dans les données du jeu, modificateurs, fêtes et quêtes |
-| Paramètres | Profils, groupes, préférences et confidentialité du site |
-| Cartes de zones | Points d’intérêt et filtres sur les cartes |
-| Tout | Vue d’ensemble de la complétion et filtres transversaux |
-| Journal | Butin du guide de l’aventurier et critères de difficulté |
-| Ensembles | Pièces et complétion des ensembles de transmogrification |
-| Marchands | Marchands, coûts, conditions et achats possibles |
-| Personnalisations | Options débloquées par race et conditions d’accès |
-
-## Dépendances communes
-
-1. **Identité et synchronisation**. Les réponses privées du site, l’API Battle.net et les GUID du jeu utilisent des identifiants distincts. Aucune connexion automatique à ces services ne fait partie de cette version. Les réponses Web sont lues en mémoire pour éviter une fusion incertaine.
-2. **Catalogues**. Les noms, traductions, prérequis, liens entre objets et collections et conditions des tâches dépendent de données statiques absentes du fichier de l’addon. Sans catalogue exhaustif, un identifiant absent reste inconnu.
-3. **Vérification**. Comparer les résultats du site et de l’application sur des relevés anonymisés pris au même moment. Inclure les comptes multiples, les changements de semaine et les données volontairement cachées. Les tests actuels utilisent des données synthétiques.
-4. **Fonctions en ligne**. L’authentification, les comptes partagés, les équipes, les classements, les tâches serveur et les mises à jour régionales restent à réaliser. Le design des écrans est traité séparément.
+1. **Identité et synchronisation**. La connexion interactive Battle.net, le renouvellement des jetons et la synchronisation privée avec le site restent à développer. Les identifiants internes du site sont conservés séparément. Le rapprochement local ne modifie aucun personnage.
+2. **Couverture des données**. Une liste absente ou vide du Collector laisse la progression inconnue. Un export Web explicitement vide ou une réponse Battle.net vide peut établir une collection vide. Le catalogue peut être plus récent que la sauvegarde et contenir du contenu indisponible.
+3. **Comparaison avec le site**. L’import d’une vraie sauvegarde a permis de vérifier le décodage des sources et des inventaires. Il reste à comparer des relevés simultanés du même compte, avec les mêmes préférences et la même version du jeu, puis à vérifier les changements de semaine et les comptes multiples.
+4. **Réseau et plateformes**. Les tests automatisés utilisent des exemples locaux et vérifient les deux exécutables. Les requêtes authentifiées et les marchés dépassant 64 Mio restent à valider ou à adapter. Les nouveaux écrans viendront après le travail fonctionnel.

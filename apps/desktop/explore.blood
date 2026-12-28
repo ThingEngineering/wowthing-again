@@ -1,0 +1,116 @@
+namespace wowthing
+
+// Column order follows apps/frontend/shared/stores/static/types and
+// apps/frontend/types. Only decode the fields consumed by this query.
+struct CatalogTable {
+    field: str
+    part: str = "static"
+    labels: Vec<str> = []
+}
+
+fn catalog_table(kind: str) -> CatalogTable fails { ImportError } {
+    match kind {
+        "mounts" => CatalogTable { field: "rawMounts", labels: ["id","sourceType","spellId","name","itemIds"] }
+        "pets" => CatalogTable { field: "rawPets", labels: ["id","flags","sourceType","petType","creatureId","spellId","name","itemIds"] }
+        "toys" => CatalogTable { field: "rawToys", labels: ["id","sourceType","itemId","name"] }
+        "heirlooms" | "illusions" => CatalogTable { field: kind.clone() }
+        "classes" => CatalogTable { field: "characterClasses" }
+        "races" => CatalogTable { field: "characterRaces" }
+        "specs" => CatalogTable { field: "characterSpecializations" }
+        "sets" => CatalogTable { field: "rawTransmogSets", labels: ["id","name","classMask","flags","groupId","itemDeltas"] }
+        "currencies" => CatalogTable { field: "rawCurrencies", labels: ["id","categoryId","flags","maxPerWeek","maxTotal",
+            "rechargeAmount","rechargeInterval","transferPercent","name","description"] }
+        "dungeons" => CatalogTable { field: "rawChallengeDungeons", labels: ["id","expansion","mapId","name","timers"] }
+        "instances" => CatalogTable { field: "instancesRaw", labels: ["id","expansion","name","shortName"] }
+        "realms" => CatalogTable { field: "rawRealms", labels: ["id","regionId","connectedRealmId","name","slug","locale","englishName"] }
+        "professions" => CatalogTable { field: "rawProfessions", labels: ["id","type","name","slug"] }
+        "reputations" => CatalogTable { field: "rawReputations", labels: ["id","expansion","tierId","parentId","paragonId",
+            "paragonQuestId","paragonThreshold","renownCurrencyId","accountWide","name","baseValues","maxValues"] }
+        "quests" => CatalogTable { part: "quest", field: "rawQuests", labels: ["id","flags","areaId","categoryId","minLevel","maxLevel","name"] }
+        "achievements" => CatalogTable { part: "achievement", field: "achievementRaw", labels: ["id","categoryId","criteriaTreeId","faction",
+            "flags","minimumCriteria","order","points","supersededBy","supersedes","description","name","reward"] }
+        _ => fail .Invalid
+    }
+}
+
+fn catalog_rows(folder: str, kind: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let table = catalog_table(kind)?
+    let rows = catalog_data(folder, table.part, table.field)?
+    if rows.is_object() && table.labels.is_empty() { return list_values(rows) }
+    if !rows.is_array() { fail .Invalid }
+    if table.labels.is_empty() { return move rows }
+    column_rows(rows, table.labels)
+}
+
+fn field_text(row: std.json.Value, key: str) -> str { jget(row, key).as_str() ?? "" }
+
+fn append_fields(mut obj: std.json.ObjectBuilder, row: std.json.Value, skip: str) {
+    if row is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys.get(i) != skip { obj.push(keys.get(i), values.get(i)) }
+        }
+    }
+}
+
+fn catalog_match(query: str, id: i64, name: str) -> bool {
+    if query == "*" { return true }
+    let numeric: Option<i64> = try std.num.parse_i64(query)
+    if numeric is .Some(n) { return n == id }
+    name.lower().contains(query)
+}
+
+fn title_for(row: std.json.Value, items: Vec<ItemDef>) -> str {
+    let name = field_text(row, "name")
+    if !name.is_empty() { return move name }
+    let id = number(row, "itemId")
+    if id > 0 { return item_name(items, id) }
+    if row.get_view("itemDeltas") is .Some(groups) {
+        return item_name(items, row_num(element(groups, 0), 1) % 10000000)
+    }
+    ""
+}
+
+fn find_entries(root: str, kind: str, term: str, offset: i64) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let c = active_catalog(root)?
+    let folder = c.folder(root)
+    let query = term.trim().lower()
+    if query.is_empty() || offset < 0 { fail .Invalid }
+    if kind == "sources" || kind == "journal" || kind == "vendors" || kind == "customizations" || kind == "zones" {
+        return lookup_sources(folder, c, kind, query, offset)?
+    }
+    let total: i64 = 0
+    let matches = std.buf.new<std.json.Value>()
+    if kind == "items" {
+        let items = catalog_items(folder)?
+        for item in items {
+            if !catalog_match(query, item.id, item.name) { continue }
+            total += 1
+            if total <= offset || matches.len() >= 100 { continue }
+            matches.push(std.json.Value.parse(std.json.encode(item)) catch { _ => fail .Invalid })
+        }
+    } else {
+        let rows = catalog_rows(folder, kind)?
+        let index = if kind == "heirlooms" || kind == "sets" { catalog_items(folder)? } else { Vec.new<ItemDef>() }
+        if rows is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let name = title_for(row, index)
+                if !catalog_match(query, number(row, "id"), name) { continue }
+                total += 1
+                if total <= offset || matches.len() >= 100 { continue }
+                let obj = std.json.object()
+                append_fields(mut obj, row, "name")
+                obj.push("name", jtext(name))
+                matches.push(obj.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("kind", jtext(kind))
+    out.push("locale", jtext(c.locale))
+    out.push("total", jint(total))
+    out.push("offset", jint(offset))
+    out.push("results", .List { items: move matches })
+    out.finish()
+}

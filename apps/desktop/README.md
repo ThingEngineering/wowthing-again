@@ -16,7 +16,7 @@ Download the artifact for your platform from a successful [Desktop build](https:
 
 ## Reports
 
-Run the following examples from the unpacked folder. On Windows replace `./wowthing` with `.\wowthing.exe`. The two example files contain synthetic data. Importing the Lua example adds those characters to the local database. To keep them separate, use a temporary data directory for tests.
+Run the following examples from the unpacked folder. On Windows replace `./wowthing` with `.\wowthing.exe`. All files in `examples` contain synthetic data. Importing the Lua example adds characters to the local database. Sample catalog and Battle.net imports replace the selected local snapshots. Use a temporary data directory for tests.
 
 ```sh
 export XDG_DATA_HOME="$(mktemp -d)"
@@ -47,7 +47,50 @@ Use `--help` for all topics. The optional selector accepts a name, GUID or local
 | `quests`, `world-quests`, `achievements`, `progress` | Quest IDs, objectives, zone rewards, criteria and other progress scans |
 | `collections`, `appearances`, `housing`, `black-market` | Recorded pets, collection IDs, appearances, decor and black market listings |
 
-Map totals come from Collector. The all-timed threshold is calculated for the two Midnight rotations in the fork. A missing scan, an empty toy list or an unknown character name is insufficient to infer ownership. Some item and faction names still require the game's static catalogue.
+Map totals come from Collector. The all-timed threshold is calculated for the two Midnight rotations in the fork. After a catalog sync, supported reports include `references` with localized names. Reputation reports also include `standings` with the next tier, renown and points remaining. The original scan fields remain available.
+
+### Game catalog, inventory and sources
+
+```sh
+./wowthing --sync enUS examples/catalog
+./wowthing --inventory boots
+./wowthing --find sources 5678
+./wowthing --find journal "Example Boss"
+./wowthing --find vendors "Test Vendor"
+./wowthing --collection all
+./wowthing --collection sets 2 --account account-1
+```
+
+For real data run `./wowthing --sync frFR` without a folder. Replace `frFR` with `enUS`, `deDE`, `esES`, `esMX`, `itIT`, `ptBR` or `ruRU` to change the catalog language. This downloads seven public JSON datasets from [WoWthing](https://wowthing.org/) and the numeric [modified appearance table](https://github.com/ThingEngineering/wow-dumps/blob/main/enUS/itemmodifiedappearance.csv). A folder import expects the same file names as `examples/catalog`. A successful sync replaces the previous catalog. A failed sync leaves the last complete version active. Subsequent queries work offline.
+
+`--inventory NAME|ID|*` finds equipped items and stacks in bags, banks, the warband and guild inventories. An optional character, GUID or account selector limits the owners and includes their shared inventories. An ID query works without a catalog. Unscanned storage and caged pets are excluded from item totals.
+
+`--find KIND TEXT [OFFSET]` searches names or exact numeric IDs. Use `"*"` to browse. Pages hold up to 100 matches. The following kinds are available.
+
+* `items`, `quests`, `achievements`, `currencies`, `professions`, `reputations`, `realms`, `classes`, `races`, `specs`, `dungeons`, `instances`
+* `mounts`, `pets`, `toys`, `heirlooms`, `illusions`, `sets`, `customizations`
+* `journal` for encounters and difficulty-specific loot, `vendors` for costs and requirements, `zones` for points of interest and rewards, `sources` for all matching records by **item ID**. An empty result only means the loaded tables have no match.
+
+### Collection progress
+
+`--collection all` summarizes the six tracked collections. Use `mounts`, `pets`, `toys`, `heirlooms`, `illusions` or `sets` for one collection, followed by `summary`, `owned`, `missing`, `partial`, `unknown`, `all` or a numeric collection ID. Choose one source with `--account account-1` for a Collector import, `--site FILE` for a saved Web response, or `--bnet eu` for a local Battle.net snapshot. With multiple imported accounts the Collector query requires a selector.
+
+Missing scans and empty Collector lists remain unknown. An explicitly empty Web or Battle.net collection counts as empty. A pet species counts once and reports copies and highest level. Set completion groups alternatives by equipment slot and applies class, faction and quality restrictions. Collector set ownership uses `transmogSourcesSquishV2` and the public source table. Its legacy appearance list remains available in the raw report. Counts cover the selected catalog and can differ from the site's curated groups and personal filters.
+
+### Battle.net and auctions
+
+```sh
+./wowthing --bnet eu examples/bnet
+./wowthing --profile eu
+./wowthing --collection pets owned --bnet eu
+./wowthing --auctions eu 200 5678 examples/auctions.json
+```
+
+The folder import accepts `profile.json`, `mounts.json`, `pets.json`, `heirlooms.json`, `toys.json` and `transmogs.json` from the account profile API. It writes one normalized snapshot per region after validating all six responses. `--profile REGION` reads this local snapshot. With a catalog and roster present it can link a character by region, realm or connected realm, and the hexadecimal character ID in the GUID. It keeps Web IDs separate and leaves the roster unchanged.
+
+`--auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]` aggregates prices in copper. The file can be a saved Blizzard auctions response or a WoWthing Web `auctions/specific` array. Use the connected realm ID from `--find realms`. For regional commodities the price is per unit. Bid-only listings are separate. The black market uses its own Collector report.
+
+Omitting the folder or file for `--bnet` or `--auctions` requests live Blizzard data in `eu`, `us`, `kr` or `tw`. Online queries require the OS curl executable and [curl 8.3+ variable expansion](https://curl.se/docs/manpage.html#--variable) for authenticated requests. The app reads an existing access token from the process environment variable `WOWTHING_BNET_TOKEN`. Account data requires [user authorization with the wow.profile scope](https://us.forums.blizzard.com/en/blizzard/t/world-of-warcraft-api-update-visions-of-nzoth/3461). Interactive login and token refresh are still pending. Keep client secrets out of the app, the command line and sample files. Clear the variable after use. Each input is limited to 64 MiB, which can exclude large auction markets.
 
 ### Read a saved WoWthing Web response
 
@@ -55,9 +98,13 @@ Map totals come from Collector. The all-timed threshold is calculated for the tw
 ./wowthing --site examples/site.json home
 ./wowthing --site examples/site.json collections
 ./wowthing --site examples/site.json matrix profession class
+./wowthing --site examples/site.json home --settings examples/settings.json
+./wowthing --collection mounts owned --site examples/site.json
 ```
 
 `--site PATH [TOPIC]` reads a saved JSON response in memory without logging in, making network requests or changing SQLite. The main file is the user response with `charactersRaw` from the web app. History, achievements and quests use their own responses with `goldRaw`, `achievements` or `characters`. Omit the topic for all data in that response. The web service and the game use different identifiers, so the two sources remain separate. The matrix takes two different axes from `account`, `realm`, `class`, `race`, `gender`, `faction` and `profession`. It defaults to class and race. It groups by the IDs in the response and returns occupied cells.
+
+Append `--settings FILE` to a roster or matrix command to apply that user's saved Web account selection, hidden, ignored and pinned character IDs. The selection applies only to that response. Account-wide fields stay account-wide.
 
 ## Local storage and privacy
 
@@ -66,7 +113,7 @@ The app never executes Lua. It reads a bounded subset of the Collector format (u
 - Linux uses `$XDG_DATA_HOME/wowthing/roster.sqlite3` or `~/.local/share/wowthing/roster.sqlite3`.
 - Windows uses `%LOCALAPPDATA%\WoWthingDesktop\roster.sqlite3`.
 
-Keep the database, private exports, saved responses and generated reports private. The app makes no automatic uploads. Close it before backing up the data folder.
+The `catalog/` and `bnet/` folders sit next to the database. Keep the database, normalized profile files, private exports, saved responses and generated reports private. Use the Git-ignored `apps/desktop/private-data/` folder for local fixtures in a checkout. The app makes no automatic uploads. Close it before backing up the data folder.
 
 ## Build from source
 

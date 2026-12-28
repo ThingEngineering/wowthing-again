@@ -1,0 +1,36 @@
+{
+  "auctions": [
+    {
+      "id": 1,
+      "item": {
+        "id": 5678
+      },
+      "quantity": 1,
+      "buyout": 52000
+    },
+    {
+      "id": 2,
+      "item": {
+        "id": 5678
+      },
+      "quantity": 1,
+      "buyout": 45000
+    },
+    {
+      "id": 3,
+      "item": {
+        "id": 5678
+      },
+      "quantity": 1,
+      "buyout": 45000
+    },
+    {
+      "id": 4,
+      "item": {
+        "id": 1234
+      },
+      "quantity": 1,
+      "bid": 1000
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "tiers": [
+    {
+      "id": 1,
+      "name": "Test tier",
+      "instances": [
+        {
+          "id": 12,
+          "name": "Example Keep",
+          "encountersRaw": [
+            [
+              2776,
+              0,
+              "Example Boss",
+              [
+                [
+                  "Cloth",
+                  [
+                    [
+                      9,
+                      5678,
+                      3,
+                      4,
+                      1,
+                      400,
+                      [
+                        [
+                          4000,
+                          0,
+                          [
+                            1,
+                            2
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

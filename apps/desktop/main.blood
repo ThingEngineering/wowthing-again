@@ -126,22 +126,123 @@ priv fn print_report(data: std.json.Value) -> u8 needs { std.sys.Stdio } {
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if !args.is_empty() && args[0] == "--auctions" {
+            if args.len() < 4 || args.len() > 5 {
+                std.sys.Stdio.eprintln("Usage: wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]")
+                return 1
+            }
+            let query = market_query(args[1], args[2], args[3]) catch { _ => {
+                std.sys.Stdio.eprintln("Invalid region, market or item.")
+                return 1
+            } }
+            let file = if args.len() == 5 { args[4].clone() } else { "" }
+            let data = auction_search(query, file) catch { err => {
+                std.sys.Stdio.eprintln("Market unavailable ($err). Check the saved response or WOWTHING_BNET_TOKEN and curl 8.3+.")
+                return 1
+            } }
+            return print_report(data)
+        }
+        if !args.is_empty() && args[0] == "--inventory" {
+            if args.len() < 2 || args.len() > 3 {
+                std.sys.Stdio.eprintln("Usage: wowthing --inventory NAME|ID|* [CHARACTER|GUID|ACCOUNT]")
+                return 1
+            }
+            let filter = if args.len() == 3 { args[2].clone() } else { "" }
+            let data = inventory_search(database_path(), args[1], filter) catch { err => {
+                std.sys.Stdio.eprintln("Inventory unavailable ($err). Check the Collector import, catalog and owner.")
+                return 1
+            } }
+            return print_report(data)
+        }
+        if !args.is_empty() && (args[0] == "--bnet" || args[0] == "--profile") {
+            if args.len() < 2 || args.len() > 3 || (args[0] == "--profile" && args.len() != 2) || region_id(args[1]) == 0 {
+                std.sys.Stdio.eprintln("Usage: wowthing --bnet REGION [FOLDER] | --profile REGION (eu, us, tw, kr)")
+                return 1
+            }
+            if args[0] == "--profile" {
+                let data = profile_report(database_path(), args[1]) catch { err => {
+                    std.sys.Stdio.eprintln("No valid local Battle.net profile ($err). Run --bnet REGION first.")
+                    return 1
+                } }
+                return print_report(data)
+            }
+            let folder = if args.len() == 3 { args[2].clone() } else { "" }
+            let data = bnet_sync(database_path(), args[1], folder) catch { err => {
+                std.sys.Stdio.eprintln("Battle.net update failed ($err). Check WOWTHING_BNET_TOKEN (wow.profile), curl 8.3+ or the saved folder.")
+                return 1
+            } }
+            return print_report(data)
+        }
+        if !args.is_empty() && args[0] == "--collection" {
+            let query = parse_collection(args) catch { _ => {
+                std.sys.Stdio.eprintln("Usage: wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--site FILE | --account KEY | --bnet REGION]")
+                return 1
+            } }
+            let data = collection_report(database_path(), query) catch { err => {
+                std.sys.Stdio.eprintln("Collection unavailable ($err). Check --sync, the imported data and account selection.")
+                return 1
+            } }
+            return print_report(data)
+        }
+        if !args.is_empty() && args[0] == "--find" {
+            if args.len() < 3 || args.len() > 4 {
+                std.sys.Stdio.eprintln("Usage: wowthing --find KIND NAME|ID|* [OFFSET]")
+                return 1
+            }
+            let offset = if args.len() == 4 { std.num.parse_i64(args[3]) ?? -1 } else { 0 }
+            let data = find_entries(database_path(), args[1], args[2], offset) catch { err => {
+                std.sys.Stdio.eprintln("Search failed ($err). Check the search kind and run --sync LOCALE first.")
+                return 1
+            } }
+            return print_report(data)
+        }
+        if !args.is_empty() && args[0] == "--sync" {
+            if args.len() < 2 || args.len() > 3 || !valid_locale(args[1]) {
+                std.sys.Stdio.eprintln("Usage: wowthing --sync LOCALE [FOLDER] (frFR, enUS, deDE, esES, esMX, itIT, ptBR, ruRU)")
+                return 1
+            }
+            let source = if args.len() == 3 { args[2].clone() } else { "" }
+            let data = sync_catalog(database_path(), source, args[1]) catch { err => {
+                std.sys.Stdio.eprintln("Catalogue update failed ($err). Check the data folder, system curl and network, or use a saved folder.")
+                return 1
+            } }
+            return print_report(data)
+        }
         if !args.is_empty() && args[0] == "--site" {
-            let axes = args.len() == 5 && args[2] == "matrix"
-            if args.len() < 2 || (args.len() > 3 && !axes) { std.sys.Stdio.eprintln("Usage: wowthing --site PATH [TOPIC | matrix X Y]"); return 1 }
             let query = SiteQuery {}
-            if args.len() >= 3 { query.topic = args[2].clone() }
+            let end = args.len()
+            if end >= 4 && args[end-2] == "--settings" {
+                query.settings = args[end-1].clone()
+                end -= 2
+            }
+            let axes = end == 5 && args[2] == "matrix"
+            if end < 2 || (end > 3 && !axes) { std.sys.Stdio.eprintln("Usage: wowthing --site PATH [TOPIC | matrix X Y] [--settings FILE]"); return 1 }
+            if end >= 3 { query.topic = args[2].clone() }
             if axes { query.x = args[3].clone(); query.y = args[4].clone() }
             let data = site_file(args[1], query) catch { err => {
                 std.sys.Stdio.eprintln("Cannot read the WoWthing Web JSON for '${query.topic}' ($err). Use a saved user, history, quest or achievement response.")
                 return 1
             } }
-            return print_report(data)
+            return print_enriched(query.topic, data)
         }
         if !args.is_empty() && (args[0] == "--help" || args[0] == "--report") {
             if args[0] == "--help" || args.len() < 2 || args.len() > 3 || !topics().contains(args[1]) {
                 let names = std.text.join(topics(), ", ")
-                std.sys.Stdio.eprintln("wowthing [PATH] [--fr|--en] [--demo]\nwowthing --import PATH\nwowthing --report TOPIC [NAME|GUID|ACCOUNT]\nwowthing --site PATH [TOPIC | matrix X Y]\nTopics: $names")
+                std.sys.Stdio.eprintln("""
+                    wowthing [PATH] [--fr|--en] [--demo]
+                    wowthing --import PATH
+                    wowthing --report TOPIC [NAME|GUID|ACCOUNT]
+                    wowthing --site PATH [TOPIC | matrix X Y] [--settings FILE]
+                    wowthing --sync LOCALE [FOLDER]
+                    wowthing --find KIND NAME|ID|* [OFFSET]
+                    wowthing --find sources ITEM_ID [OFFSET]
+                    wowthing --inventory NAME|ID|* [CHARACTER|GUID|ACCOUNT]
+                    wowthing --bnet REGION [FOLDER]
+                    wowthing --profile REGION
+                    wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--account KEY | --site FILE | --bnet REGION]
+                    wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]
+                    Topics: $names
+                    """)
                 return if args[0] == "--help" { 0 } else { 1 }
             }
             let filter = if args.len() == 3 { args[2].clone() } else { "" }
@@ -149,7 +250,7 @@ pub fn main() -> u8 {
                 err => { std.sys.Stdio.eprintln(describe(err, false)); return 1 }
             }
             if result.get_view("owners") is .Some(owners) && owners.len() == 0 { std.sys.Stdio.eprintln("No matching characters."); return 1 }
-            return print_report(result)
+            return print_enriched(args[1], result)
         }
         if !args.is_empty() && args[0] == "--import" {
             if args.len() != 2 { std.sys.Stdio.eprintln("Usage: wowthing --import PATH"); return 1 }

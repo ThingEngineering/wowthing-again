@@ -1,0 +1,131 @@
+namespace wowthing
+
+// Packed coordinates in shared/stores/db/types/thing-location.ts hold
+// hundredths of a percent, plus a faction marker in the high digits.
+fn db_location(map_id: i64, packed: i64, map_name: str) -> std.json.Value {
+    let faction = if packed > 200000000 { "horde" } else if packed > 100000000 { "alliance" } else { "both" }
+    let obj = std.json.object()
+    obj.push("mapId", jint(map_id))
+    obj.push("map", jtext(map_name))
+    obj.push("faction", jtext(faction))
+    obj.push("x", std.json.Value.from_f64(((packed / 10000) % 10000).to_f64() / 100.0))
+    obj.push("y", std.json.Value.from_f64((packed % 10000).to_f64() / 100.0))
+    obj.finish()
+}
+
+priv fn resolve_names(ids: std.json.Value, names: std.json.Value) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    if ids is .List { items } {
+        for i in 0..items.len() {
+            let id = items.get(i).as_i64() ?? 0
+            list.push(jget(names, "$id"))
+        }
+    }
+    .List { items: move list }
+}
+
+priv fn db_offers(db: SourceLookup, rows: std.json.Value, requirements: std.json.Value) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    if rows is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let id = row_num(row, 1)
+            let code = row_num(row, 0)
+            if db.itemId > 0 && !((code == 1 && db.itemId == id) || (code == 2 && reward_matches(db, 1, id))) { continue }
+            let obj = std.json.object()
+            append_fields(mut obj, columns(row, ["contentType","id","trackingQuestId","note","","tagIds"]), "")
+            if code == 1 { obj.push("name", jtext(item_name(db.items, id))) }
+            if code == 2 { obj.push("name", jtext(reward_name(db, 1, id))) }
+            obj.push("requirements", resolve_names(element(row, 4), requirements))
+            obj.push("costs", prices(db, element(row, 6)))
+            list.push(obj.finish())
+        }
+    }
+    .List { items: move list }
+}
+
+fn db_sources(mut r: SourceResults, db: SourceLookup, data: std.json.Value) {
+    let maps = jget(data, "mapsById")
+    let requirements = jget(data, "requirementsById")
+    let tags = jget(data, "tagsById")
+    if data.get_view("rawThings") is .Some(rows) && rows is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let vendor = row_num(row, 0) == 6
+            if r.kind == "vendors" && !vendor { continue }
+            let matched = catalog_match(r.query, row_num(row, 1), row_str(row, 8))
+            let coords = std.buf.new<std.json.Value>()
+            if element(row, 12) is .List { items: locations } {
+                for j in 0..locations.len() {
+                    let position = locations.get(j)
+                    let id = row_num(position, 0)
+                    let name = field_text(maps, "$id")
+                    if catalog_match(r.query, id, name) { matched = true }
+                    coords.push(db_location(id, row_num(position, 1), name))
+                }
+            }
+            if r.kind == "zones" && coords.len() == 0 { continue }
+            if db.itemId == 0 && !matched { continue }
+            let offers = db_offers(db, element(row, 13), requirements)
+            if db.itemId > 0 && offers.len() == 0 { continue }
+            if !r.include() { continue }
+            let obj = std.json.object()
+            obj.push("source", jtext(if vendor { "vendor" } else { "world" }))
+            append_fields(mut obj, columns(row, ["type","id","resetType","highlightQuestId","trackingQuestId","worldQuestId","zoneMapsGroupId","","name","note"]), "")
+            obj.push("accountWide", jbool(row_num(row, 7) == 1))
+            obj.push("locations", .List { items: move coords })
+            obj.push("tags", resolve_names(element(row, 11), tags))
+            obj.push("requirements", resolve_names(element(row, 10), requirements))
+            obj.push("offers", offers)
+            r.rows.push(obj.finish())
+        }
+    }
+}
+
+priv fn zone_drops(db: SourceLookup, rows: std.json.Value) -> std.json.Value {
+    let drops = std.buf.new<std.json.Value>()
+    if rows is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let id = row_num(row, 0)
+            let code = row_num(row, 1)
+            if !reward_matches(db, code, id) { continue }
+            let obj = std.json.object()
+            append_fields(mut obj, columns(row, ["id","rewardType","subType","classMask","limit","questIds","requiredQuestId","amount","note"]), "")
+            obj.push("name", jtext(reward_name(db, code, id)))
+            drops.push(obj.finish())
+        }
+    }
+    .List { items: move drops }
+}
+
+fn zone_sources(mut r: SourceResults, db: SourceLookup, expansions: std.json.Value) {
+    if expansions is .List { items } {
+        for i in 0..items.len() {
+            let .List { items: zones } = items.get(i) else { continue }
+            for j in 0..zones.len() {
+                let zone = zones.get(j)
+                let .List { items: farms } = element(zone, 5) else { continue }
+                let match_zone = catalog_match(r.query, -1, "${row_str(zone, 0)} ${row_str(zone, 2)}")
+                for k in 0..farms.len() {
+                    let row = farms.get(k)
+                    if !row.is_array() { continue }
+                    if db.itemId == 0 && !match_zone && !catalog_match(r.query, row_num(row, 3), row_str(row, 4)) { continue }
+                    let loot = zone_drops(db, element(row, 7))
+                    if db.itemId > 0 && loot.len() == 0 { continue }
+                    if !r.include() { continue }
+                    let obj = std.json.object()
+                    obj.push("source", jtext("zone"))
+                    obj.push("zone", element(zone, 0))
+                    obj.push("map", element(zone, 2))
+                    obj.push("zoneMinimumLevel", element(zone, 3))
+                    obj.push("zoneQuestIds", element(zone, 4))
+                    append_fields(mut obj, columns(row, ["type","reset","idType","id","name","location","questIds","","minimumLevel","statisticId",
+                        "requiredQuestIds","criteriaId","note","faction","groupId","anchorPoint"]), "")
+                    obj.push("loot", loot)
+                    r.rows.push(obj.finish())
+                }
+            }
+        }
+    }
+}

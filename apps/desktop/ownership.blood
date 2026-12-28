@@ -1,0 +1,188 @@
+namespace wowthing
+
+// Never equate a missing scan with an empty collection. Positive evidence
+// (e.g. an exact appearance source) is useful even without the full list.
+struct Ownership {
+    known: bool = false
+    resolved: i64 = 0
+    unmapped: i64 = 0
+    ids: Map<i64, i64> = Map.new<i64, i64>()
+    copies: Map<i64, i64> = Map.new<i64, i64>()
+    sources: Map<i64, bool> = Map.new<i64, bool>()
+}
+
+fn read_owned_ids(mut seen: Ownership, raw: std.json.Value, collector: bool) fails { ImportError } {
+    if raw.is_null() { return }
+    let .List { items } = raw else { fail .Invalid }
+    seen.known = !collector || items.len() > 0
+    for i in 0..items.len() {
+        let id = items.get(i).as_i64() ?? 0
+        if id <= 0 { fail .Invalid }
+        seen.ids.insert(id, 1)
+    }
+}
+
+priv fn count_pet(mut seen: Ownership, species: i64, row: std.json.Value) fails { ImportError } {
+    let level = number(row, "level")
+    if species <= 0 || level < 1 { fail .Invalid }
+    let best = seen.ids.get(species) ?? 0
+    let copies = seen.copies.get(species) ?? 0
+    seen.ids.insert(species, std.num.max<i64>(best, level))
+    seen.copies.insert(species, copies + 1)
+}
+
+priv fn read_pets(mut seen: Ownership, raw: std.json.Value, collector: bool) fails { ImportError } {
+    if raw.is_null() { return }
+    if raw is .Object { keys, values } {
+        for i in 0..values.len() {
+            let pet = values.get(i)
+            if collector {
+                count_pet(mut seen, number(pet, "speciesId"), pet)?
+            } else if pet is .List { items } {
+                let species = literal(keys.get(i))
+                for j in 0..items.len() { count_pet(mut seen, species, items.get(j))? }
+            } else { fail .Invalid }
+        }
+    } else { fail .Invalid }
+    seen.known = !collector || raw.len() > 0
+}
+
+priv fn read_heirlooms(mut seen: Ownership, raw: std.json.Value, collector: bool) fails { ImportError } {
+    if raw.is_null() { return }
+    if collector && raw is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            if number(row, "itemId") <= 0 || !jget(row, "owned").is_number() { fail .Invalid }
+            if number(row, "owned") > 0 { seen.ids.insert(number(row, "itemId"), number(row, "upgradeLevel")) }
+        }
+    } else if !collector && raw is .Object { keys, values } {
+        for i in 0..values.len() {
+            let id = literal(keys.get(i))
+            let level = values.get(i).as_i64() ?? -1
+            if id <= 0 || level < 0 { fail .Invalid }
+            seen.ids.insert(id, level)
+        }
+    } else { fail .Invalid }
+    seen.known = !collector || raw.len() > 0
+}
+
+fn owned_for(kind: str, data: std.json.Value, collector: bool) -> Ownership fails { ImportError } {
+    let seen = Ownership {}
+    match kind {
+        "mounts" => read_owned_ids(mut seen, jget(data, if collector { "mounts" } else { "mountIds" }), collector)?
+        "toys" => read_owned_ids(mut seen, jget(data, if collector { "toys" } else { "toyIds" }), collector)?
+        "illusions" => read_owned_ids(mut seen, jget(data, if collector { "illusions" } else { "illusionIds" }), collector)?
+        "pets" => read_pets(mut seen, jget(data, if collector { "battlePets" } else { "petsBySpecies" }), collector)?
+        "heirlooms" => read_heirlooms(mut seen, jget(data, if collector { "heirloomsV2" } else { "heirlooms" }), collector)?
+        "sets" => {
+            if collector { fail .Invalid }
+            read_owned_ids(mut seen, jget(data, "appearanceIds"), false)?
+            if jget(data, "itemIdsByModifier") is .Object { keys, values } {
+                for i in 0..keys.len() {
+                    let mod_id = std.num.parse_i64(keys.get(i)) ?? -1
+                    if mod_id < 0 || mod_id >= 1000 { fail .Invalid }
+                    let .List { items } = values.get(i) else { fail .Invalid }
+                    for j in 0..items.len() {
+                        let id = items.get(j).as_i64() ?? 0
+                        if id <= 0 || id > 2_147_483_647 { fail .Invalid }
+                        seen.sources.insert(id * 1000 + mod_id, true)
+                    }
+                }
+            }
+        }
+        _ => fail .Invalid
+    }
+    move seen
+}
+
+fn owned_state(seen: Ownership, id: i64) -> str {
+    if id > 0 && seen.ids.contains(id) { return "owned" }
+    if id <= 0 || !seen.known { return "unknown" }
+    "missing"
+}
+
+// Source IDs from transmogSourcesSquishV2 are modified-appearance IDs.
+// Comparing them directly to item IDs would give false positives.
+struct SetProgress {
+    owned: i64 = 0
+    missing: i64 = 0
+    unknown: i64 = 0
+    pieces: Vec<std.json.Value> = []
+}
+
+priv fn set_slot(item: ItemDef) -> i64 {
+    match item.inventoryType {
+        13 | 14 | 15 | 17 | 21 | 22 | 23 | 26 => 100 + item.subclass
+        20 => 5
+        _ => item.inventoryType
+    }
+}
+
+priv fn eligible_item(item: ItemDef, classes: i64, flags: i64) -> bool {
+    if item.quality == 5 || item.quality == 7 { return false }
+    if item.classMask > 0 && classes > 0 && (item.classMask & classes) == 0 { return false }
+    if (flags & 4) != 0 && (item.flags & 8) != 0 { return false }
+    if (flags & 8) != 0 && (item.flags & 4) != 0 { return false }
+    true
+}
+
+fn set_progress(groups: std.json.Value, index: Vec<ItemDef>, seen: Ownership, details: bool,
+    classes: i64, flags: i64) -> SetProgress fails { ImportError } {
+    let progress = SetProgress {}
+    let slots = Map.new<i64, i64>()
+    let .List { items } = groups else { fail .Invalid }
+    for i in 0..items.len() {
+        let group = items.get(i)
+        let modifier = element(group, 0).as_i64() ?? -1
+        if !group.is_array() || modifier < 0 || modifier >= 1000 { fail .Invalid }
+        let encoded: i64 = 0
+        for j in 1..group.len() {
+            let delta = element(group, j).as_i64() ?? -1
+            if delta < 0 || delta > 19999999 - encoded { fail .Invalid }
+            // StaticTransmogSet adds ten million to primary pieces before
+            // delta packing. Keep the marker in the accumulator only.
+            encoded += delta
+            let id = encoded % 10000000
+            if id == 0 { fail .Invalid }
+            let slot: i64 = 0
+            if item_pos(index, id) is .Some(pos) {
+                if !eligible_item(index[pos], classes, flags) { continue }
+                slot = set_slot(index[pos])
+            }
+            let look = appearance_id(index, id, modifier)
+            let direct = seen.sources.contains(id * 1000 + modifier)
+            let status = if direct { "owned" } else { owned_state(seen, look) }
+            // Any owned variant completes the slot. An unidentified variant
+            // with no known match keeps the slot indeterminate.
+            let rank: i64 = if status == "owned" { 3 } else if status == "unknown" { 2 } else { 1 }
+            let key = if slot != 0 { slot } else { -(id * 1000 + modifier) }
+            let best = slots.get(key) ?? 0
+            if rank > best { slots.insert(key, rank) }
+            if details {
+                let piece = std.json.object()
+                piece.push("itemId", jint(id))
+                piece.push("primary", jbool(encoded > 10000000))
+                piece.push("slot", if slot == 0 { .Null } else { jint(slot) })
+                piece.push("modifier", jint(modifier))
+                piece.push("name", jtext(item_name(index, id)))
+                piece.push("appearanceId", if look > 0 { jint(look) } else { .Null })
+                piece.push("status", jtext(status))
+                progress.pieces.push(piece.finish())
+            }
+        }
+    }
+    for key in slots.keys_view() {
+        match slots.get(key) ?? 0 {
+            3 => progress.owned += 1
+            1 => progress.missing += 1
+            _ => progress.unknown += 1
+        }
+    }
+    move progress
+}
+
+fn SetProgress.state(p: SetProgress) -> str {
+    if p.missing > 0 { return if p.owned > 0 { "partial" } else { "missing" } }
+    if p.unknown > 0 || p.owned == 0 { return "unknown" }
+    "owned"
+}

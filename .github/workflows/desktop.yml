@@ -78,10 +78,27 @@ jobs:
           if ($report.owners[0].data.equipmentV2.s1.itemLevel -ne 271) { throw 'Equipment mismatch' }
           $site = (.\dist\wowthing.exe --site examples/site.json | Out-String) | ConvertFrom-Json
           if ($site.account.mountIds[1] -ne 300) { throw 'Site collections mismatch' }
+          .\dist\wowthing.exe --sync enUS examples/catalog
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\dist\wowthing.exe --bnet eu examples/bnet
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $profile = (.\dist\wowthing.exe --profile eu | Out-String) | ConvertFrom-Json
+          if ($profile.characters[0].collectorGuid -ne 'Player-42-0AF1') { throw 'GUID mismatch' }
+          $stock = (.\dist\wowthing.exe --inventory boots | Out-String) | ConvertFrom-Json
+          if ($stock.items[0].count -ne 12) { throw 'Shared inventory mismatch' }
+          $sets = (.\dist\wowthing.exe --collection sets 2 --bnet eu | Out-String) | ConvertFrom-Json
+          if ($sets.collections[0].results[0].ownedPieces -ne 1) { throw 'Appearance mismatch' }
+          $localSets = (.\dist\wowthing.exe --collection sets | Out-String) | ConvertFrom-Json
+          if ($localSets.collections[0].owned -ne 1) { throw 'Collector appearance source mismatch' }
+          $drops = (.\dist\wowthing.exe --find sources 5678 | Out-String) | ConvertFrom-Json
+          if ($drops.total -ne 3) { throw 'Drop sources mismatch' }
+          $market = (.\dist\wowthing.exe --auctions eu 200 5678 examples/auctions.json | Out-String) | ConvertFrom-Json
+          if ($market.lowestBuyout -ne 45000) { throw 'Auction mismatch' }
+          $filtered = (.\dist\wowthing.exe --site examples/site.json home --settings examples/settings.json | Out-String) | ConvertFrom-Json
+          if ($filtered.references.classes.'8' -ne 'Mage') { throw 'Account settings mismatch' }
           Copy-Item ../../LICENSE, README.md, "$env:RUNNER_TEMP\toolchain\THIRD-PARTY-NOTICES.md", "$env:RUNNER_TEMP\toolchain\UNICODE-LICENSE.txt" dist/
           Copy-Item docs -Recurse -Destination dist/docs
-          New-Item -ItemType Directory dist/examples | Out-Null
-          Copy-Item examples/collector.lua, examples/site.json dist/examples/
+          Copy-Item examples -Recurse -Destination dist/examples
           Copy-Item "$env:RUNNER_TEMP\toolchain\LICENSE" dist/BLOOD-LICENSE.txt
       - name: Build and verify Linux import and rendering
         if: runner.os == 'Linux'
@@ -90,14 +107,28 @@ jobs:
           blood --frozen build --dev -o dist/wowthing
           cp /usr/local/lib/libwgpu_native.so ../../LICENSE README.md "$RUNNER_TEMP"/toolchain/{THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt} dist/
           cp -r docs dist/
-          mkdir dist/examples
-          cp examples/collector.lua examples/site.json dist/examples/
+          cp -r examples dist/
           cp "$RUNNER_TEMP/toolchain/LICENSE" dist/BLOOD-LICENSE.txt
           curl -fsSL https://raw.githubusercontent.com/gfx-rs/wgpu-native/v29.0.1.1/LICENSE.MIT -o dist/WGPU-LICENSE.txt
           patchelf --set-rpath '$ORIGIN' dist/wowthing
           dist/wowthing --import examples/collector.lua
           dist/wowthing --report all Player-42-0AF1 | jq -e '.owners[0].data | .items.countByItemId."5678" == 10 and .equipmentV2.s1.itemLevel == 271'
           dist/wowthing --site examples/site.json | jq -e '.account.mountIds[1] == 300 and .characters[0].data.classId == 8'
+          dist/wowthing --sync enUS examples/catalog
+          dist/wowthing --bnet eu examples/bnet
+          dist/wowthing --profile eu | jq -e '.characters[0].collectorGuid == "Player-42-0AF1"'
+          dist/wowthing --inventory boots | jq -e '.items[0].count == 12 and (.positions | length) == 3'
+          dist/wowthing --collection sets 2 --bnet eu | jq -e '.collections[0].results[0].ownedPieces == 1'
+          dist/wowthing --collection sets | jq -e '.collections[0].owned == 1 and .collections[0].resolvedSources == 4'
+          dist/wowthing --find sources 5678 | jq -e '.total == 3'
+          dist/wowthing --auctions eu 200 5678 examples/auctions.json | jq -e '.lowestBuyout == 45000'
+          dist/wowthing --site examples/site.json home --settings examples/settings.json | jq -e '.references.classes."8" == "Mage"'
+          # A failed refresh must leave both snapshots usable.
+          mkdir "$RUNNER_TEMP/partial"
+          cp examples/catalog/{static,item}.json examples/bnet/{profile,mounts}.json "$RUNNER_TEMP/partial/"
+          if dist/wowthing --sync frFR "$RUNNER_TEMP/partial"; then exit 1; fi
+          if dist/wowthing --bnet eu "$RUNNER_TEMP/partial"; then exit 1; fi
+          dist/wowthing --collection pets owned --bnet eu | jq -e '.locale == "enUS" and .collections[0].results[0].copies == 2'
           dist/wowthing --demo --headless-render "$RUNNER_TEMP/dashboard.png" --frames 2
           test -s "$RUNNER_TEMP/dashboard.png"
           tar -C dist -czf wowthing-linux-x64.tar.gz .

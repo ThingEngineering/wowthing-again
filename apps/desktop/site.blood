@@ -173,7 +173,9 @@ priv fn web_account(raw: std.json.Value, topic: str, public_data: bool) -> std.j
     if requested(topic, "collections") {
         obj.push("mountIds", site_ids(jget(raw, "mountsPacked"))?)
         obj.push("toyIds", site_ids(jget(raw, "toysPacked"))?)
-        obj.push("petsBySpecies", named_fields(jget(raw, "petsRaw"), ["level", "quality", "breedId"], true))
+        let pets = jget(raw, "petsRaw")
+        if pets.is_object() { obj.push("petsBySpecies", named_fields(pets, ["level", "quality", "breedId"], true)) }
+        else { obj.push("petsBySpecies", .Null) }
         obj.push("heirlooms", jget(raw, "heirlooms"))
         obj.push("illusionIds", jget(raw, "illusionIds"))
     }
@@ -222,12 +224,17 @@ struct SiteQuery {
     topic: str = "all"
     x: str = "class"
     y: str = "race"
+    settings: str = ""
 }
 
 fn site_file(path: str, query: SiteQuery) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
     let _ = last_change(path)?
     let bytes = std.sys.Fs.read_regular_bounded(path, 64 * 1024 * 1024) catch { _ => fail .Unreadable }
     let data = std.json.Value.parse_bytes(bytes) catch { _ => fail .Invalid }
+    if !query.settings.is_empty() {
+        let settings = std.json.Value.parse(bounded_text(query.settings)?) catch { _ => fail .Invalid }
+        data = apply_site_settings(data, settings)?
+    }
     if query.topic == "matrix" { return matrix(data, query.x, query.y)? }
     site_report(data, query.topic)?
 }

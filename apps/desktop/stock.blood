@@ -1,0 +1,100 @@
+namespace wowthing
+
+// Inspect slots, never the precomputed countByItemId alongside them.
+// A warband or guild bank is already emitted once per account by report().
+struct StockQuery {
+    term: str
+    index: Vec<ItemDef> = []
+    totals: Map<i64, i64> = Map.new<i64, i64>()
+    positions: Vec<std.json.Value> = []
+}
+
+priv fn search_slots(mut q: StockQuery, owner: std.json.Value, rows: std.json.Value,
+    location: str, container: str, guild: str) {
+    if rows is .Object { keys, values } {
+        for i in 0..values.len() {
+            let item = values.get(i)
+            let id = number(item, "itemId")
+            let count = number(item, "count")
+            if id <= 0 || count <= 0 || count > 1000000000 { continue }
+            let name = item_name(q.index, id)
+            if !catalog_match(q.term, id, name) { continue }
+            let before = q.totals.get(id) ?? 0
+            q.totals.insert(id, before + count)
+            let obj = std.json.object()
+            obj.push("owner", jget(owner, "owner"))
+            if owner.get_view("name") is .Some(who) { obj.push("character", who) }
+            if !guild.is_empty() { obj.push("guild", jtext(guild)) }
+            obj.push("location", jtext(location))
+            if !container.is_empty() { obj.push("container", jtext(container)) }
+            obj.push("slot", jtext(keys.get(i)))
+            obj.push("itemId", jint(id))
+            obj.push("count", jint(count))
+            if item.get_view("bound") is .Some(bound) { obj.push("bound", bound) }
+            obj.push("itemLevel", jget(item, "itemLevel"))
+            q.positions.push(obj.finish())
+        }
+    }
+}
+
+priv fn search_containers(mut q: StockQuery, owner: std.json.Value, inventory: std.json.Value, guild: str) {
+    if inventory.get_view("containers") is .Some(rows) && rows is .Object { keys, values } {
+        for i in 0..values.len() {
+            let bag = values.get(i)
+            if bag.get_view("slots") is .Some(slots) {
+                search_slots(mut q, owner, slots, field_text(bag, "location"), keys.get(i), guild)
+            }
+        }
+    }
+}
+
+fn scan_stock(mut q: StockQuery, records: std.json.Value) {
+    if records.get_view("owners") is .Some(owners) && owners is .List { items } {
+        for i in 0..items.len() {
+            let owner = items.get(i)
+            let .Some(data) = owner.get_view("data") else { continue }
+            if data.get_view("equipmentV2") is .Some(gear) { search_slots(mut q, owner, gear, "equipment", "", "") }
+            if data.get_view("items") is .Some(bags) { search_containers(mut q, owner, bags, "") }
+            if data.get_view("warbank") is .Some(bank) && bank.get_view("inventory") is .Some(loot) {
+                search_containers(mut q, owner, loot, "")
+            }
+            if data.get_view("guilds") is .Some(guilds) && guilds is .Object { keys, values } {
+                for j in 0..values.len() {
+                    if values.get(j).get_view("inventory") is .Some(loot) {
+                        search_containers(mut q, owner, loot, keys.get(j))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn inventory_search(root: str, term: str, filter: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let q = StockQuery { term: term.trim().lower() }
+    if q.term.is_empty() { fail .Invalid }
+    let catalog: Option<Catalog> = try active_catalog(root)
+    if catalog is .Some(c) { q.index = catalog_items(c.folder(root))? }
+    else if literal(term) <= 0 && term != "*" { fail .Empty }
+    let now = clock_seconds()
+    for topic in ["items", "gear"] {
+        let data = report(root, topic, filter, now)?
+        if data.get_view("owners") is .Some(owners) && owners.len() == 0 { fail .Empty }
+        scan_stock(mut q, data)
+    }
+    let summary = std.buf.new<std.json.Value>()
+    for id in q.totals.keys_view() {
+        let row = std.json.object()
+        row.push("itemId", jint(id))
+        row.push("name", jtext(item_name(q.index, id)))
+        row.push("count", jint(q.totals.get(id) ?? 0))
+        summary.push(row.finish())
+    }
+    let out = std.json.object()
+    out.push("source", jtext("WoWthing Collector"))
+    out.push("items", .List { items: move summary })
+    let locations = std.buf.new<std.json.Value>()
+    for row in q.positions { locations.push(row.clone()) }
+    out.push("positions", .List { items: move locations })
+    out.finish()
+}

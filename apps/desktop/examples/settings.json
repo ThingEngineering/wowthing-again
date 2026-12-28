@@ -1,0 +1,15 @@
+{
+  "accounts": {
+    "7": {
+      "enabled": true,
+      "tag": "Sample"
+    }
+  },
+  "characters": {
+    "hiddenCharacters": [],
+    "ignoredCharacters": [],
+    "pinnedCharacters": [
+      42
+    ]
+  }
+}

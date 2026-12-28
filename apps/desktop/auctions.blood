@@ -1,0 +1,103 @@
+namespace wowthing
+
+// Prices are integer copper, matching WowAuctionConverter. Connected-realm
+// auctions and regional commodities have different quantity semantics.
+struct Market {
+    area: str
+    realm: i64
+    commodities: bool
+    pet: bool
+    id: i64
+}
+
+fn market_query(area: str, market: str, key: str) -> Market fails { ImportError } {
+    let commodities = market == "commodities"
+    let realm = if commodities { 100000 + region_id(area) } else { literal(market) }
+    let pet = key.starts_with("pet-")
+    let id = if pet { literal(key[4..key.len()]) } else { literal(key) }
+    if region_id(area) == 0 || realm <= 0 || (!commodities && realm >= 100000)
+        || id <= 0 || id > 2147483647 || (pet && commodities) { fail .Invalid }
+    Market { area: area.clone(), realm, commodities, pet, id }
+}
+
+priv fn node_integer(row: std.json.DocNode, key: str) -> i64 {
+    if row.get(key) is .Some(node) { return node.as_i64() ?? 0 }
+    0
+}
+
+struct MarketTotals {
+    prices: Map<i64, i64> = Map.new<i64, i64>()
+    listings: i64 = 0
+    count: i64 = 0
+    bidOnly: i64 = 0
+    lowestBid: i64 = 0
+}
+
+priv fn add_listing(mut t: MarketTotals, qty: i64, bid: i64, price: i64) fails { ImportError } {
+    if qty < 1 || qty > 1000000000 || bid < 0 || price < 0 || (bid == 0 && price == 0) { fail .Invalid }
+    t.listings += 1
+    t.count += qty
+    if bid > 0 && (t.lowestBid == 0 || bid < t.lowestBid) { t.lowestBid = bid }
+    if price == 0 { t.bidOnly += 1; return }
+    let before = t.prices.get(price) ?? 0
+    t.prices.insert(price, before + qty)
+}
+
+fn market_report(q: Market, text: str) -> std.json.Value fails { ImportError } {
+    let doc = std.json.Doc.parse(text) catch { _ => fail .Invalid }
+    let root = doc.root()
+    let web = root.is_array()
+    let rows = if web { root } else { root.get("auctions") ?? root }
+    if !rows.is_array() { fail .Invalid }
+    if !web && root.get("connected_realm") is .Some(info) && info.get("href") is .Some(href) {
+        let link = href.to_value().as_str() ?? ""
+        if q.commodities || !link.contains("/connected-realm/${q.realm}?") { fail .Invalid }
+    }
+    let totals = MarketTotals {}
+    let cursor = rows.elems()
+    while cursor.next(rows) is .Some(row) {
+        if web {
+            if !row.is_array() || row.len() != 14 { fail .Invalid }
+            if at_number(row, 0)? != q.realm || at_number(row, if q.pet { 5 } else { 4 })? != q.id { continue }
+            add_listing(mut totals, at_number(row, 2)?, at_number(row, 9)?, at_number(row, 10)?)?
+        } else {
+            let .Some(item) = row.get("item") else { fail .Invalid }
+            if node_integer(item, "id") <= 0 { fail .Invalid }
+            let key = if q.pet { "pet_species_id" } else { "id" }
+            if node_integer(item, key) != q.id { continue }
+            let price = node_integer(row, if q.commodities { "unit_price" } else { "buyout" })
+            add_listing(mut totals, node_integer(row, "quantity"), node_integer(row, "bid"), price)?
+        }
+    }
+    let result = std.json.object()
+    result.push("source", jtext(if web { "WoWthing Web" } else { "Battle.net" }))
+    result.push("region", jtext(q.area))
+    if !q.commodities { result.push("connectedRealmId", jint(q.realm)) }
+    result.push(if q.pet { "petSpeciesId" } else { "itemId" }, jint(q.id))
+    result.push("priceUnit", jtext(if q.commodities { "copper per unit" } else { "copper per listing" }))
+    result.push("listings", jint(totals.listings))
+    result.push("quantity", jint(totals.count))
+    result.push("bidOnlyListings", jint(totals.bidOnly))
+    let order = totals.prices.keys()
+    order.sort()
+    result.push("lowestBid", if totals.lowestBid > 0 { jint(totals.lowestBid) } else { .Null })
+    result.push("lowestBuyout", if order.is_empty() { .Null } else { jint(order[0]) })
+    let levels = std.buf.new<std.json.Value>()
+    for price in order {
+        let level = std.json.object()
+        level.push("buyout", jint(price))
+        level.push("quantity", jint(totals.prices.get(price) ?? 0))
+        levels.push(level.finish())
+    }
+    result.push("prices", .List { items: move levels })
+    result.finish()
+}
+
+fn auction_search(q: Market, file: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    if !file.is_empty() { return market_report(q, bounded_text(file)?)? }
+    if !token_valid(std.sys.Env.var("WOWTHING_BNET_TOKEN") ?? "") { fail .Empty }
+    let path = if q.commodities { "auctions/commodities" } else { "connected-realm/${q.realm}/auctions" }
+    let raw = fetch_data("https://${q.area}.api.blizzard.com/data/wow/$path?namespace=dynamic-${q.area}", true)?
+    market_report(q, raw)?
+}

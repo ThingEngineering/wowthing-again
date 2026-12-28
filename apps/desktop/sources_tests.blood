@@ -1,0 +1,67 @@
+namespace wowthing
+
+test "reward types disambiguate pet species, item IDs and currency IDs" {
+    let db = SourceLookup { itemId: 55, items: [ItemDef { id: 55, name: "Cage" }] }
+    load_rewards(mut db, std.json.Value.parse(r#"[{"id":47,"name":"Bird","itemIds":[55]}]"#)?, "pets")
+    assert reward_matches(db, 1, 47)
+    assert !reward_matches(db, 2, 47) && !reward_matches(db, 1, 55)
+    assert !reward_matches(db, 11, 55) && reward_matches(db, 9, 55)
+    db.currencies.insert(7, "Tokens")
+    let prices_data = prices(db, std.json.Value.parse("[[1000055,3],[7,10],[0,2]]")?)
+    assert at_path(prices_data, "0/itemId") == jint(55)
+    assert at_path(prices_data, "1/name") == jtext("Tokens")
+    assert at_path(prices_data, "2/currencyId") == jint(0)
+}
+
+test "world coordinates decode faction and fractions without losing the map" {
+    let where = db_location(111, 212345678, "example")
+    assert jget(where, "x").as_f64() == .Some(12.34)
+    assert jget(where, "y").as_f64() == .Some(56.78)
+    assert field_text(where, "faction") == "horde"
+    assert field_text(db_location(111, 112345678, "example"), "faction") == "alliance"
+}
+
+test "journal lookup handles separators and retains only matching drops and difficulties" {
+    let db = SourceLookup { itemId: 55, items: [ItemDef { id: 55, name: "Cage" }] }
+    let r = SourceResults { kind: "sources", query: "55" }
+    let tiers = std.json.Value.parse(r#"[null,{"name":"tier","instances":[null,{"id":12,"name":"Keep","encountersRaw":[[3,0,"Boss",[["Cloth",[[9,55,3,4,1,1,[[8,4,[2,23]]]],[9,56]]]]]]}]}]"#)?
+    journal_rows(mut r, db, tiers)
+    assert r.count == 1 && jget(r.rows[0], "loot").len() == 1
+    assert at_path(r.rows[0], "loot/0/appearances/0/difficultyIds/1") == jint(23)
+    assert at_path(r.rows[0], "loot/0/name") == jtext("Cage")
+}
+
+test "auction search filters the connected realm, groups copper prices and keeps bids separate" {
+    let form = market_query("eu", "42", "pet-47")?
+    let prices_data = market_report(form, "[[42,0,1,1,82800,47,5,25,3,0,4500,[],[],[]],[42,0,1,1,82800,47,5,25,3,0,4500,[],[],[]],[42,0,1,1,82800,47,5,25,3,100,0,[],[],[]],[41,0,1,1,82800,47,5,25,3,0,5,[],[],[]],[42,0,1,1,82800,48,5,25,3,0,1,[],[],[]]]")?
+    assert number(prices_data, "lowestBuyout") == 4500 && number(prices_data, "bidOnlyListings") == 1
+    assert at_path(prices_data, "prices/0/quantity") == jint(2)
+    assert (try market_report(form, "[[42,1]]")) is .Err(.Invalid)
+    assert (try market_query("eu", "commodities", "pet-4")) is .Err(.Invalid)
+}
+
+test "Blizzard commodities use unit prices, sort numerically and keep no-result prices null" {
+    let source = r#"{"auctions":[{"item":{"id":55},"unit_price":100,"quantity":3},{"item":{"id":55},"unit_price":20,"quantity":6},{"item":{"id":2},"unit_price":5,"quantity":1}]}"#
+    let prices_data = market_report(market_query("eu", "commodities", "55")?, source)?
+    assert number(prices_data, "quantity") == 9 && at_path(prices_data, "prices/0/buyout") == jint(20)
+    let empty = market_report(market_query("eu", "commodities", "9")?, source)?
+    assert jget(empty, "lowestBuyout").is_null()
+}
+
+test "Web settings filter account, ignored and hidden characters and honor the pinned order" {
+    let chars = std.buf.new<std.json.Value>()
+    for id in 1..6i64 {
+        let row = std.buf.new<std.json.Value>()
+        row.push(jint(id))
+        row.push(jtext("Example"))
+        for j in 2..54u64 { row.push(jint(if j == 4 && id == 5 { 2 } else { 1 })) }
+        chars.push(.List { items: move row })
+    }
+    let raw = std.json.object()
+    raw.push("charactersRaw", .List { items: move chars })
+    let settings = std.json.Value.parse(r#"{"accounts":{"1":{"enabled":true},"2":{"enabled":false}},"characters":{"hiddenCharacters":[2],"ignoredCharacters":[3],"pinnedCharacters":[4,4]}}"#)?
+    let result = apply_site_settings(raw.finish(), settings)?
+    assert jget(result, "charactersRaw").len() == 2
+    assert at_path(result, "charactersRaw/0/0") == jint(4)
+    assert at_path(result, "charactersRaw/1/0") == jint(1)
+}

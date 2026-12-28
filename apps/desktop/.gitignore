@@ -14,5 +14,10 @@
 *.lua.bak
 *.json
 !examples/site.json
+!examples/bnet/*.json
+!examples/catalog/*.json
+!examples/auctions.json
+!examples/settings.json
+/private-data/
 *.tar.gz
 /dist/

@@ -1,0 +1,91 @@
+namespace wowthing
+
+// As in get-renown-data.ts, renown uses the first per-level maximum.
+// Ordinary and friendship tiers use the last threshold reached.
+fn standing(def: std.json.Value, value: i64, tiers: std.json.Value, caps: Map<i64, i64>) -> std.json.Value {
+    let obj = std.json.object()
+    obj.push("id", jget(def, "id"))
+    obj.push("name", jget(def, "name"))
+    obj.push("expansion", jget(def, "expansion"))
+    obj.push("accountWide", jget(def, "accountWide"))
+    obj.push("value", jint(value))
+    let currency = number(def, "renownCurrencyId")
+    if currency > 0 {
+        let amount = row_num(jget(def, "maxValues"), 0)
+        let step = if amount > 0 { amount } else { 2500 }
+        let max_level = caps.get(currency) ?? 0
+        let capped = max_level > 0 && value / step >= max_level
+        obj.push("renown", jint(if capped { max_level } else { value / step }))
+        obj.push("levelSize", jint(step))
+        if max_level > 0 { obj.push("maxRenown", jint(max_level)) }
+        obj.push("current", jint(if capped { 0 } else { value % step }))
+        obj.push("remaining", jint(if capped { 0 } else { step - value % step }))
+    } else {
+        let tier_id = number(def, "tierId")
+        let tier = jget(tiers, "$tier_id")
+        let thresholds = jget(tier, "minValues")
+        let names = jget(tier, "names")
+        let k = thresholds.len()
+        while k > 0 {
+            k -= 1
+            let start = row_num(thresholds, k)
+            if value < start { continue }
+            let final_tier = k + 1 == thresholds.len()
+            obj.push("standing", element(names, k))
+            obj.push("current", jint(if final_tier { 0 } else { value - start }))
+            obj.push("remaining", jint(if final_tier { 0 } else { row_num(thresholds, k+1) - value }))
+            if !final_tier { obj.push("next", element(names, k+1)) }
+            break
+        }
+    }
+    obj.finish()
+}
+
+struct ReputationIndex {
+    defs: Map<i64, std.json.Value> = Map.new<i64, std.json.Value>()
+    caps: Map<i64, i64> = Map.new<i64, i64>()
+    tiers: std.json.Value = .Null
+}
+
+priv fn owner_standings(index: ReputationIndex, data: std.json.Value) -> std.json.Value {
+    let rows = std.buf.new<std.json.Value>()
+    let values = jget(data, if data.get_view("reputationsV2") is .Some(_) { "reputationsV2" } else { "reputations" })
+    if values is .Object { keys, values: points } {
+        for i in 0..keys.len() {
+            let id = literal(keys.get(i))
+            let .Some(value) = points.get(i).as_i64() else { continue }
+            let def = index.defs.get(id) ?? .Null
+            if !def.is_null() { rows.push(standing(def, value, index.tiers, index.caps)) }
+        }
+    }
+    .List { items: move rows }
+}
+
+fn reputation_standings(folder: str, data: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let index = ReputationIndex { tiers: catalog_data(folder, "static", "reputationTiers")? }
+    if catalog_rows(folder, "currencies")? is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            index.caps.insert(number(row, "id"), number(row, "maxTotal"))
+        }
+    }
+    if catalog_rows(folder, "reputations")? is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            index.defs.insert(number(row, "id"), row.clone())
+        }
+    }
+    let out = std.json.object()
+    for key in ["owners","characters"] {
+        if data.get_view(key) is .Some(records) && records is .List { items } {
+            for i in 0..items.len() {
+                let owner = items.get(i)
+                let name = if key == "owners" { field_text(owner, "owner") } else { "site-${number(owner, "siteId")}" }
+                out.push(name, owner_standings(index, jget(owner, "data")))
+            }
+        }
+    }
+    if data.get_view("account") is .Some(account) { out.push("account", owner_standings(index, account)) }
+    out.finish()
+}

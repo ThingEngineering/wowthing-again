@@ -1,0 +1,25 @@
+{
+  "achievementRaw": [
+    [
+      6,
+      92,
+      2050,
+      -1,
+      0,
+      0,
+      22,
+      10,
+      0,
+      0,
+      "Reach level 10",
+      "Example Achievement",
+      ""
+    ]
+  ],
+  "categories": [
+    {
+      "id": 92,
+      "name": "Levels"
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+namespace wowthing
+
+// As in UserUploadJob.cs, the last component of a Player GUID is hex.
+// Reject malformed GUIDs and require the realm and region to agree too.
+fn blizzard_key(guid: str) -> str {
+    let parts = guid.split("-")
+    if parts.len() != 3 || parts[0] != "Player" { return "" }
+    let realm = literal(parts[1])
+    let suffix = parts[2].lower()
+    if realm <= 0 || suffix.is_empty() || suffix.len() > 15 { return "" }
+    let id: i64 = 0
+    for i in 0..suffix.len() {
+        let c = suffix.byte(i).to_i64()
+        if c >= 48 && c <= 57 { id = id * 16 + c - 48 }
+        else if c >= 97 && c <= 102 { id = id * 16 + c - 87 }
+        else { return "" }
+    }
+    if id == 0 { return "" }
+    "$realm/$id"
+}
+
+fn match_roster(snapshot: std.json.Value, lib: Library, realms: std.json.Value) -> std.json.Value {
+    let area = region_id(field_text(snapshot, "region"))
+    let valid = Map.new<i64, i64>()
+    if realms is .List { items } {
+        for i in 0..items.len() {
+            let realm = items.get(i)
+            if area > 0 && number(realm, "regionId") == area { valid.insert(number(realm, "id"), number(realm, "connectedRealmId")) }
+        }
+    }
+    let by_id = Map.new<str, str>()
+    for character in lib.rows {
+        let key = blizzard_key(character.guid)
+        if key.is_empty() { continue }
+        if by_id.contains(key) { by_id.insert(key.clone(), "") }
+        else { by_id.insert(key.clone(), character.guid.clone()) }
+    }
+    let rows = std.buf.new<std.json.Value>()
+    if snapshot.get_view("characters") is .Some(chars) && chars is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let realm = number(row, "realmId")
+            let id = number(row, "blizzardId")
+            let guid = by_id.get("$realm/$id") ?? ""
+            // Some GUIDs carry the connected realm ID. Use the profile's
+            // actual realm to check membership, never a character name.
+            let connected = valid.get(realm) ?? 0
+            if connected > 0 && connected != realm && by_id.contains("$connected/$id") {
+                guid = if by_id.contains("$realm/$id") { "" } else { by_id.get("$connected/$id") ?? "" }
+            }
+            let linked = std.json.object()
+            append_fields(mut linked, row, "collectorGuid")
+            if valid.contains(realm) && !guid.is_empty() { linked.push("collectorGuid", jtext(guid)) }
+            rows.push(linked.finish())
+        }
+    }
+    let out = std.json.object()
+    append_fields(mut out, snapshot, "characters")
+    out.push("characters", .List { items: move rows })
+    out.finish()
+}
+
+fn profile_report(root: str, area: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let profile = bnet_cache(root, area)?
+    let catalog: Option<Catalog> = try active_catalog(root)
+    if catalog is .Some(c) {
+        let realms = catalog_rows(c.folder(root), "realms")?
+        return match_roster(profile, restore(root)?, realms)
+    }
+    move profile
+}

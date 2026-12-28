@@ -1,0 +1,154 @@
+namespace wowthing
+
+fn collection_kinds() -> Vec<str> { ["mounts", "pets", "toys", "heirlooms", "illusions", "sets"] }
+
+struct CollectionQuery {
+    kind: str = "all"
+    filter: str = "summary"
+    source: str = "--account"
+    value: str = ""
+}
+
+fn parse_collection(args: Vec<str>) -> CollectionQuery fails { ImportError } {
+    let q = CollectionQuery {}
+    let end = args.len()
+    if end >= 3 && args[end-2].starts_with("--") && end > 3 {
+        q.source = args[end-2].clone()
+        q.value = args[end-1].clone()
+        if q.value.is_empty() || (q.source != "--site" && q.source != "--account" && q.source != "--bnet") { fail .Invalid }
+        end -= 2
+    }
+    if end > 3 || end < 2 { fail .Invalid }
+    q.kind = args[1].clone()
+    if q.kind != "all" && !collection_kinds().contains(q.kind) { fail .Invalid }
+    if end == 3 { q.filter = args[2].clone() }
+    if q.kind == "all" && q.filter != "summary" { fail .Invalid }
+    let filters: Vec<str> = ["summary", "owned", "missing", "unknown", "partial", "all"]
+    if !filters.contains(q.filter)
+        && literal(q.filter) <= 0 { fail .Invalid }
+    move q
+}
+
+priv fn scan_account(root: str, account: str, kind: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let out = std.json.object()
+    let selected = ""
+    for topic in ["collections", "appearances"] {
+        if kind != "all" && (topic == "appearances") != (kind == "sets") { continue }
+        let records = report(root, topic, account, clock_seconds())?
+        if jget(records, "owners") is .List { items } {
+            for i in 0..items.len() {
+                let owner = items.get(i)
+                let group = field_text(owner, "account")
+                if !group.is_empty() {
+                    if !selected.is_empty() && selected != group { fail .Invalid }
+                    selected = group.clone()
+                } else if field_text(owner, "owner").starts_with("account-") {
+                    append_fields(mut out, jget(owner, "data"), "")
+                }
+            }
+        }
+    }
+    if selected.is_empty() { fail .Empty }
+    out.push("accountKey", jtext(selected))
+    out.finish()
+}
+
+priv fn add_piece_detail(mut obj: std.json.ObjectBuilder, pieces: SetProgress) {
+    obj.push("ownedPieces", jint(pieces.owned))
+    obj.push("missingPieces", jint(pieces.missing))
+    obj.push("unknownPieces", jint(pieces.unknown))
+    let list = std.buf.new<std.json.Value>()
+    for piece in pieces.pieces { list.push(piece.clone()) }
+    obj.push("pieces", .List { items: move list })
+}
+
+fn collection_progress(rows: std.json.Value, index: Vec<ItemDef>, seen: Ownership,
+    kind: str, filter: str, collector: bool) -> std.json.Value fails { ImportError } {
+    let owned: i64 = 0
+    let partial: i64 = 0
+    let unknown: i64 = 0
+    let missing: i64 = 0
+    let list = std.buf.new<std.json.Value>()
+    let wanted = literal(filter)
+    let .List { items } = rows else { fail .Invalid }
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let id = number(row, "id")
+        let key = if kind == "illusions" { number(row, "enchantmentId") }
+            else if kind == "heirlooms" && collector { number(row, "itemId") } else { id }
+        let status = owned_state(seen, key)
+        let pieces = SetProgress {}
+        if kind == "sets" {
+            let details = filter != "summary" && (wanted == 0 || wanted == id)
+            pieces = set_progress(jget(row, "itemDeltas"), index, seen, details, number(row, "classMask"), number(row, "flags"))?
+            status = pieces.state()
+        }
+        match status {
+            "owned" => owned += 1
+            "missing" => missing += 1
+            "partial" => partial += 1
+            _ => unknown += 1
+        }
+        if filter != "all" && filter != status && (wanted <= 0 || wanted != id) { continue }
+        let obj = std.json.object()
+        append_fields(mut obj, row, if kind == "sets" { "itemDeltas" } else { "" })
+        if kind == "heirlooms" {
+            obj.push("name", jtext(title_for(row, index)))
+            let level = seen.ids.get(key) ?? -1
+            if level >= 0 {
+                obj.push("upgradeLevel", jint(level))
+                let upgrades = jget(row, "upgradeItemIds")
+                if level.to_u64() < upgrades.len() { obj.push("nextUpgradeItemId", element(upgrades, level.to_u64())) }
+            }
+        } else if kind == "pets" && status == "owned" {
+            obj.push("copies", jint(seen.copies.get(key) ?? 0))
+            obj.push("bestLevel", jint(seen.ids.get(key) ?? 0))
+        } else if kind == "sets" { add_piece_detail(mut obj, pieces) }
+        obj.push("status", jtext(status))
+        list.push(obj.finish())
+    }
+    let out = std.json.object()
+    out.push("kind", jtext(kind))
+    out.push("total", jint(items.len().to_i64()))
+    out.push("owned", jint(owned))
+    out.push("partial", jint(partial))
+    out.push("missing", jint(missing))
+    out.push("unknown", jint(unknown))
+    if kind == "sets" && collector {
+        out.push("resolvedSources", jint(seen.resolved))
+        out.push("unmappedSources", jint(seen.unmapped))
+        out.push("appearanceCount", jint(seen.ids.len().to_i64()))
+    }
+    if filter != "summary" { out.push("results", .List { items: move list }) }
+    out.finish()
+}
+
+fn collection_report(root: str, q: CollectionQuery) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let c = active_catalog(root)?
+    let folder = c.folder(root)
+    let collector = q.source == "--account"
+    let account = if q.source == "--site" {
+        let topic = if q.kind == "all" { "all" } else if q.kind == "sets" { "appearances" } else { "collections" }
+        jget(site_file(q.value, SiteQuery { topic: move topic })?, "account")
+    } else if q.source == "--bnet" { jget(bnet_cache(root, q.value)?, "account") }
+    else if collector { scan_account(root, q.value, q.kind)? }
+    else { fail .Invalid }
+    let catalog = if q.kind == "sets" || q.kind == "heirlooms" || q.kind == "all" { catalog_items(folder)? } else { Vec.new<ItemDef>() }
+    let out = std.json.object()
+    out.push("locale", jtext(c.locale))
+    out.push("source", jtext(if collector { "WoWthing Collector" } else if q.source == "--bnet" { "Battle.net" } else { "WoWthing Web" }))
+    if q.source == "--bnet" { out.push("region", jtext(q.value)) }
+    if collector { out.push("account", jget(account, "accountKey")) }
+    let summaries = std.buf.new<std.json.Value>()
+    for kind in collection_kinds() {
+        if q.kind != "all" && q.kind != kind { continue }
+        let seen = if kind == "sets" && collector { collector_set_ownership(folder, account, catalog)? }
+            else { owned_for(kind, account, collector)? }
+        let rows = catalog_rows(folder, kind)?
+        summaries.push(collection_progress(rows, catalog, seen, kind, q.filter, collector)?)
+    }
+    out.push("collections", .List { items: move summaries })
+    out.finish()
+}

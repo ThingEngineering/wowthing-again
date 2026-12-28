@@ -1,0 +1,111 @@
+namespace wowthing
+
+// Build small dictionaries of only the IDs present in a report. Retain the
+// raw scan as-is, including IDs missing from a newer game client.
+priv fn collect_references(mut ids: Map<i64, bool>, data: std.json.Value, parent: str, kind: str) {
+    if data is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            let value = values.get(i)
+            if (kind == "currencies" && parent == "currencies") || (kind == "dungeons" && parent == "maps")
+                || (kind == "quests" && (parent == "progressQuests" || parent == "progress")) {
+                let id = literal(key)
+                if id > 0 { ids.insert(id, true) }
+            }
+            if value.is_object() || value.is_array() { collect_references(mut ids, value, key, kind); continue }
+            let keep = match kind {
+                "realms" => key == "realmId"
+                "classes" => key == "classId"
+                "races" => key == "raceId"
+                "specs" => key == "activeSpecId"
+                "currencies" => key == "currencyId" || (key == "id" && parent == "currencies")
+                "dungeons" => key == "keyMapId" || key == "mapId"
+                "items" => key == "itemId"
+                "quests" => key == "questId"
+                _ => false
+            }
+            if keep {
+                let id = value.as_i64() ?? 0
+                if id > 0 { ids.insert(id, true) }
+            }
+        }
+    } else if data is .List { items } {
+        for i in 0..items.len() {
+            let item = items.get(i)
+            if item.is_object() || item.is_array() { collect_references(mut ids, item, parent, kind) }
+            else if (kind == "quests" && (parent == "completed" || parent == "completedQuestsSquish"))
+                || (kind == "items" && (parent == "gems" || parent == "gemIds")) {
+                let id = item.as_i64() ?? 0
+                if id > 0 { ids.insert(id, true) }
+            }
+        }
+    }
+}
+
+fn references(folder: str, data: std.json.Value, kind: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let ids = Map.new<i64, bool>()
+    collect_references(mut ids, data, "", kind)
+    let obj = std.json.object()
+    if !ids.is_empty() {
+        if kind == "items" {
+            let index = catalog_items(folder)?
+            for id in ids.keys_view() {
+                let name = item_name(index, id)
+                if !name.is_empty() { obj.push("$id", jtext(name)) }
+            }
+        } else if catalog_rows(folder, kind)? is .List { items } {
+            let exact = Map.new<i64, bool>()
+            let groups = Map.new<i64, str>()
+            for i in 0..items.len() {
+                let row = items.get(i)
+                let id = number(row, "id")
+                if ids.contains(id) { obj.push("$id", jget(row, "name")); exact.insert(id, true) }
+                if kind == "realms" {
+                    let connected = number(row, "connectedRealmId")
+                    if !ids.contains(connected) { continue }
+                    let before = groups.get(connected) ?? ""
+                    let name = field_text(row, "name")
+                    groups.insert(connected, if before.is_empty() { name.clone() } else { "$before / $name" })
+                }
+            }
+            for id in groups.keys_view() {
+                if !exact.contains(id) { obj.push("$id", jtext(groups.get(id) ?? "")) }
+            }
+        }
+    }
+    obj.finish()
+}
+
+fn enrich_report(root: str, topic: str, data: std.json.Value) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let c = active_catalog(root)?
+    let folder = c.folder(root)
+    let kinds: Vec<str> = match topic {
+        "gear" | "items" | "black-market" => ["items"]
+        "home" => ["realms","classes","races","specs","dungeons"]
+        "currencies" => ["currencies"]
+        "mythic-plus" => ["dungeons"]
+        "quests" | "world-quests" => ["quests"]
+        "all" => ["realms","classes","races","specs","dungeons","currencies","items","quests"]
+        _ => []
+    }
+    if kinds.is_empty() && topic != "reputations" { fail .Empty }
+    let out = std.json.object()
+    append_fields(mut out, data, "")
+    let names = std.json.object()
+    names.push("locale", jtext(c.locale))
+    for kind in kinds { names.push(kind, references(folder, data, kind)?) }
+    out.push("references", names.finish())
+    if topic == "all" || topic == "reputations" { out.push("standings", reputation_standings(folder, data)?) }
+    out.finish()
+}
+
+fn print_enriched(topic: str, data: std.json.Value) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let report = enrich_report(database_path(), topic, data) catch {
+        ImportError.Empty => return print_report(data)
+        err => {
+            std.sys.Stdio.eprintln("Catalog unavailable ($err). Showing the stored report without names.")
+            return print_report(data)
+        }
+    }
+    print_report(report)
+}

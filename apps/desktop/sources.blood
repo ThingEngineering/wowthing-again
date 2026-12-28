@@ -1,0 +1,240 @@
+namespace wowthing
+
+// Manual vendors and zone rewards identify pets by species and mounts by
+// mount ID. The journal and the DB use the dropped item ID instead.
+struct SourceLookup {
+    items: Vec<ItemDef> = []
+    pets: Map<i64, str> = Map.new<i64, str>()
+    mounts: Map<i64, str> = Map.new<i64, str>()
+    currencies: Map<i64, str> = Map.new<i64, str>()
+    aliases: Map<str, bool> = Map.new<str, bool>()
+    itemId: i64 = 0
+}
+
+fn load_rewards(mut db: SourceLookup, rows: std.json.Value, kind: str) {
+    if rows is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let id = number(row, "id")
+            let name = field_text(row, "name")
+            if kind == "currencies" { db.currencies.insert(id, name.clone()); continue }
+            let code: i64 = if kind == "pets" { 1 } else { 2 }
+            if code == 1 { db.pets.insert(id, name.clone()) }
+            else { db.mounts.insert(id, name.clone()) }
+            if db.itemId <= 0 { continue }
+            let ids = jget(row, "itemIds")
+            for j in 0..ids.len() {
+                if element(ids, j).as_i64() == .Some(db.itemId) { db.aliases.insert("$code/$id", true) }
+            }
+        }
+    }
+}
+
+fn reward_matches(db: SourceLookup, code: i64, id: i64) -> bool {
+    if db.itemId == 0 { return true }
+    match code {
+        1 | 2 => db.aliases.contains("$code/$id")
+        4 | 5 | 6 | 7 | 9 | 10 | 14 | 16 | 100 => id == db.itemId
+        _ => false
+    }
+}
+
+fn reward_name(db: SourceLookup, code: i64, id: i64) -> str {
+    match code {
+        1 => db.pets.get(id) ?? ""
+        2 => db.mounts.get(id) ?? ""
+        11 => db.currencies.get(id) ?? ""
+        4 | 5 | 6 | 7 | 9 | 10 | 14 | 16 | 100 => item_name(db.items, id)
+        _ => ""
+    }
+}
+
+fn prices(db: SourceLookup, costs: std.json.Value) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    if costs is .List { items } {
+        for i in 0..items.len() {
+            let pair = items.get(i)
+            let raw = element(pair, 0).as_i64() ?? -1
+            if raw < 0 { continue }
+            let obj = std.json.object()
+            if raw > 1000000 {
+                obj.push("itemId", jint(raw - 1000000))
+                obj.push("name", jtext(item_name(db.items, raw - 1000000)))
+            } else {
+                obj.push("currencyId", jint(raw))
+                obj.push("name", jtext(if raw == 0 { "Gold" } else { db.currencies.get(raw) ?? "" }))
+            }
+            obj.push("amount", element(pair, 1))
+            list.push(obj.finish())
+        }
+    }
+    .List { items: move list }
+}
+
+struct SourceResults {
+    kind: str
+    query: str
+    offset: i64 = 0
+    count: i64 = 0
+    rows: Vec<std.json.Value> = []
+}
+
+fn lookup_sources(folder: str, c: Catalog, kind: str, query: str, offset: i64) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let all = kind == "sources"
+    let id = if all { literal(query) } else { 0 }
+    if all && id <= 0 { fail .Invalid }
+    let db = SourceLookup { items: catalog_items(folder)?, itemId: id }
+    let r = SourceResults { kind: kind.clone(), query: query.clone(), offset }
+    if all || kind == "journal" {
+        journal_rows(mut r, db, catalog_data(folder, "journal", "tiers")?)
+    }
+    if all || kind == "vendors" || kind == "zones" {
+        for key in ["currencies", "mounts", "pets"] { load_rewards(mut db, catalog_rows(folder, key)?, key) }
+        db_sources(mut r, db, catalog_files(folder, "db")?)
+    }
+    if all || kind == "vendors" { manual_vendor_rows(mut r, db, catalog_data(folder, "manual", "rawSharedVendors")?) }
+    if all || kind == "zones" { zone_sources(mut r, db, catalog_data(folder, "manual", "rawZoneMapSets")?) }
+    if all || kind == "customizations" { customizations(mut r, db, catalog_data(folder, "manual", "rawCustomizationCategories")?) }
+    let out = std.json.object()
+    out.push("kind", jtext(kind))
+    out.push("locale", jtext(c.locale))
+    if all {
+        out.push("itemId", jint(id))
+        out.push("name", jtext(item_name(db.items, id)))
+    }
+    out.push("total", jint(r.count))
+    out.push("offset", jint(r.offset))
+    let results = std.buf.new<std.json.Value>()
+    for row in r.rows { results.push(row.clone()) }
+    out.push("results", .List { items: move results })
+    out.finish()
+}
+
+fn SourceResults.include(mut r: SourceResults) -> bool {
+    r.count += 1
+    r.count > r.offset && r.rows.len() < 100
+}
+
+fn row_num(row: std.json.Value, col: u64) -> i64 { element(row, col).as_i64() ?? 0 }
+fn row_str(row: std.json.Value, col: u64) -> str { element(row, col).as_str() ?? "" }
+
+priv fn manual_vendor_rows(mut r: SourceResults, db: SourceLookup, vendors: std.json.Value) {
+    if vendors is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            if !row.is_array() { continue }
+            if db.itemId == 0 && !catalog_match(r.query, row_num(row, 0), row_str(row, 1)) { continue }
+            let offers = std.buf.new<std.json.Value>()
+            if element(row, 4) is .List { items: sales } {
+                for j in 0..sales.len() {
+                    let sale = sales.get(j)
+                    let id = row_num(sale, 0)
+                    let code = row_num(sale, 1)
+                    if !reward_matches(db, code, id) { continue }
+                    let obj = std.json.object()
+                    let fields = columns(sale, ["id","rewardType","subType","quality","classMask","","reputation","appearanceIds","bonusIds","note"])
+                    append_fields(mut obj, fields, "")
+                    obj.push("name", jtext(reward_name(db, code, id)))
+                    obj.push("costs", prices(db, element(sale, 5)))
+                    offers.push(obj.finish())
+                }
+            }
+            if db.itemId > 0 && offers.len() == 0 { continue }
+            if !r.include() { continue }
+            let obj = std.json.object()
+            obj.push("source", jtext("vendor"))
+            append_fields(mut obj, columns(row, ["id","name","tags","locations","","","note","zoneMapsGroupId"]), "")
+            obj.push("offers", .List { items: move offers })
+            r.rows.push(obj.finish())
+        }
+    }
+}
+
+priv fn journal_loot(db: SourceLookup, groups: std.json.Value) -> std.json.Value {
+    let list = std.buf.new<std.json.Value>()
+    if groups is .List { items } {
+        for i in 0..items.len() {
+            let group = items.get(i)
+            if element(group, 1) is .List { items: drops } {
+                for j in 0..drops.len() {
+                    let drop = drops.get(j)
+                    let id = row_num(drop, 1)
+                    if !drop.is_array() || (db.itemId > 0 && db.itemId != id) { continue }
+                    let obj = std.json.object()
+                    append_fields(mut obj, columns(drop, ["rewardType","itemId","quality","classId","subclassId","classMask"]), "")
+                    obj.push("group", element(group, 0))
+                    obj.push("name", jtext(item_name(db.items, id)))
+                    obj.push("appearances", column_rows(element(drop, 6), ["appearanceId","modifier","difficultyIds"]))
+                    list.push(obj.finish())
+                }
+            }
+        }
+    }
+    .List { items: move list }
+}
+
+fn journal_rows(mut r: SourceResults, db: SourceLookup, tiers: std.json.Value) {
+    if tiers is .List { items } {
+        for i in 0..items.len() {
+            let tier = items.get(i)
+            let .List { items: instances } = jget(tier, "instances") else { continue }
+            for j in 0..instances.len() {
+                let instance = instances.get(j)
+                let instance_name = field_text(instance, "name")
+                let match_instance = catalog_match(r.query, number(instance, "id"), instance_name)
+                let .List { items: encounters } = jget(instance, "encountersRaw") else { continue }
+                for k in 0..encounters.len() {
+                    let boss = encounters.get(k)
+                    if !boss.is_array() { continue }
+                    if db.itemId == 0 && !match_instance && !catalog_match(r.query, row_num(boss, 0), row_str(boss, 2)) { continue }
+                    let drops = journal_loot(db, element(boss, 3))
+                    if db.itemId > 0 && drops.len() == 0 { continue }
+                    if !r.include() { continue }
+                    let obj = std.json.object()
+                    obj.push("source", jtext("journal"))
+                    obj.push("tier", jget(tier, "name"))
+                    obj.push("instance", jtext(instance_name))
+                    obj.push("instanceId", jget(instance, "id"))
+                    obj.push("encounterId", element(boss, 0))
+                    obj.push("name", element(boss, 2))
+                    obj.push("flags", element(boss, 1))
+                    obj.push("loot", drops)
+                    r.rows.push(obj.finish())
+                }
+            }
+        }
+    }
+}
+
+priv fn customizations(mut r: SourceResults, db: SourceLookup, sections: std.json.Value) {
+    if sections is .List { items } {
+        for i in 0..items.len() {
+            let section = items.get(i)
+            for j in 0..section.len() {
+                let category = element(section, j)
+                let groups = element(category, 2)
+                for k in 0..groups.len() {
+                    let group = element(groups, k)
+                    let options = element(group, 1)
+                    for n in 0..options.len() {
+                        let row = element(options, n)
+                        if !row.is_array() { continue }
+                        let id = row_num(row, 0)
+                        if db.itemId > 0 && db.itemId != id { continue }
+                        let names = "${row_str(category, 0)} ${row_str(group, 0)} ${row_str(row, 5)}"
+                        if db.itemId == 0 && !catalog_match(r.query, id, names) { continue }
+                        if !r.include() { continue }
+                        let obj = std.json.object()
+                        obj.push("source", jtext("customization"))
+                        obj.push("category", element(category, 0))
+                        obj.push("group", element(group, 0))
+                        obj.push("itemName", jtext(item_name(db.items, id)))
+                        append_fields(mut obj, columns(row, ["itemId","achievementId","questId","spellId","appearanceModifier","name"]), "")
+                        r.rows.push(obj.finish())
+                    }
+                }
+            }
+        }
+    }
+}

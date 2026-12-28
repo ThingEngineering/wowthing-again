@@ -1,0 +1,198 @@
+namespace wowthing
+
+// Public endpoints are the same language-specific snapshots read by
+// apps/frontend/shared/stores/data. The web controller redirects a stale hash
+// to the current resource. Neither local profiles nor tokens go in this URL.
+fn catalog_parts() -> Vec<str> {
+    ["static", "item", "quest", "achievement", "db", "manual", "journal"]
+}
+
+fn valid_locale(locale: str) -> bool {
+    match locale {
+        "frFR" | "enUS" | "deDE" | "esES" | "esMX" | "ruRU" | "ptBR" | "itIT" => true
+        _ => false
+    }
+}
+
+@derive(std.Json)
+struct Catalog {
+    locale: str
+    generation: i64
+}
+
+fn Catalog.folder(c: Catalog, root: str) -> str {
+    "$root/catalog/v1-${c.generation}"
+}
+
+fn active_catalog(root: str) -> Catalog needs { std.sys.Fs } fails { ImportError } {
+    let path = "$root/catalog/active.json"
+    if root.is_empty() || !(std.sys.Fs.exists(path) ?? false) { fail .Empty }
+    let bytes = std.sys.Fs.read_regular_bounded(path, 1024) catch { _ => fail .Storage }
+    let c = std.json.decode_bytes<Catalog>(bytes) catch { _ => fail .Invalid }
+    if !valid_locale(c.locale) || c.generation < 0 { fail .Invalid }
+    move c
+}
+
+fn bounded_text(path: str) -> str needs { std.sys.Fs } fails { ImportError } {
+    let _ = last_change(path)?
+    let bytes = std.sys.Fs.read_regular_bounded(path, 64 * 1024 * 1024) catch { _ => fail .Unreadable }
+    bytes.to_str() catch { _ => fail .Invalid }
+}
+
+fn catalog_data(folder: str, part: str, field: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let text = bounded_text("$folder/$part.json")?
+    let doc = std.json.Doc.parse(text) catch { _ => fail .Invalid }
+    let .Some(node) = doc.root().get(field) else { fail .Invalid }
+    node.to_value()
+}
+
+fn catalog_files(folder: str, part: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let text = bounded_text("$folder/$part.json")?
+    std.json.Value.parse(text) catch { _ => fail .Invalid }
+}
+
+priv fn check_rows(field: std.json.DocNode, key: str) fails { ImportError } {
+    // The full item table and its two dictionaries are checked together
+    // when the index is built. Reject changed tuple formats elsewhere.
+    let width: u64 = match key {
+        "rawMounts" | "rawChallengeDungeons" => 5
+        "rawPets" => 8
+        "rawToys" | "rawProfessions" | "instancesRaw" => 4
+        "rawCurrencies" => 10
+        "rawReputations" => 12
+        "rawTransmogSets" | "rawRealms" | "rawSharedVendors" => 6
+        "rawQuests" => 7
+        "achievementRaw" => 13
+        "rawThings" => 15
+        _ => 0
+    }
+    if width == 0 && key != "tiers" && key != "heirlooms" { return }
+    let cursor = field.elems()
+    let found = false
+    while cursor.next(field) is .Some(row) {
+        if key == "tiers" && row.is_null() { continue }
+        if width > 0 {
+            if !row.is_array() || row.len() < width { fail .Invalid }
+            let _ = at_number(row, 0)?
+        } else if !row.is_object() { fail .Invalid }
+        found = true
+    }
+    if !found { fail .Invalid }
+}
+
+priv fn check_part(part: str, raw: str) -> i64 fails { ImportError } {
+    let doc = std.json.Doc.parse(raw) catch { _ => fail .Invalid }
+    let required: Vec<str> = match part {
+        "static" => ["rawMounts", "rawPets", "rawToys", "rawCurrencies", "rawReputations", "rawTransmogSets", "rawRealms",
+            "heirlooms", "rawChallengeDungeons", "instancesRaw", "rawProfessions"]
+        "item" => ["rawItems", "names", "classIdSubclassIdInventoryTypes"]
+        "quest" => ["rawQuests"]
+        "achievement" => ["achievementRaw", "categories"]
+        "manual" => ["progressSets", "rawSharedVendors", "rawZoneMapSets", "rawCustomizationCategories"]
+        "db" => ["rawThings"]
+        "journal" => ["tiers"]
+        _ => fail .Invalid
+    }
+    let count: i64 = 0
+    for name in required {
+        let .Some(field) = doc.root().get(name) else { fail .Invalid }
+        if !field.is_array() || field.len() == 0 { fail .Invalid }
+        check_rows(field, name)?
+        if count == 0 { count = field.len().to_i64() }
+    }
+    if part == "static" {
+        for key in ["illusions","reputationTiers","characterClasses","characterRaces","characterSpecializations"] {
+            let .Some(field) = doc.root().get(key) else { fail .Invalid }
+            if !field.is_object() || field.len() == 0 { fail .Invalid }
+        }
+    }
+    count
+}
+
+// Blood starts the OS HTTPS client directly, without a shell. Disable user
+// curl configuration. Only the public catalog follows HTTPS redirects.
+fn fetch_data(url: str, authenticated: bool) -> str needs { std.sys.Process, std.sys.Env } fails { ImportError } {
+    let sys = std.sys.Env.var("SystemRoot") ?? ""
+    let client = if sys.is_empty() { "/usr/bin/curl" } else { "$sys\\System32\\curl.exe" }
+    let cmd = std.sys.command(client)
+    cmd.timeout_ns = 100_000_000_000
+    cmd.args = ["-q", "--fail", "--silent", "--compressed", "--proto", "=https", "--connect-timeout", "12",
+        "--max-time", "90", "--max-filesize", "67108864"]
+    if authenticated {
+        // curl 8.3+ expands the environment variable internally. The token is
+        // never interpolated into the command line, URL, persisted data or log.
+        cmd.args.push("--variable")
+        cmd.args.push("%WOWTHING_BNET_TOKEN")
+        cmd.args.push("--expand-header")
+        cmd.args.push("Authorization: Bearer {{WOWTHING_BNET_TOKEN}}")
+    } else {
+        cmd.args.push("--location")
+        cmd.args.push("--max-redirs")
+        cmd.args.push("3")
+    }
+    cmd.args.push("--url")
+    cmd.args.push(url.clone())
+    let out = std.sys.Process.run(cmd) catch { _ => fail .Unreadable }
+    if out.stdout.len() > 64 * 1024 * 1024 { fail .TooLarge }
+    move out.stdout
+}
+
+priv fn stage_catalog(dest: str, source: str, c: Catalog) -> std.json.Value
+    needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { ImportError } {
+    let summary = std.json.object()
+    summary.push("locale", jtext(c.locale))
+    for part in catalog_parts() {
+        let raw = if source.is_empty() {
+            fetch_data("https://wowthing.org/api/$part-${c.locale}.00000000000000000000000000000000.json", false)?
+        } else { bounded_text("$source/$part.json")? }
+        let count = check_part(part, raw)?
+        if part == "item" { write_item_index(dest, raw)? }
+        std.sys.Fs.write_atomic("$dest/$part.json", raw) catch { _ => fail .Storage }
+        summary.push(part, jint(count))
+    }
+    let table = if source.is_empty() {
+        fetch_data("https://raw.githubusercontent.com/ThingEngineering/wow-dumps/main/enUS/itemmodifiedappearance.csv", false)?
+    } else { bounded_text("$source/itemmodifiedappearance.csv")? }
+    let rows = read_appearance_table(table)?
+    std.sys.Fs.write_atomic("$dest/itemmodifiedappearance.csv", table) catch { _ => fail .Storage }
+    summary.push("modifiedAppearances", jint(rows.len().to_i64()))
+    summary.finish()
+}
+
+fn sync_catalog(root: str, source: str, locale: str) -> std.json.Value
+    needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { ImportError } {
+    if !valid_locale(locale) || root.is_empty() { fail .Invalid }
+    let old: Option<Catalog> = try active_catalog(root)
+    let c = Catalog { locale: locale.clone(), generation: std.sys.Clock.wall().ns }
+    let dest = c.folder(root)
+    std.sys.Fs.make_dir_all("$root/catalog") catch { _ => fail .Storage }
+    std.sys.Fs.create_dir_mode(dest, 448) catch { _ => fail .Storage }
+    let summary = stage_catalog(dest, source, c) catch { err => {
+        std.sys.Fs.remove_tree(dest) catch { _ => fail .Storage }
+        fail err
+    } }
+    // Only publish after every dataset and index has been validated.
+    std.sys.Fs.write_atomic("$root/catalog/active.json", std.json.encode(c)) catch { _ => {
+        std.sys.Fs.remove_tree(dest) catch { _ => fail .Storage }
+        fail .Storage
+    } }
+    if old is .Some(previous) && previous.generation != c.generation {
+        clear_catalog(previous.folder(root)) catch {
+            _ => std.sys.Stdio.eprintln("Updated the catalog. Could not remove the previous cache.")
+        }
+    }
+    move summary
+}
+
+// Only delete files managed by this version. Leave unexpected files in place.
+priv fn clear_catalog(folder: str) needs { std.sys.Fs } fails { ImportError } {
+    let files = catalog_parts()
+    files.push("index")
+    for part in files {
+        std.sys.Fs.remove("$folder/$part.json") catch { _ => fail .Storage }
+    }
+    if std.sys.Fs.exists("$folder/itemmodifiedappearance.csv") ?? false {
+        std.sys.Fs.remove("$folder/itemmodifiedappearance.csv") catch { _ => fail .Storage }
+    }
+    std.sys.Fs.remove(folder) catch { _ => fail .Storage }
+}
