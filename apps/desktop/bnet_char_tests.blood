@@ -55,37 +55,73 @@ test "offline Battle.net character sync builds enriched reports, merges account 
         defer std.r#test.TempDir.close_quiet(move tmp)
         let root = tmp.path()
 
-        let _ = sync_catalog(root, "examples/catalog", "enUS")?
-        let _ = bnet_sync(root, "eu", "examples/bnet")?
+        let cat = "$root/cat-src"
+        std.sys.Fs.make_dir_all(cat)?
+        std.sys.write_text("$cat/static.json", r#"{"rawMounts":[[6,2,458,"Example Pony",[901]]],"rawPets":[[47,2,2,2,7390,10680,"Example Bird",[5678]]],"rawToys":[[1,0,500,"Example Orb"]],"rawCurrencies":[[2003,250,0,0,1000,0,0,0,"Test Token",""]],"rawReputations":[[72,0,0,0,0,0,0,0,false,"Test City",[],[42000]]],"reputationTiers":{"0":{"names":["Friendly","Honored","Revered","Exalted"],"minValues":[3000,9000,21000,42000]}},"rawTransmogSets":[[2,"Example Set",128,1,1,[[0,1234,4444]]]],"rawRealms":[[42,3,200,"Example Realm","example","enUS"]],"rawChallengeDungeons":[[503,10,101,"Example Cave",[1800,1440,1080]]],"instancesRaw":[[12,10,"Example Keep","EK"]],"characterClasses":{"8":{"id":8,"name":"Mage"}},"characterRaces":{"1":{"id":1,"name":"Human"}},"characterSpecializations":{"62":{"id":62,"name":"Arcane","classId":8}},"heirlooms":[{"id":1,"itemId":1234,"upgradeItemIds":[101]}],"illusions":{"2":{"id":2,"enchantmentId":203,"name":"Example Fire"}},"rawProfessions":[[164,0,"Example Trade","example"]]}"#)?
+        std.sys.write_text("$cat/item.json", r#"{"rawItems":[[1234,0,0,0,0,4,0,0,11,266,0,0,[],[10,0]],[4444,1,0,0,0,4,0,0,11,271,0,0,[],[20,0]]],"names":["Example Gem","Example Boots"],"classIdSubclassIdInventoryTypes":[[4,1,8]]}"#)?
+        std.sys.write_text("$cat/quest.json", r#"{"rawQuests":[[100,0,1,2,10,80,"Example Quest"]]}"#)?
+        std.sys.write_text("$cat/achievement.json", r#"{"achievementRaw":[[6,92,2050,-1,0,0,22,10,0,0,"Reach level 10","Example Achievement",""]],"categories":[{"id":92,"name":"Levels"}]}"#)?
+        std.sys.write_text("$cat/db.json", r#"{"rawThings":[[1,1,10,100,0,0,0,0,"Thing",0,0,0,0,[],[]]]}"#)?
+        std.sys.write_text("$cat/manual.json", r#"{"progressSets":[[]],"rawSharedVendors":[[55,"Test Vendor",[],{},[],[]]],"rawZoneMapSets":[[]],"rawCustomizationCategories":[[]]}"#)?
+        std.sys.write_text("$cat/journal.json", r#"{"tiers":[{"id":1,"name":"Test tier","instances":[]}]}"#)?
+        std.sys.write_text("$cat/itemmodifiedappearance.csv", "ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum,Flags\n1,1234,0,10,0,1,0\n")?
 
-        let target = CharTarget { area: "eu", realmSlug: "example", name: "Étoile", folder: "examples/bnet-char" }
-        let synced = bnet_sync_char(root, target)?
+        let bnet_src = "$root/bnet-src"
+        std.sys.Fs.make_dir_all(bnet_src)?
+        std.sys.write_text("$bnet_src/profile.json", r#"{"wow_accounts":[{"id":7,"characters":[{"id":2801,"name":"Étoile","level":90,"realm":{"id":42,"slug":"example"},"playable_class":{"id":8},"playable_race":{"id":1},"gender":{"type":"FEMALE"},"faction":{"type":"ALLIANCE"}}]}]}"#)?
+        std.sys.write_text("$bnet_src/mounts.json", r#"{"mounts":[]}"#)?
+        std.sys.write_text("$bnet_src/pets.json", r#"{"pets":[]}"#)?
+        std.sys.write_text("$bnet_src/toys.json", r#"{"toys":[]}"#)?
+        std.sys.write_text("$bnet_src/heirlooms.json", r#"{"heirlooms":[]}"#)?
+        std.sys.write_text("$bnet_src/transmogs.json", r#"{"slots":[]}"#)?
+
+        let ch1 = "$root/ch1"
+        std.sys.Fs.make_dir_all(ch1)?
+        std.sys.write_text("$ch1/character.json", r#"{"id":2801,"name":"Étoile","gender":{"type":"FEMALE"},"faction":{"type":"ALLIANCE"},"race":{"id":1},"character_class":{"id":8},"active_spec":{"id":62},"realm":{"id":42,"slug":"example","name":"Example Realm"},"guild":{"id":77,"name":"Frostlight"},"level":90,"experience":0,"achievement_points":14250,"last_login_timestamp":1750000000000,"average_item_level":274,"equipped_item_level":271}"#)?
+        std.sys.write_text("$ch1/equipment.json", r#"{"equipped_items":[{"item":{"id":5678},"slot":{"type":"FEET"},"quality":{"type":"EPIC"},"name":"Example Boots","context":5,"level":{"value":271},"bonus_list":[42],"enchantments":[{"enchantment_id":7400,"enchantment_slot":{"type":"PERMANENT"}}],"sockets":[{"item":{"id":1234}}]}]}"#)?
+        std.sys.write_text("$ch1/reputations.json", r#"{"reputations":[{"faction":{"id":72},"standing":{"raw":15000,"value":6000,"max":12000,"tier":5,"name":"Honored"}}]}"#)?
+        std.sys.write_text("$ch1/professions.json", r#"{"primaries":[{"profession":{"id":164},"tiers":[{"tier":{"id":2872},"skill_points":100,"max_skill_points":100,"known_recipes":[{"id":5001}]}]}]}"#)?
+        std.sys.write_text("$ch1/achievements.json", r#"{"total_quantity":10,"total_points":14250,"achievements":[{"id":6,"completed_timestamp":1700000000000}]}"#)?
+        std.sys.write_text("$ch1/quests.json", r#"{"quests":[{"id":100}]}"#)?
+        std.sys.write_text("$ch1/raiderio.json", r#"{"mythic_plus_scores_by_season":[{"season":"season-mn-1","scores":{"all":2812.4,"dps":2812.4}}]}"#)?
+
+        let ch2 = "$root/ch2"
+        std.sys.Fs.make_dir_all(ch2)?
+        std.sys.write_text("$ch2/character.json", r#"{"id":2802,"name":"Alt","gender":{"type":"MALE"},"faction":{"type":"ALLIANCE"},"race":{"id":1},"character_class":{"id":8},"realm":{"id":42,"slug":"example"},"level":80,"average_item_level":200,"equipped_item_level":200}"#)?
+        std.sys.write_text("$ch2/achievements.json", r#"{"total_quantity":10,"total_points":14250,"achievements":[{"id":6,"completed_timestamp":1600000000000}]}"#)?
+
+        let _ = sync_catalog(root, cat, "enUS")?
+        let _ = bnet_sync(root, "eu", bnet_src)?
+
+        let synced = bnet_sync_char(root, CharTarget { area: "eu", realmSlug: "example", name: "Étoile", folder: ch1 })?
         assert field_text(synced, "status") == "synced"
         assert number(synced, "blizzardId") == 2801
         assert number(synced, "equippedItemLevel") == 271
         assert (jget(synced, "raiderIoScore").as_f64() ?? 0.0) > 2812.0
+        let _ = bnet_sync_char(root, CharTarget { area: "eu", realmSlug: "example", name: "Alt", folder: ch2 })?
 
         let gear = enrich_report(root, "gear", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "gear", filter: "étoile" })?)?
         assert at_path(gear, "references/items/5678") == jtext("Example Boots")
         assert at_path(gear, "owners/0/data/equipment/slots/FEET/itemLevel") == jint(271)
 
-        let reps = enrich_report(root, "reputations", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "reputations" })?)?
+        let reps = enrich_report(root, "reputations", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "reputations", filter: "2801" })?)?
         assert at_path(reps, "standings/bnet-eu-2801/0/name") == jtext("Test City")
         assert at_path(reps, "standings/bnet-eu-2801/0/standing") == jtext("Honored")
         assert at_path(reps, "standings/bnet-eu-2801/0/remaining") == jint(6000)
 
-        let profs = enrich_report(root, "professions", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "professions" })?)?
+        let profs = enrich_report(root, "professions", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "professions", filter: "2801" })?)?
         assert at_path(profs, "references/professions/164") == jtext("Example Trade")
 
         let achs = enrich_report(root, "achievements", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "achievements" })?)?
         assert at_path(achs, "references/achievements/6") == jtext("Example Achievement")
-        assert at_path(achs, "accountAchievements/earned/6") == jint(1700000000)
+        // Account achievement merge keeps the earliest completion timestamp across synced characters.
+        assert at_path(achs, "accountAchievements/earned/6") == jint(1600000000)
 
-        let quests = enrich_report(root, "quests", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "quests" })?)?
+        let quests = enrich_report(root, "quests", bnet_char_report(root, BnetReportQuery { area: "eu", topic: "quests", filter: "2801" })?)?
         assert at_path(quests, "references/quests/100") == jtext("Example Quest")
 
         let profile = profile_report(root, "eu")?
-        assert number(profile, "syncedCharacterCount") == 1
+        assert number(profile, "syncedCharacterCount") == 2
         assert at_path(profile, "characters/0/equippedItemLevel") == jint(271)
         assert at_path(profile, "characters/0/guildName") == jtext("Frostlight")
         assert (at_path(profile, "characters/0/raiderIoScore").as_f64() ?? 0.0) > 2812.0
