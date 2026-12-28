@@ -2,7 +2,7 @@ namespace wowthing
 
 // Local reporting and profile enrichment over synced Battle.net character snapshots.
 fn bnet_char_topics() -> Vec<str> {
-    ["home", "gear", "specs", "stats", "reputations", "professions", "achievements", "quests", "mythic-plus", "media", "all"]
+    ["home", "gear", "specs", "stats", "reputations", "professions", "achievements", "quests", "mythic-plus", "soulbinds", "media", "all"]
 }
 
 fn load_synced_chars(root: str, area: str) -> Vec<std.json.Value> needs { std.sys.Fs } fails { ImportError } {
@@ -60,6 +60,7 @@ priv fn project_char_data(snap: std.json.Value, topic: str) -> std.json.Value {
         if data.get_view("mythicPlus") is .Some(v) { out.push("mythicPlus", v) }
         if data.get_view("raiderIo") is .Some(v) { out.push("raiderIo", v) }
     }
+    if (topic == "soulbinds" || topic == "all") && data.get_view("soulbinds") is .Some(v) { out.push("soulbinds", v) }
     if (topic == "media" || topic == "all") && data.get_view("media") is .Some(v) { out.push("media", v) }
     out.finish()
 }

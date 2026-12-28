@@ -1,0 +1,176 @@
+namespace wowthing
+
+// Persistent local user settings and preferences (<data_dir>/settings.json),
+// mirroring apps/frontend/shared/stores/settings/types/settings.ts for offline use.
+
+@derive(std.Json)
+struct LocalSettings {
+    locale: str = "frFR"
+    defaultRegion: str = "eu"
+    collectorPaths: Vec<str> = []
+    hiddenCharacters: Vec<str> = []
+    ignoredCharacters: Vec<str> = []
+    pinnedCharacters: Vec<str> = []
+    auctionRealms: Vec<i64> = []
+    syncCommodities: bool = true
+    minCharSyncLevel: i64 = 70
+    syncCharMaxAgeSecs: i64 = 3600
+    syncMedia: bool = false
+    hideUnavailableCollections: bool = false
+    hideFutureCollections: bool = false
+    completionistMode: bool = false
+    useClassColors: bool = true
+    homeColumns: Vec<str> = ["name", "level", "gold", "keystone", "ilvl", "vault", "mythicPlus", "lastSeen"]
+    enabledTasks: Vec<str> = ["midChores12_0", "midChores12_1", "midDelves", "midPrey", "midProfessions"]
+}
+
+fn load_local_settings(root: str) -> LocalSettings needs { std.sys.Fs } {
+    if root.is_empty() { return LocalSettings {} }
+    let path = "$root/settings.json"
+    if !(std.sys.Fs.exists(path) ?? false) { return LocalSettings {} }
+    let raw_opt: Option<str> = try read_small_text(path, 1_048_576)
+    let .Some(raw) = raw_opt else { return LocalSettings {} }
+    let parsed: Option<LocalSettings> = try std.json.decode<LocalSettings>(raw)
+    parsed ?? LocalSettings {}
+}
+
+fn save_local_settings(root: str, s: LocalSettings) needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() || !valid_locale(s.locale) || region_id(s.defaultRegion) == 0 { fail .Invalid }
+    if s.minCharSyncLevel < 1 || s.minCharSyncLevel > 1000 || s.syncCharMaxAgeSecs < 0 { fail .Invalid }
+    std.sys.Fs.make_dir_all(root) catch { _ => fail .Storage }
+    let encoded = std.json.encode_pretty(s)
+    std.sys.Fs.write_atomic("$root/settings.json", "$encoded\n") catch { _ => fail .Storage }
+}
+
+priv fn settings_to_json(s: LocalSettings) -> std.json.Value fails { ImportError } {
+    std.json.Value.parse(std.json.encode(s)) catch { _ => fail .Invalid }
+}
+
+priv fn parse_bool_flag(val: str) -> bool fails { ImportError } {
+    match val.lower() {
+        "true" | "1" | "yes" | "on" => true
+        "false" | "0" | "no" | "off" => false
+        _ => fail .Invalid
+    }
+}
+
+priv fn push_unique_str(mut list: Vec<str>, val: str) {
+    let clean = val.trim()
+    if !clean.is_empty() && !list.contains(clean) { list.push(move clean) }
+}
+
+priv fn remove_str(mut list: Vec<str>, val: str) {
+    let needle = val.trim()
+    let kept = Vec.new<str>()
+    for item in list {
+        if item != needle { kept.push(item.clone()) }
+    }
+    list = move kept
+}
+
+fn update_local_setting(root: str, key: str, value: str) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let s = load_local_settings(root)
+    match key {
+        "locale" => {
+            if !valid_locale(value) { fail .Invalid }
+            s.locale = value.clone()
+        }
+        "defaultRegion" => {
+            if region_id(value) == 0 { fail .Invalid }
+            s.defaultRegion = value.clone()
+        }
+        "add-collector" => push_unique_str(mut s.collectorPaths, value)
+        "remove-collector" => remove_str(mut s.collectorPaths, value)
+        "hide-char" => push_unique_str(mut s.hiddenCharacters, value)
+        "unhide-char" => remove_str(mut s.hiddenCharacters, value)
+        "ignore-char" => push_unique_str(mut s.ignoredCharacters, value)
+        "unignore-char" => remove_str(mut s.ignoredCharacters, value)
+        "pin-char" => push_unique_str(mut s.pinnedCharacters, value)
+        "unpin-char" => remove_str(mut s.pinnedCharacters, value)
+        "add-auction-realm" => {
+            let rid = literal(value)
+            if rid <= 0 || rid >= 100000 { fail .Invalid }
+            if !s.auctionRealms.contains(rid) { s.auctionRealms.push(rid) }
+        }
+        "remove-auction-realm" => {
+            let rid = literal(value)
+            let kept = Vec.new<i64>()
+            for r in s.auctionRealms { if r != rid { kept.push(r) } }
+            s.auctionRealms = move kept
+        }
+        "syncCommodities" => s.syncCommodities = parse_bool_flag(value)?
+        "minCharSyncLevel" => {
+            let lvl = std.num.parse_i64(value) catch { _ => fail .Invalid }
+            if lvl < 1 || lvl > 1000 { fail .Invalid }
+            s.minCharSyncLevel = lvl
+        }
+        "syncCharMaxAgeSecs" => {
+            let age = std.num.parse_i64(value) catch { _ => fail .Invalid }
+            if age < 0 || age > 31_536_000 { fail .Invalid }
+            s.syncCharMaxAgeSecs = age
+        }
+        "syncMedia" => s.syncMedia = parse_bool_flag(value)?
+        "hideUnavailableCollections" => s.hideUnavailableCollections = parse_bool_flag(value)?
+        "hideFutureCollections" => s.hideFutureCollections = parse_bool_flag(value)?
+        "completionistMode" => s.completionistMode = parse_bool_flag(value)?
+        "useClassColors" => s.useClassColors = parse_bool_flag(value)?
+        _ => fail .Invalid
+    }
+    save_local_settings(root, s)?
+    settings_to_json(s)?
+}
+
+fn import_web_settings_to_local(root: str, file: str) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let raw = bounded_text(file)?
+    let doc = std.json.Value.parse(raw) catch { _ => fail .Invalid }
+    if !doc.is_object() { fail .Invalid }
+    let s = load_local_settings(root)
+    let cols = jget(doc, "collections")
+    if cols.is_object() {
+        if cols.get_view("hideUnavailable") is .Some(v) { s.hideUnavailableCollections = v.as_bool() ?? s.hideUnavailableCollections }
+        if cols.get_view("hideFuture") is .Some(v) { s.hideFutureCollections = v.as_bool() ?? s.hideFutureCollections }
+    }
+    let tmog = jget(doc, "transmog")
+    if tmog.is_object() {
+        if tmog.get_view("completionistMode") is .Some(v) { s.completionistMode = v.as_bool() ?? s.completionistMode }
+    }
+    let layout = jget(doc, "layout")
+    if layout.is_object() {
+        if layout.get_view("useClassColors") is .Some(v) { s.useClassColors = v.as_bool() ?? s.useClassColors }
+        if jget(layout, "homeTasksV2") is .List { items } && items.len() > 0 {
+            let tasks = Vec.new<str>()
+            for i in 0..items.len() {
+                let t = items.get(i).as_str() ?? ""
+                if !t.is_empty() && !tasks.contains(t) { tasks.push(move t) }
+            }
+            if !tasks.is_empty() { s.enabledTasks = move tasks }
+        }
+    }
+    let chars = jget(doc, "characters")
+    if chars.is_object() {
+        for pair in [("hiddenCharacters", 0i64), ("ignoredCharacters", 1i64), ("pinnedCharacters", 2i64)] {
+            let (field, slot) = pair
+            if jget(chars, field) is .List { items } {
+                for i in 0..items.len() {
+                    let id = items.get(i).as_i64() ?? 0
+                    if id <= 0 { continue }
+                    match slot {
+                        0 => push_unique_str(mut s.hiddenCharacters, "$id")
+                        1 => push_unique_str(mut s.ignoredCharacters, "$id")
+                        _ => push_unique_str(mut s.pinnedCharacters, "$id")
+                    }
+                }
+            }
+        }
+    }
+    save_local_settings(root, s)?
+    settings_to_json(s)?
+}
+
+fn reset_local_settings(root: str) -> std.json.Value needs { std.sys.Fs } fails { ImportError } {
+    let fresh = LocalSettings {}
+    save_local_settings(root, fresh)?
+    settings_to_json(fresh)?
+}

@@ -4,7 +4,7 @@ namespace wowthing
 // apps/frontend/shared/stores/data. The web controller redirects a stale hash
 // to the current resource. Neither local profiles nor tokens go in this URL.
 fn catalog_parts() -> Vec<str> {
-    ["static", "item", "quest", "achievement", "db", "manual", "journal"]
+    ["static", "item", "quest", "achievement", "db", "manual", "journal", "appearance", "auction"]
 }
 
 fn valid_locale(locale: str) -> bool {
@@ -82,6 +82,11 @@ priv fn check_rows(field: std.json.DocNode, key: str) fails { ImportError } {
 
 priv fn check_part(part: str, raw: str) -> i64 fails { ImportError } {
     let doc = std.json.Doc.parse(raw) catch { _ => fail .Invalid }
+    if part == "appearance" {
+        let .Some(field) = doc.root().get("rawAppearances") else { fail .Invalid }
+        if !field.is_object() || field.len() == 0 { fail .Invalid }
+        return field.len().to_i64()
+    }
     let required: Vec<str> = match part {
         "static" => ["rawMounts", "rawPets", "rawToys", "rawCurrencies", "rawReputations", "rawTransmogSets", "rawRealms",
             "heirlooms", "rawChallengeDungeons", "instancesRaw", "rawProfessions"]
@@ -91,6 +96,7 @@ priv fn check_part(part: str, raw: str) -> i64 fails { ImportError } {
         "manual" => ["progressSets", "rawSharedVendors", "rawZoneMapSets", "rawCustomizationCategories"]
         "db" => ["rawThings"]
         "journal" => ["tiers"]
+        "auction" => ["rawCategories"]
         _ => fail .Invalid
     }
     let count: i64 = 0
@@ -128,6 +134,8 @@ priv fn stage_catalog(dest: str, source: str, c: Catalog) -> std.json.Value
     let summary = std.json.object()
     summary.push("locale", jtext(c.locale))
     for part in catalog_parts() {
+        let optional_folder = !source.is_empty() && (part == "appearance" || part == "auction")
+        if optional_folder && !(std.sys.Fs.exists("$source/$part.json") ?? false) { continue }
         let raw = if source.is_empty() {
             fetch_data("https://wowthing.org/api/$part-${c.locale}.00000000000000000000000000000000.json")?
         } else { bounded_text("$source/$part.json")? }
@@ -175,7 +183,10 @@ priv fn clear_catalog(folder: str) needs { std.sys.Fs } fails { ImportError } {
     let files = catalog_parts()
     files.push("index")
     for part in files {
-        std.sys.Fs.remove("$folder/$part.json") catch { _ => fail .Storage }
+        let path = "$folder/$part.json"
+        if std.sys.Fs.exists(path) ?? false {
+            std.sys.Fs.remove(path) catch { _ => fail .Storage }
+        }
     }
     if std.sys.Fs.exists("$folder/itemmodifiedappearance.csv") ?? false {
         std.sys.Fs.remove("$folder/itemmodifiedappearance.csv") catch { _ => fail .Storage }

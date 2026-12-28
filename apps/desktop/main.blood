@@ -358,10 +358,15 @@ priv fn run_bnet_cli(args: Vec<str>) -> Option<u8>
                 if lim == 0 || lim > 500 { std.sys.Stdio.eprintln("Limit must be between 1 and 500."); return .Some(1) }
                 q.limit = lim
                 i += 2
+            } else if args[i] == "--max-age" && i + 1 < args.len() {
+                let age = std.num.parse_i64(args[i + 1]) ?? -1
+                if age < 0 || age > 31_536_000 { std.sys.Stdio.eprintln("Invalid --max-age seconds."); return .Some(1) }
+                q.maxAgeSecs = age
+                i += 2
             } else if args[i] == "--skip-raiderio" { q.includeRaiderIo = false; i += 1 }
             else if args[i] == "--all-seasons" { q.allSeasons = true; i += 1 }
             else {
-                std.sys.Stdio.eprintln("Usage: wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]")
+                std.sys.Stdio.eprintln("Usage: wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--max-age SEC] [--skip-raiderio] [--all-seasons]")
                 return .Some(1)
             }
         }
@@ -477,14 +482,175 @@ priv fn run_progress_cli(args: Vec<str>) -> Option<u8>
     .None
 }
 
+priv fn run_data_cli(args: Vec<str>) -> Option<u8>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if args.is_empty() { return .None }
+    let root = database_path()
+    let now = clock_seconds()
+    if args[0] == "--data-status" {
+        if args.len() != 1 { std.sys.Stdio.eprintln("Usage: wowthing --data-status"); return .Some(1) }
+        return .Some(print_report(data_status_report(root, now)))
+    }
+    if args[0] == "--settings" {
+        if args.len() < 2 {
+            std.sys.Stdio.eprintln("Usage: wowthing --settings show | reset | set KEY VALUE | import-web FILE")
+            return .Some(1)
+        }
+        if args[1] == "show" && args.len() == 2 {
+            let s = load_local_settings(root)
+            let v = std.json.Value.parse(std.json.encode(s)) catch { std.json.Bad { .. } => .Null }
+            return .Some(print_report(v))
+        }
+        if args[1] == "reset" && args.len() == 2 {
+            let v = reset_local_settings(root) catch { err => {
+                std.sys.Stdio.eprintln("Cannot reset settings ($err).")
+                return .Some(1)
+            } }
+            return .Some(print_report(v))
+        }
+        if args[1] == "set" && args.len() == 4 {
+            let v = update_local_setting(root, args[2], args[3]) catch { err => {
+                std.sys.Stdio.eprintln("Invalid setting key or value ($err).")
+                return .Some(1)
+            } }
+            return .Some(print_report(v))
+        }
+        if args[1] == "import-web" && args.len() == 3 {
+            let v = import_web_settings_to_local(root, args[2]) catch { err => {
+                std.sys.Stdio.eprintln("Cannot import Web settings ($err).")
+                return .Some(1)
+            } }
+            return .Some(print_report(v))
+        }
+        std.sys.Stdio.eprintln("Usage: wowthing --settings show | reset | set KEY VALUE | import-web FILE")
+        return .Some(1)
+    }
+    if args[0] == "--sync-world" {
+        if args.len() < 2 || args.len() > 3 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --sync-world REGION [FOLDER]")
+            return .Some(1)
+        }
+        let folder = if args.len() == 3 { args[2].clone() } else { "" }
+        let data = sync_world_data(root, args[1], folder) catch { err => {
+            std.sys.Stdio.eprintln("World data sync failed ($err).")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if args[0] == "--world" {
+        if args.len() < 2 || args.len() > 3 || region_id(args[1]) == 0 || (args.len() == 3 && args[2] != "--dynamic") {
+            std.sys.Stdio.eprintln("Usage: wowthing --world REGION [--dynamic]")
+            return .Some(1)
+        }
+        let data = world_cache(root, args[1], args.len() == 3) catch { err => {
+            std.sys.Stdio.eprintln("No cached world data ($err). Run --sync-world REGION first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if args[0] == "--sync-auctions" {
+        if args.len() < 3 || args.len() > 4 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --sync-auctions REGION CONNECTED_REALM_ID|commodities|auto [FILE]")
+            return .Some(1)
+        }
+        if args[2] == "auto" {
+            if args.len() != 3 { std.sys.Stdio.eprintln("Usage: wowthing --sync-auctions REGION auto"); return .Some(1) }
+            let data = sync_auctions_auto(root, args[1], true) catch { err => {
+                std.sys.Stdio.eprintln("Auto auction sync failed ($err).")
+                return .Some(1)
+            } }
+            return .Some(print_report(data))
+        }
+        let is_comm = args[2] == "commodities"
+        let rid = if is_comm { 0 } else { literal(args[2]) }
+        if !is_comm && (rid <= 0 || rid >= 100000) {
+            std.sys.Stdio.eprintln("Invalid market (use CONNECTED_REALM_ID, commodities or auto).")
+            return .Some(1)
+        }
+        let file = if args.len() == 4 { args[3].clone() } else { "" }
+        let target = AuctionSyncTarget { area: args[1].clone(), connectedRealmId: rid, commodities: is_comm, file: move file }
+        let data = sync_auction_market(root, target) catch { err => {
+            std.sys.Stdio.eprintln("Auction sync failed ($err).")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if args[0] == "--sync-media" {
+        if args.len() < 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --sync-media REGION [avatar|inset|main|mainRaw|all] [--force] [--limit N] [FOLDER]")
+            return .Some(1)
+        }
+        let q = MediaSyncQuery { area: args[1].clone() }
+        let i: u64 = 2
+        while i < args.len() {
+            if args[i] == "--force" { q.force = true; i += 1 }
+            else if args[i] == "--limit" && i + 1 < args.len() {
+                let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+                if lim == 0 || lim > 500 { std.sys.Stdio.eprintln("Invalid --limit."); return .Some(1) }
+                q.limit = lim
+                i += 2
+            } else if args[i] == "avatar" || args[i] == "inset" || args[i] == "main" || args[i] == "mainRaw" || args[i] == "all" {
+                q.kind = args[i].clone()
+                i += 1
+            } else if !args[i].starts_with("-") && q.sourceFolder.is_empty() {
+                q.sourceFolder = args[i].clone()
+                i += 1
+            } else {
+                std.sys.Stdio.eprintln("Usage: wowthing --sync-media REGION [avatar|inset|main|mainRaw|all] [--force] [--limit N] [FOLDER]")
+                return .Some(1)
+            }
+        }
+        let data = sync_char_media(root, q) catch { err => {
+            std.sys.Stdio.eprintln("Media sync failed ($err). Run --bnet-char or --bnet-chars first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if args[0] == "--sync-all" {
+        let opts = SyncAllOptions {}
+        let i: u64 = 1
+        while i < args.len() {
+            if args[i] == "--force" { opts.force = true; i += 1 }
+            else if args[i] == "--skip-chars" { opts.skipChars = true; i += 1 }
+            else if args[i] == "--skip-auctions" { opts.skipAuctions = true; i += 1 }
+            else if args[i] == "--skip-world" { opts.skipWorld = true; i += 1 }
+            else if args[i] == "--with-media" { opts.withMedia = true; i += 1 }
+            else if args[i] == "--min-level" && i + 1 < args.len() {
+                let lvl = std.num.parse_i64(args[i + 1]) ?? -1
+                if lvl < 1 || lvl > 1000 { std.sys.Stdio.eprintln("Invalid --min-level."); return .Some(1) }
+                opts.minLevel = lvl
+                i += 2
+            } else if args[i] == "--limit" && i + 1 < args.len() {
+                let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+                if lim == 0 || lim > 500 { std.sys.Stdio.eprintln("Invalid --limit."); return .Some(1) }
+                opts.limit = lim
+                i += 2
+            } else if !args[i].starts_with("-") && opts.area.is_empty() && region_id(args[i]) > 0 {
+                opts.area = args[i].clone()
+                i += 1
+            } else {
+                std.sys.Stdio.eprintln("Usage: wowthing --sync-all [REGION] [--force] [--skip-chars] [--skip-auctions] [--skip-world] [--with-media] [--min-level N] [--limit N]")
+                return .Some(1)
+            }
+        }
+        let data = run_sync_all(root, opts) catch { err => {
+            std.sys.Stdio.eprintln("Full sync failed ($err).")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    .None
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if run_bnet_cli(args) is .Some(code) { return code }
         if run_progress_cli(args) is .Some(code) { return code }
+        if run_data_cli(args) is .Some(code) { return code }
         if !args.is_empty() && args[0] == "--auctions" {
             if args.len() < 4 || args.len() > 5 {
-                std.sys.Stdio.eprintln("Usage: wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]")
+                std.sys.Stdio.eprintln("Usage: wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE|--cached]")
                 return 1
             }
             let query = market_query(args[1], args[2], args[3]) catch { _ => {
@@ -610,14 +776,21 @@ pub fn main() -> u8 {
                     wowthing --bnet-app-auth | --bnet-status | --bnet-logout [--all]
                     wowthing --bnet REGION [FOLDER]
                     wowthing --bnet-char REGION REALM_SLUG NAME [FOLDER] [--skip-raiderio] [--all-seasons]
-                    wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]
+                    wowthing --bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--max-age SEC] [--skip-raiderio] [--all-seasons]
                     wowthing --bnet-report REGION [TOPIC] [NAME|ID|REALM]
+                    wowthing --sync-world REGION [FOLDER]
+                    wowthing --world REGION [--dynamic]
+                    wowthing --sync-auctions REGION CONNECTED_REALM_ID|commodities|auto [FILE]
+                    wowthing --sync-media REGION [avatar|inset|main|mainRaw|all] [--force] [--limit N] [FOLDER]
+                    wowthing --sync-all [REGION] [--force] [--skip-chars] [--skip-auctions] [--skip-world] [--with-media] [--min-level N] [--limit N]
+                    wowthing --settings show | reset | set KEY VALUE | import-web FILE
+                    wowthing --data-status
                     wowthing --profile REGION
                     wowthing --matrix X Y REGION
                     wowthing --progress list | SLUG|SECTION|all [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
                     wowthing --tasks [list | all | TASK_KEY] [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
                     wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--account KEY | --site FILE | --bnet REGION | --merged REGION]
-                    wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]
+                    wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE|--cached]
                     Topics: $names
                     """)
                 return if args[0] == "--help" { 0 } else { 1 }

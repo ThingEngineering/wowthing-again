@@ -1,0 +1,316 @@
+namespace wowthing
+
+// Regional dynamic world data sync: Blizzard WoW Token, Mythic+ period/season,
+// connected realm status, Raider.IO score tiers, and WoWthing public dynamic-data
+// (active regional world quests, bountiful delves, emissaries).
+
+fn user_connected_realms(root: str, area: str) -> Vec<i64> needs { std.sys.Fs, std.sys.Clock } {
+    let ids = Vec.new<i64>()
+    let seen = Set.new<i64>()
+    let realm_to_conn = Map.new<i64, i64>()
+    let rid_region = region_id(area)
+    let cat: Option<Catalog> = try active_catalog(root)
+    if cat is .Some(c) {
+        let rows_opt: Option<std.json.Value> = try catalog_rows(c.folder(root), "realms")
+        if rows_opt is .Some(rows) && rows is .List { items } {
+            for i in 0..items.len() {
+                let row = items.get(i)
+                if number(row, "regionId") != rid_region { continue }
+                let id = number(row, "id")
+                let cid = number(row, "connectedRealmId")
+                if id > 0 && cid > 0 { realm_to_conn.insert(id, cid) }
+            }
+        }
+    }
+    let profile: Option<std.json.Value> = try bnet_cache(root, area)
+    if profile is .Some(p) && jget(p, "characters") is .List { items } {
+        for i in 0..items.len() {
+            let rid = number(items.get(i), "realmId")
+            let cid = realm_to_conn.get(rid) ?? rid
+            if cid > 0 && cid < 100000 && !seen.contains(cid) {
+                let _ = seen.insert(cid)
+                ids.push(cid)
+            }
+        }
+    }
+    let lib_opt: Option<Library> = try restore(root)
+    if lib_opt is .Some(lib) {
+        for c in lib.rows {
+            let parts = c.guid.split("-")
+            if parts.len() != 3 || parts[0] != "Player" { continue }
+            let rid = literal(parts[1])
+            let cid = realm_to_conn.get(rid) ?? 0
+            if cid > 0 && cid < 100000 && !seen.contains(cid) {
+                let _ = seen.insert(cid)
+                ids.push(cid)
+            }
+        }
+    }
+    ids.sort()
+    move ids
+}
+
+priv struct WorldCtx {
+    area: str
+    token: str
+    folder: str
+}
+
+priv fn world_bnet_part(ctx: WorldCtx, path: str, file: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    if !ctx.folder.is_empty() {
+        let p = "${ctx.folder}/$file.json"
+        if !(std.sys.Fs.exists(p) ?? false) { fail .Empty }
+        return catalog_files(ctx.folder, file)?
+    }
+    let url = "https://${ctx.area}.api.blizzard.com/data/wow/$path?namespace=dynamic-${ctx.area}&locale=en_US"
+    let text = fetch_bearer(url, ctx.token)?
+    std.json.Value.parse(text) catch { _ => fail .Invalid }
+}
+
+priv fn world_public_part(folder: str, url: str, file: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { ImportError } {
+    if !folder.is_empty() {
+        let p = "$folder/$file.json"
+        if !(std.sys.Fs.exists(p) ?? false) { fail .Empty }
+        return catalog_files(folder, file)?
+    }
+    let text = fetch_public_https(url)?
+    std.json.Value.parse(text) catch { _ => fail .Invalid }
+}
+
+fn parse_wow_token(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let price = number(raw, "price")
+    if price <= 0 { fail .Invalid }
+    let updated_ms = number(raw, "last_updated_timestamp")
+    let out = std.json.object()
+    out.push("priceCopper", jint(price))
+    out.push("priceGold", jint(price / 10000))
+    out.push("lastUpdated", jint(if updated_ms > 0 { updated_ms / 1000 } else { 0 }))
+    out.finish()
+}
+
+fn parse_mythic_period(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let id = number(raw, "id")
+    if id <= 0 { fail .Invalid }
+    let start_ms = number(raw, "start_timestamp")
+    let end_ms = number(raw, "end_timestamp")
+    let out = std.json.object()
+    out.push("id", jint(id))
+    out.push("start", jint(if start_ms > 0 { start_ms / 1000 } else { 0 }))
+    out.push("end", jint(if end_ms > 0 { end_ms / 1000 } else { 0 }))
+    out.finish()
+}
+
+fn parse_mythic_season(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let id = number(raw, "id")
+    if id <= 0 { fail .Invalid }
+    let start_ms = number(raw, "start_timestamp")
+    let end_ms = number(raw, "end_timestamp")
+    let periods = std.buf.new<std.json.Value>()
+    if jget(raw, "periods") is .List { items } {
+        for i in 0..items.len() {
+            let pid = number(items.get(i), "id")
+            if pid > 0 { periods.push(jint(pid)) }
+        }
+    }
+    let out = std.json.object()
+    out.push("id", jint(id))
+    out.push("start", jint(if start_ms > 0 { start_ms / 1000 } else { 0 }))
+    if end_ms > 0 { out.push("end", jint(end_ms / 1000)) }
+    out.push("periodCount", jint(periods.len().to_i64()))
+    out.push("periods", .List { items: move periods })
+    out.finish()
+}
+
+fn parse_connected_realm(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let id = number(raw, "id")
+    if id <= 0 { fail .Invalid }
+    let out = std.json.object()
+    out.push("id", jint(id))
+    out.push("hasQueue", jbool(jget(raw, "has_queue").as_bool() ?? false))
+    out.push("status", jtext(field_text(jget(raw, "status"), "type")))
+    out.push("population", jtext(field_text(jget(raw, "population"), "type")))
+    let realms = std.buf.new<std.json.Value>()
+    if jget(raw, "realms") is .List { items } {
+        for i in 0..items.len() {
+            let r = items.get(i)
+            let rid = number(r, "id")
+            if rid <= 0 { continue }
+            let entry = std.json.object()
+            entry.push("id", jint(rid))
+            entry.push("name", jtext(localized_text(jget(r, "name"))))
+            entry.push("slug", jtext(field_text(r, "slug")))
+            entry.push("locale", jtext(field_text(r, "locale")))
+            entry.push("timezone", jtext(field_text(r, "timezone")))
+            realms.push(entry.finish())
+        }
+    }
+    out.push("realms", .List { items: move realms })
+    out.finish()
+}
+
+fn parse_raiderio_tiers(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    let .List { items } = raw else { fail .Invalid }
+    let rows = Vec.new<(i64, str)>()
+    for i in 0..items.len() {
+        let row = items.get(i)
+        let score = (jget(row, "score").as_f64() ?? 0.0).to_i64()
+        let hex = field_text(row, "rgbHex")
+        if !hex.is_empty() { rows.push((score, move hex)) }
+    }
+    rows.sort_by { a, b => b.0.cmp(a.0) }
+    let list = std.buf.new<std.json.Value>()
+    for r in rows {
+        let entry = std.json.object()
+        entry.push("score", jint(r.0))
+        entry.push("rgbHex", jtext(r.1))
+        list.push(entry.finish())
+    }
+    .List { items: move list }
+}
+
+priv fn summarize_dynamic_data(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    if !raw.is_object() { fail .Invalid }
+    let wq_zones: i64 = 0
+    let wq_count: i64 = 0
+    if jget(raw, "worldQuests") is .Object { values, .. } {
+        wq_zones = values.len().to_i64()
+        for i in 0..values.len() {
+            let zone_val = values.get(i)
+            if zone_val is .List { items } { wq_count += items.len().to_i64() }
+            else if zone_val is .Object { values: zv, .. } { wq_count += zv.len().to_i64() }
+        }
+    }
+    let delve_count: i64 = 0
+    if jget(raw, "delves") is .Object { values, .. } { delve_count = values.len().to_i64() }
+    else if jget(raw, "delves") is .List { items } { delve_count = items.len().to_i64() }
+    let emissary_count: i64 = 0
+    if jget(raw, "emissaryQuests") is .Object { values, .. } { emissary_count = values.len().to_i64() }
+    let out = std.json.object()
+    out.push("regionId", jint(number(raw, "region")))
+    out.push("worldQuestZones", jint(wq_zones))
+    out.push("worldQuestCount", jint(wq_count))
+    out.push("delveEntries", jint(delve_count))
+    out.push("emissaryEntries", jint(emissary_count))
+    out.finish()
+}
+
+fn sync_world_data(root: str, area: str, folder: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
+    let rid = region_id(area)
+    if root.is_empty() || rid == 0 { fail .Invalid }
+    let now = clock_seconds()
+    let tok_opt: Option<str> = if folder.is_empty() { try resolve_app_token(root, now) } else { .None }
+    let token = tok_opt ?? ""
+    let has_bnet = !folder.is_empty() || !token.is_empty()
+    let ctx = WorldCtx { area: area.clone(), token: move token, folder: folder.clone() }
+
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("regionId", jint(rid))
+    out.push("syncedAt", jint(now))
+    let sections = std.buf.new<std.json.Value>()
+    let season_id: i64 = 0
+
+    if has_bnet {
+        let tok_raw: Option<std.json.Value> = try world_bnet_part(ctx, "token/index", "token")
+        if tok_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_wow_token(v)
+            if parsed is .Some(p) { out.push("wowToken", p); sections.push(jtext("wowToken")) }
+        }
+        let pidx_raw: Option<std.json.Value> = try world_bnet_part(ctx, "mythic-keystone/period/index", "period-index")
+        if pidx_raw is .Some(v) {
+            let cur_pid = number(jget(v, "current_period"), "id")
+            if cur_pid > 0 {
+                let p_raw: Option<std.json.Value> = try world_bnet_part(ctx, "mythic-keystone/period/$cur_pid", "period")
+                if p_raw is .Some(pv) {
+                    let parsed: Option<std.json.Value> = try parse_mythic_period(pv)
+                    if parsed is .Some(p) { out.push("mythicPeriod", p); sections.push(jtext("mythicPeriod")) }
+                }
+            }
+        }
+        let sidx_raw: Option<std.json.Value> = try world_bnet_part(ctx, "mythic-keystone/season/index", "season-index")
+        if sidx_raw is .Some(v) {
+            let cur_sid = number(jget(v, "current_season"), "id")
+            if cur_sid > 0 {
+                season_id = cur_sid
+                let s_raw: Option<std.json.Value> = try world_bnet_part(ctx, "mythic-keystone/season/$cur_sid", "season")
+                if s_raw is .Some(sv) {
+                    let parsed: Option<std.json.Value> = try parse_mythic_season(sv)
+                    if parsed is .Some(p) { out.push("mythicSeason", p); sections.push(jtext("mythicSeason")) }
+                }
+            }
+        }
+        let conn_ids = user_connected_realms(root, area)
+        let realms_obj = std.json.object()
+        let realm_count: i64 = 0
+        for cid in conn_ids {
+            let r_raw: Option<std.json.Value> = try world_bnet_part(ctx, "connected-realm/$cid", "connected-realm-$cid")
+            if r_raw is .Some(rv) {
+                let parsed: Option<std.json.Value> = try parse_connected_realm(rv)
+                if parsed is .Some(p) { realms_obj.push("$cid", p); realm_count += 1 }
+            }
+        }
+        if realm_count > 0 {
+            out.push("connectedRealms", realms_obj.finish())
+            sections.push(jtext("connectedRealms"))
+        }
+    }
+
+    // Raider.IO score tiers (unauthenticated public endpoint).
+    let tier_slug = raiderio_season_slug(season_id)
+    if tier_slug.is_empty() { tier_slug = "season-mn-1" }
+    let tiers_raw: Option<std.json.Value> = try world_public_part(folder, "https://raider.io/api/v1/mythic-plus/score-tiers?season=$tier_slug", "raiderio-tiers")
+    if tiers_raw is .None && folder.is_empty() && tier_slug != "season-mn-1" {
+        tier_slug = "season-mn-1"
+        tiers_raw = try world_public_part("", "https://raider.io/api/v1/mythic-plus/score-tiers?season=$tier_slug", "raiderio-tiers")
+    }
+    if tiers_raw is .Some(tv) {
+        let parsed: Option<std.json.Value> = try parse_raiderio_tiers(tv)
+        if parsed is .Some(list) && list.len() > 0 {
+            let rio = std.json.object()
+            rio.push("season", jtext(tier_slug))
+            rio.push("tierCount", jint(list.len().to_i64()))
+            rio.push("tiers", list)
+            out.push("raiderIoTiers", rio.finish())
+            sections.push(jtext("raiderIoTiers"))
+        }
+    }
+
+    // WoWthing public regional dynamic data (world quests, delves, emissaries).
+    let dyn_raw: Option<std.json.Value> = try world_public_part(folder, "https://wowthing.org/api/dynamic-data/$rid", "dynamic-data")
+    let dyn_encoded = ""
+    if dyn_raw is .Some(dv) {
+        let summary_opt: Option<std.json.Value> = try summarize_dynamic_data(dv)
+        if summary_opt is .Some(ds) {
+            out.push("dynamicData", ds)
+            sections.push(jtext("dynamicData"))
+            dyn_encoded = std.json.encode(dv)
+        }
+    }
+
+    if sections.len() == 0 { fail .Unreadable }
+    out.push("sections", .List { items: move sections })
+    let snapshot = out.finish()
+    let dir = "$root/world"
+    std.sys.Fs.make_dir_all(dir) catch { _ => fail .Storage }
+    std.sys.Fs.write_atomic("$dir/$area.json", std.json.encode(snapshot)) catch { _ => fail .Storage }
+    if !dyn_encoded.is_empty() {
+        std.sys.Fs.write_atomic("$dir/${area}_dynamic.json", dyn_encoded) catch { _ => fail .Storage }
+    }
+    move snapshot
+}
+
+fn world_cache(root: str, area: str, include_dynamic: bool) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    let base = catalog_files("$root/world", area)?
+    if !include_dynamic { return move base }
+    let dyn_opt: Option<std.json.Value> = try catalog_files("$root/world", "${area}_dynamic")
+    let .Some(dyn_doc) = dyn_opt else { return move base }
+    let out = std.json.object()
+    append_fields(mut out, base, "")
+    out.push("dynamicPayload", dyn_doc)
+    out.finish()
+}

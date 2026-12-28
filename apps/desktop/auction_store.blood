@@ -1,0 +1,403 @@
+namespace wowthing
+
+// Local SQLite indexed Auction House snapshot cache (<data_dir>/auctions.sqlite3),
+// mirroring DataAuctionsJob.cs in compact pre-aggregated form for instant offline queries.
+
+struct AuctionSyncTarget {
+    area: str
+    connectedRealmId: i64
+    commodities: bool = false
+    file: str = ""
+}
+
+@derive(Copy)
+priv struct ItemPriceAgg {
+    lowestBuyout: i64 = 0
+    lowestBid: i64 = 0
+    totalQuantity: i64 = 0
+    listings: i64 = 0
+    bidOnly: i64 = 0
+}
+
+@derive(Copy)
+priv struct PetPriceAgg {
+    lowestBuyout: i64 = 0
+    lowestBid: i64 = 0
+    totalQuantity: i64 = 0
+    listings: i64 = 0
+    maxLevel: i64 = 0
+    bestQuality: i64 = 0
+}
+
+@derive(Copy)
+priv struct AppearancePriceAgg {
+    itemId: i64 = 0
+    modifier: i64 = 0
+    lowestBuyout: i64 = 0
+}
+
+@derive(sql.Row)
+priv struct MarketRow {
+    area: str
+    connected_realm_id: i64
+    fetched_at: i64
+    listing_count: i64
+    item_count: i64
+    pet_count: i64
+    appearance_count: i64
+}
+
+@derive(sql.Row, Copy)
+priv struct CachedItemPriceRow {
+    lowest_buyout: i64
+    lowest_bid: i64
+    total_quantity: i64
+    listings: i64
+    bid_only: i64
+}
+
+@derive(sql.Row, Copy)
+priv struct CachedPetPriceRow {
+    lowest_buyout: i64
+    lowest_bid: i64
+    total_quantity: i64
+    listings: i64
+    max_level: i64
+    best_quality: i64
+}
+
+priv fn auction_schema() needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("""
+        CREATE TABLE IF NOT EXISTS markets (
+            region TEXT NOT NULL,
+            connected_realm_id INTEGER NOT NULL,
+            fetched_at INTEGER NOT NULL,
+            listing_count INTEGER NOT NULL,
+            item_count INTEGER NOT NULL,
+            pet_count INTEGER NOT NULL,
+            appearance_count INTEGER NOT NULL,
+            PRIMARY KEY (region, connected_realm_id)
+        );
+        CREATE TABLE IF NOT EXISTS item_prices (
+            region TEXT NOT NULL,
+            connected_realm_id INTEGER NOT NULL,
+            item_id INTEGER NOT NULL,
+            lowest_buyout INTEGER NOT NULL,
+            lowest_bid INTEGER NOT NULL,
+            total_quantity INTEGER NOT NULL,
+            listings INTEGER NOT NULL,
+            bid_only INTEGER NOT NULL,
+            PRIMARY KEY (region, connected_realm_id, item_id)
+        );
+        CREATE TABLE IF NOT EXISTS pet_prices (
+            region TEXT NOT NULL,
+            connected_realm_id INTEGER NOT NULL,
+            species_id INTEGER NOT NULL,
+            lowest_buyout INTEGER NOT NULL,
+            lowest_bid INTEGER NOT NULL,
+            total_quantity INTEGER NOT NULL,
+            listings INTEGER NOT NULL,
+            max_level INTEGER NOT NULL,
+            best_quality INTEGER NOT NULL,
+            PRIMARY KEY (region, connected_realm_id, species_id)
+        );
+        CREATE TABLE IF NOT EXISTS appearance_prices (
+            region TEXT NOT NULL,
+            connected_realm_id INTEGER NOT NULL,
+            appearance_id INTEGER NOT NULL,
+            item_id INTEGER NOT NULL,
+            modifier INTEGER NOT NULL,
+            lowest_buyout INTEGER NOT NULL,
+            PRIMARY KEY (region, connected_realm_id, appearance_id)
+        );
+        """)?
+}
+
+priv fn load_item_default_appearances(root: str) -> Map<i64, (i64, i64)> needs { std.sys.Fs } {
+    let out = Map.new<i64, (i64, i64)>()
+    let cat: Option<Catalog> = try active_catalog(root)
+    let .Some(c) = cat else { return move out }
+    let raw_opt: Option<str> = try bounded_text("${c.folder(root)}/itemmodifiedappearance.csv")
+    let .Some(raw) = raw_opt else { return move out }
+    let rows_opt: Option<Vec<ModifiedAppearance>> = try read_appearance_table(raw)
+    let .Some(rows) = rows_opt else { return move out }
+    for row in rows {
+        if row.appearanceId <= 0 || row.sourceType == 6 || row.sourceType == 9 { continue }
+        if row.modifier == 0 || !out.contains(row.itemId) {
+            out.insert(row.itemId, (row.appearanceId, row.modifier))
+        }
+    }
+    move out
+}
+
+priv struct IndexedMarket {
+    listings: i64 = 0
+    items: Map<i64, ItemPriceAgg> = Map.new<i64, ItemPriceAgg>()
+    pets: Map<i64, PetPriceAgg> = Map.new<i64, PetPriceAgg>()
+    appearances: Map<i64, AppearancePriceAgg> = Map.new<i64, AppearancePriceAgg>()
+}
+
+priv fn index_auction_payload(text: str, commodities: bool, realm_id: i64, item_looks: Map<i64, (i64, i64)>) -> IndexedMarket fails { ImportError } {
+    let doc = std.json.Doc.parse(text) catch { _ => fail .Invalid }
+    let root = doc.root()
+    let rows = root.get("auctions") ?? root
+    if !rows.is_array() { fail .Invalid }
+    if root.get("connected_realm") is .Some(info) && info.get("href") is .Some(href) {
+        let link = href.to_value().as_str() ?? ""
+        if commodities || !link.contains("/connected-realm/$realm_id?") { fail .Invalid }
+    }
+    let idx = IndexedMarket {}
+    let cursor = rows.elems()
+    while cursor.next(rows) is .Some(row) {
+        let .Some(item) = row.get("item") else { fail .Invalid }
+        let item_id = node_integer(item, "id")
+        let qty = node_integer(row, "quantity")
+        let bid = node_integer(row, "bid")
+        let price = node_integer(row, if commodities { "unit_price" } else { "buyout" })
+        if item_id <= 0 || qty < 1 || qty > 1_000_000_000 || bid < 0 || price < 0 || (bid == 0 && price == 0) {
+            continue
+        }
+        idx.listings += 1
+
+        let species = node_integer(item, "pet_species_id")
+        if species > 0 && !commodities {
+            let p = idx.pets.get(species) ?? PetPriceAgg {}
+            p.listings += 1
+            p.totalQuantity += qty
+            if price > 0 && (p.lowestBuyout == 0 || price < p.lowestBuyout) { p.lowestBuyout = price }
+            if bid > 0 && (p.lowestBid == 0 || bid < p.lowestBid) { p.lowestBid = bid }
+            let lvl = node_integer(item, "pet_level")
+            let qual = node_integer(item, "pet_quality_id")
+            if lvl > p.maxLevel { p.maxLevel = lvl }
+            if qual > p.bestQuality { p.bestQuality = qual }
+            idx.pets.insert(species, p)
+        } else {
+            let a = idx.items.get(item_id) ?? ItemPriceAgg {}
+            a.listings += 1
+            a.totalQuantity += qty
+            if bid > 0 && (a.lowestBid == 0 || bid < a.lowestBid) { a.lowestBid = bid }
+            if price == 0 { a.bidOnly += 1 }
+            else if a.lowestBuyout == 0 || price < a.lowestBuyout { a.lowestBuyout = price }
+            idx.items.insert(item_id, a)
+
+            if !commodities && price > 0 {
+                if item_looks.lookup(item_id) is .Some((app_id, mod_id)) {
+                    let prev = idx.appearances.get(app_id) ?? AppearancePriceAgg {}
+                    if prev.lowestBuyout == 0 || price < prev.lowestBuyout {
+                        idx.appearances.insert(app_id, AppearancePriceAgg { itemId: item_id, modifier: mod_id, lowestBuyout: price })
+                    }
+                }
+            }
+        }
+    }
+    move idx
+}
+
+priv fn save_indexed_market(area: str, realm_id: i64, fetched_at: i64, idx: IndexedMarket) needs { sql.Db } fails { sql.Error } {
+    sql.tx_write(|mut tx: sql.Tx| -> () {
+        provide { sql.InTx(tx.id()) } {
+            let _ = sql.exec("DELETE FROM item_prices WHERE region = ? AND connected_realm_id = ?", [sql.text(area), sql.int(realm_id)])?
+            let _ = sql.exec("DELETE FROM pet_prices WHERE region = ? AND connected_realm_id = ?", [sql.text(area), sql.int(realm_id)])?
+            let _ = sql.exec("DELETE FROM appearance_prices WHERE region = ? AND connected_realm_id = ?", [sql.text(area), sql.int(realm_id)])?
+            for item_id in idx.items.keys_view() {
+                let a = idx.items.get(item_id) ?? ItemPriceAgg {}
+                let _ = sql.exec("""
+                    INSERT INTO item_prices (region, connected_realm_id, item_id, lowest_buyout, lowest_bid, total_quantity, listings, bid_only)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, [sql.text(area), sql.int(realm_id), sql.int(item_id), sql.int(a.lowestBuyout),
+                    sql.int(a.lowestBid), sql.int(a.totalQuantity), sql.int(a.listings), sql.int(a.bidOnly)])?
+            }
+            for species in idx.pets.keys_view() {
+                let p = idx.pets.get(species) ?? PetPriceAgg {}
+                let _ = sql.exec("""
+                    INSERT INTO pet_prices (region, connected_realm_id, species_id, lowest_buyout, lowest_bid, total_quantity, listings, max_level, best_quality)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, [sql.text(area), sql.int(realm_id), sql.int(species), sql.int(p.lowestBuyout),
+                    sql.int(p.lowestBid), sql.int(p.totalQuantity), sql.int(p.listings), sql.int(p.maxLevel), sql.int(p.bestQuality)])?
+            }
+            for app_id in idx.appearances.keys_view() {
+                let ap = idx.appearances.get(app_id) ?? AppearancePriceAgg {}
+                let _ = sql.exec("""
+                    INSERT INTO appearance_prices (region, connected_realm_id, appearance_id, item_id, modifier, lowest_buyout)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """, [sql.text(area), sql.int(realm_id), sql.int(app_id), sql.int(ap.itemId),
+                    sql.int(ap.modifier), sql.int(ap.lowestBuyout)])?
+            }
+            let _ = sql.exec("""
+                INSERT OR REPLACE INTO markets (region, connected_realm_id, fetched_at, listing_count, item_count, pet_count, appearance_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, [sql.text(area), sql.int(realm_id), sql.int(fetched_at), sql.int(idx.listings),
+                sql.int(idx.items.len().to_i64()), sql.int(idx.pets.len().to_i64()), sql.int(idx.appearances.len().to_i64())])?
+        }
+    })?
+}
+
+fn sync_auction_market(root: str, target: AuctionSyncTarget) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
+    let rid = region_id(target.area)
+    if root.is_empty() || rid == 0 { fail .Invalid }
+    let realm_id = if target.commodities { 100000 + rid } else { target.connectedRealmId }
+    if realm_id <= 0 || (!target.commodities && realm_id >= 100000) { fail .Invalid }
+    let now = clock_seconds()
+    let raw = if !target.file.is_empty() {
+        bounded_text(target.file)?
+    } else {
+        let token = resolve_app_token(root, now)?
+        let path = if target.commodities { "auctions/commodities" } else { "connected-realm/$realm_id/auctions" }
+        fetch_bearer("https://${target.area}.api.blizzard.com/data/wow/$path?namespace=dynamic-${target.area}", token)?
+    }
+    let looks = if target.commodities { Map.new<i64, (i64, i64)>() } else { load_item_default_appearances(root) }
+    let idx = index_auction_payload(raw, target.commodities, realm_id, looks)?
+    std.sys.Fs.make_dir_all(root) catch { _ => fail .Storage }
+    try {
+        provide { sql.sqlite.Open("$root/auctions.sqlite3", .{}) } {
+            auction_schema()?
+            save_indexed_market(target.area, realm_id, now, idx)?
+        }
+    } catch { _ => fail .Storage }
+    let out = std.json.object()
+    out.push("region", jtext(target.area))
+    out.push("market", jtext(if target.commodities { "commodities" } else { "$realm_id" }))
+    out.push("connectedRealmId", jint(realm_id))
+    out.push("fetchedAt", jint(now))
+    out.push("listings", jint(idx.listings))
+    out.push("uniqueItems", jint(idx.items.len().to_i64()))
+    out.push("uniquePets", jint(idx.pets.len().to_i64()))
+    out.push("uniqueAppearances", jint(idx.appearances.len().to_i64()))
+    out.finish()
+}
+
+fn sync_auctions_auto(root: str, area: str, include_commodities: bool) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    let realms = user_connected_realms(root, area)
+    let results = std.buf.new<std.json.Value>()
+    let synced: i64 = 0
+    let failed: i64 = 0
+    for cid in realms {
+        let res = try sync_auction_market(root, AuctionSyncTarget { area: area.clone(), connectedRealmId: cid })
+        match res {
+            .Ok(row) => { synced += 1; results.push(row) }
+            .Err(_) => {
+                failed += 1
+                let err_row = std.json.object()
+                err_row.push("connectedRealmId", jint(cid))
+                err_row.push("status", jtext("failed"))
+                results.push(err_row.finish())
+            }
+        }
+    }
+    if include_commodities {
+        let res = try sync_auction_market(root, AuctionSyncTarget { area: area.clone(), connectedRealmId: 0, commodities: true })
+        match res {
+            .Ok(row) => { synced += 1; results.push(row) }
+            .Err(_) => {
+                failed += 1
+                let err_row = std.json.object()
+                err_row.push("market", jtext("commodities"))
+                err_row.push("status", jtext("failed"))
+                results.push(err_row.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("synced", jint(synced))
+    out.push("failed", jint(failed))
+    out.push("markets", .List { items: move results })
+    out.finish()
+}
+
+fn cached_auction_lookup(root: str, q: Market) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let db = "$root/auctions.sqlite3"
+    if root.is_empty() || !(std.sys.Fs.exists(db) ?? false) { fail .Empty }
+    let res = try {
+        provide { sql.sqlite.Open(db, .{}) } {
+            auction_schema()?
+            let fetched = sql.scalar_opt<i64>("SELECT fetched_at FROM markets WHERE region = ? AND connected_realm_id = ?",
+                [sql.text(q.area), sql.int(q.realm)])? ?? 0
+            let obj = std.json.object()
+            obj.push("source", jtext("Local Auction Cache"))
+            obj.push("region", jtext(q.area))
+            if !q.commodities { obj.push("connectedRealmId", jint(q.realm)) }
+            obj.push("fetchedAt", jint(fetched))
+            obj.push(if q.pet { "petSpeciesId" } else { "itemId" }, jint(q.id))
+            obj.push("priceUnit", jtext(if q.commodities { "copper per unit" } else { "copper per listing" }))
+            if fetched == 0 {
+                obj.push("cached", jbool(false))
+            } else if q.pet {
+                let rows = sql.query_as<CachedPetPriceRow>("""
+                    SELECT lowest_buyout, lowest_bid, total_quantity, listings, max_level, best_quality
+                    FROM pet_prices WHERE region = ? AND connected_realm_id = ? AND species_id = ?
+                    """, [sql.text(q.area), sql.int(q.realm), sql.int(q.id)])?
+                obj.push("cached", jbool(true))
+                if rows.is_empty() {
+                    obj.push("listings", jint(0))
+                    obj.push("quantity", jint(0))
+                    obj.push("lowestBuyout", .Null)
+                } else {
+                    let r = rows[0]
+                    obj.push("listings", jint(r.listings))
+                    obj.push("quantity", jint(r.total_quantity))
+                    obj.push("lowestBuyout", if r.lowest_buyout > 0 { jint(r.lowest_buyout) } else { .Null })
+                    obj.push("lowestBid", if r.lowest_bid > 0 { jint(r.lowest_bid) } else { .Null })
+                    obj.push("maxLevel", jint(r.max_level))
+                    obj.push("bestQuality", jint(r.best_quality))
+                }
+            } else {
+                let rows = sql.query_as<CachedItemPriceRow>("""
+                    SELECT lowest_buyout, lowest_bid, total_quantity, listings, bid_only
+                    FROM item_prices WHERE region = ? AND connected_realm_id = ? AND item_id = ?
+                    """, [sql.text(q.area), sql.int(q.realm), sql.int(q.id)])?
+                obj.push("cached", jbool(true))
+                if rows.is_empty() {
+                    obj.push("listings", jint(0))
+                    obj.push("quantity", jint(0))
+                    obj.push("lowestBuyout", .Null)
+                } else {
+                    let r = rows[0]
+                    obj.push("listings", jint(r.listings))
+                    obj.push("quantity", jint(r.total_quantity))
+                    obj.push("bidOnlyListings", jint(r.bid_only))
+                    obj.push("lowestBuyout", if r.lowest_buyout > 0 { jint(r.lowest_buyout) } else { .Null })
+                    obj.push("lowestBid", if r.lowest_bid > 0 { jint(r.lowest_bid) } else { .Null })
+                }
+            }
+            obj.finish()
+        }
+    } catch { _ => fail .Storage }
+    if !(jget(res, "cached").as_bool() ?? false) { fail .Empty }
+    move res
+}
+
+fn auction_cache_status(root: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
+    let db = "$root/auctions.sqlite3"
+    let list = std.buf.new<std.json.Value>()
+    if !root.is_empty() && (std.sys.Fs.exists(db) ?? false) {
+        let loaded: Option<Vec<MarketRow>> = try {
+            provide { sql.sqlite.Open(db, .{}) } {
+                auction_schema()?
+                sql.query_as<MarketRow>("SELECT region AS area, connected_realm_id, fetched_at, listing_count, item_count, pet_count, appearance_count FROM markets ORDER BY region, connected_realm_id", [])?
+            }
+        }
+        if loaded is .Some(rows) {
+            for r in rows {
+                let m = std.json.object()
+                m.push("region", jtext(r.area))
+                m.push("connectedRealmId", jint(r.connected_realm_id))
+                m.push("commodities", jbool(r.connected_realm_id >= 100000))
+                m.push("fetchedAt", jint(r.fetched_at))
+                m.push("listings", jint(r.listing_count))
+                m.push("uniqueItems", jint(r.item_count))
+                m.push("uniquePets", jint(r.pet_count))
+                m.push("uniqueAppearances", jint(r.appearance_count))
+                list.push(m.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("marketCount", jint(list.len().to_i64()))
+    out.push("markets", .List { items: move list })
+    out.finish()
+}

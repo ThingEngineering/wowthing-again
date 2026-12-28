@@ -67,7 +67,7 @@ Map totals come from Collector. The all-timed threshold is calculated for the tw
 ./wowthing --tasks all --bnet eu
 ```
 
-For real data run `./wowthing --sync frFR` without a folder. Replace `frFR` with `enUS`, `deDE`, `esES`, `esMX`, `itIT`, `ptBR` or `ruRU` to change the catalog language. This downloads seven public JSON datasets from [WoWthing](https://wowthing.org/) and the numeric [modified appearance table](https://github.com/ThingEngineering/wow-dumps/blob/main/enUS/itemmodifiedappearance.csv). A folder import expects the same file names as `examples/catalog`. A successful sync replaces the previous catalog. A failed sync leaves the last complete version active. Subsequent queries work offline.
+For real data run `./wowthing --sync frFR` without a folder. Replace `frFR` with `enUS`, `deDE`, `esES`, `esMX`, `itIT`, `ptBR` or `ruRU` to change the catalog language. This downloads all nine public JSON datasets from [WoWthing](https://wowthing.org/) (`static`, `item`, `quest`, `achievement`, `db`, `manual`, `journal`, `appearance`, `auction`) and the numeric [modified appearance table](https://github.com/ThingEngineering/wow-dumps/blob/main/enUS/itemmodifiedappearance.csv). A folder import expects the same file names as `examples/catalog`. A successful sync replaces the previous catalog. A failed sync leaves the last complete version active. Subsequent queries work offline.
 
 `--inventory NAME|ID|*` finds equipped items and stacks in bags, banks, the warband and guild inventories. An optional character, GUID or account selector limits the owners and includes their shared inventories. An ID query works without a catalog. Unscanned storage and caged pets are excluded from item totals.
 
@@ -126,7 +126,27 @@ Use `--bnet-status` to inspect token validity without exposing secrets, and `--b
 
 The folder import accepts `profile.json`, `mounts.json`, `pets.json`, `heirlooms.json`, `toys.json` and `transmogs.json` from the account profile API. It writes one normalized snapshot per region after validating all six responses. `--profile REGION` reads this local snapshot, links Collector characters by region, realm or connected realm, and hexadecimal GUID, and enriches matching rows with any locally synced per-character details (item levels, spec, guild, achievement points, Mythic+ and Raider.IO scores). Once both Battle.net and the game catalog (`--sync LOCALE`) are cached locally, the desktop roster window, `--report`, `--inventory`, `--progress` and `--tasks` automatically resolve unnamed Collector GUIDs (`Player-<realmId>-<hex>`) to their Battle.net character names, realms, classes, races, factions and guilds in memory, while keeping SQLite and Web IDs separate. `--matrix X Y REGION` builds the two-axis character matrix (`account`, `faction`, `realm`, `class`, `gender`, `race`, `profession`) directly from local Battle.net data.
 
-Per-character Battle.net Profile API sync and Raider.IO scores are available for single characters (`--bnet-char REGION REALM_SLUG NAME [FOLDER]`) and filtered batches from the account roster (`--bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--skip-raiderio] [--all-seasons]`). Each character snapshot is stored privately under `<data_dir>/bnet/chars/<region>/<blizzardId>.json` (`0600`) and includes equipment, specializations/talent loadouts, stats, reputations, professions/known recipes, achievements/criteria/statistics, completed quests, Mythic+ runs/seasons, media URLs and Raider.IO scores. Query them offline with catalog enrichment (localized names and reputation standings) using `--bnet-report REGION [TOPIC] [NAME|ID|REALM]` (`home`, `gear`, `specs`, `stats`, `reputations`, `professions`, `achievements`, `quests`, `mythic-plus`, `media`, `all`). Character endpoints use the `client_credentials` app token (or `WOWTHING_BNET_TOKEN`); Raider.IO requests are always unauthenticated.
+Per-character Battle.net Profile API sync and Raider.IO scores are available for single characters (`--bnet-char REGION REALM_SLUG NAME [FOLDER]`) and filtered batches from the account roster (`--bnet-chars REGION [--min-level N] [--name TEXT] [--realm SLUG] [--limit N] [--max-age SEC] [--skip-raiderio] [--all-seasons]`). Each character snapshot is stored privately under `<data_dir>/bnet/chars/<region>/<blizzardId>.json` (`0600`) and includes equipment, specializations/talent loadouts, stats, reputations, professions/known recipes, achievements/criteria/statistics, completed quests, Mythic+ runs/seasons, Shadowlands soulbinds/conduits, media URLs and Raider.IO scores. Query them offline with catalog enrichment (localized names and reputation standings) using `--bnet-report REGION [TOPIC] [NAME|ID|REALM]` (`home`, `gear`, `specs`, `stats`, `reputations`, `professions`, `achievements`, `quests`, `mythic-plus`, `soulbinds`, `media`, `all`). Character endpoints use the `client_credentials` app token (or `WOWTHING_BNET_TOKEN`); Raider.IO requests are always unauthenticated.
+
+### Dynamic world data, auction cache, media cache, settings and full sync
+
+```sh
+./wowthing --sync-world eu
+./wowthing --world eu --dynamic
+./wowthing --sync-auctions eu auto
+./wowthing --auctions eu commodities 210796 --cached
+./wowthing --sync-media eu avatar
+./wowthing --settings show
+./wowthing --settings set locale frFR
+./wowthing --data-status
+./wowthing --sync-all eu
+```
+
+- `--sync-world REGION [FOLDER]` caches the live WoW Token price, current Mythic+ period and season, connected realm status for your roster, Raider.IO score color tiers, and WoWthing's public regional `dynamic-data` (active world quests, bountiful delves, emissaries) under `<data_dir>/world/`.
+- `--sync-auctions REGION CONNECTED_REALM_ID|commodities|auto [FILE]` pre-aggregates Blizzard's connected-realm and regional commodity auction dumps into `<data_dir>/auctions.sqlite3` (items, caged battle pets, and cheapest appearance buyouts) for millisecond offline lookups via `--auctions ... --cached`.
+- `--sync-media REGION [avatar|inset|main|mainRaw|all] [--force] [--limit N]` caches validated portrait images from `render.worldofwarcraft.com` under `<data_dir>/media/chars/<region>/`.
+- `--settings show | reset | set KEY VALUE | import-web FILE` manages persistent local preferences in `<data_dir>/settings.json`.
+- `--data-status` summarizes the freshness and coverage of every local data store; `--sync-all [REGION]` orchestrates an incremental refresh across Collector, catalog, Battle.net, characters, world state, auctions and optional media in one command.
 
 `--auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]` aggregates prices in copper. The file can be a saved Blizzard auctions response or a WoWthing Web `auctions/specific` array. Use the connected realm ID from `--find realms`. For regional commodities the price is per unit. Bid-only listings are separate. The black market uses its own Collector report.
 

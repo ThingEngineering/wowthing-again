@@ -20,7 +20,7 @@ fn market_query(area: str, market: str, key: str) -> Market fails { ImportError 
     Market { area: area.clone(), realm, commodities, pet, id }
 }
 
-priv fn node_integer(row: std.json.DocNode, key: str) -> i64 {
+fn node_integer(row: std.json.DocNode, key: str) -> i64 {
     if row.get(key) is .Some(node) { return node.as_i64() ?? 0 }
     0
 }
@@ -95,6 +95,7 @@ fn market_report(q: Market, text: str) -> std.json.Value fails { ImportError } {
 
 fn auction_search(root: str, q: Market, file: str) -> std.json.Value
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
+    if file == "--cached" { return cached_auction_lookup(root, q)? }
     if !file.is_empty() { return market_report(q, bounded_text(file)?)? }
     let token = resolve_app_token(root, clock_seconds())?
     let path = if q.commodities { "auctions/commodities" } else { "connected-realm/${q.realm}/auctions" }

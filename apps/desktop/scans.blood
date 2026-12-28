@@ -19,13 +19,14 @@ fn character_field(name: str) -> bool {
     match name {
         "scanTimes" | "dailyReset" | "levelXp" | "restedXP" | "isXpDisabled" | "isWarMode"
         | "isResting" | "mountSkill" | "chromieTime" | "playedLevel" | "knownSpells"
-        | "equipmentV2" | "highestItemLevel" | "items" | "bags" | "bankTabs" | "currencies"
-        | "mythicPlusV2" | "mythicDungeons" | "vaultV2" | "vault" | "vaultHasRewards"
+        | "equipmentV2" | "highestItemLevel" | "items" | "bags" | "bank" | "bankTabs" | "currencies"
+        | "mythicPlus" | "mythicPlusV2" | "mythicDungeons" | "vaultV2" | "vault" | "vaultHasRewards"
         | "vaultGeneratedRewards" | "vaultAvailableRewards" | "delvesGilded"
         | "instanceDone" | "lockouts" | "professions" | "professionTraits" | "professionCooldowns"
         | "professionOrders" | "patronOrders" | "achievements" | "paragons" | "reputationsV2"
-        | "worldQuests" | "progressQuests" | "completedQuestsSquish" | "mounts"
-        | "activeCovenantId" | "covenants" | "garrisons" | "garrisonTrees" | "aurasV2"
+        | "worldQuests" | "progressQuests" | "completedQuestsSquish" | "callings" | "emissaries"
+        | "mounts" | "activeCovenantId" | "covenants" | "garrisons" | "garrisonTrees"
+        | "auras" | "aurasV2" | "transmog" | "transmogSquish"
         | "blackMarket" | "remixArtifactRank" | "remixResearchHave" | "remixResearchTotal" => true
         _ => false
     }
@@ -34,10 +35,11 @@ fn character_field(name: str) -> bool {
 fn account_field(name: str) -> bool {
     match name {
         "version" | "scanTimes" | "toys" | "mounts" | "illusions" | "battlePets" | "heirloomsV2"
-        | "transmogIdsSquish" | "transmogSourcesSquishV2" | "decor" | "houses"
-        | "achievements" | "reputations" | "paragons" | "guilds" | "warbank" | "transferCurrencies"
-        | "questsV2" | "worldQuestIds" | "delves" | "emissaryQuests" | "honorLevel" | "honorCurrent"
-        | "honorMax" | "travelersLogActivities" | "travelersLogCurrent" | "travelersLogMax" => true
+        | "transmogIdsSquish" | "transmogSourcesV2" | "transmogSourcesSquish" | "transmogSourcesSquishV2"
+        | "decor" | "houses" | "achievements" | "reputations" | "paragons" | "guilds" | "warbank"
+        | "transferCurrencies" | "quests" | "questsV2" | "worldQuestIds" | "delves" | "emissaryQuests"
+        | "honorLevel" | "honorCurrent" | "honorMax" | "travelersLogActivities"
+        | "travelersLogCurrent" | "travelersLogMax" => true
         _ => false
     }
 }

@@ -19,6 +19,7 @@ struct CharBatchQuery {
     nameFilter: str = ""
     realmFilter: str = ""
     limit: u64 = 0
+    maxAgeSecs: i64 = 0
     includeRaiderIo: bool = true
     allSeasons: bool = false
 }
@@ -723,6 +724,55 @@ fn parse_char_mythic_profile(raw: std.json.Value) -> (std.json.Value, Vec<i64>) 
     (out.finish(), move season_ids)
 }
 
+fn parse_char_soulbinds(raw: std.json.Value) -> std.json.Value fails { ImportError } {
+    if !raw.is_object() { fail .Invalid }
+    let cov_id = number(jget(raw, "chosen_covenant"), "id")
+    let renown = number(raw, "renown_level")
+    let active_soulbind: i64 = 0
+    let conduits = Vec.new<(i64, i64, i64)>()
+    let all_sbs = std.buf.new<std.json.Value>()
+    if jget(raw, "soulbinds") is .List { items } {
+        for i in 0..items.len() {
+            let row = items.get(i)
+            let sbid = number(jget(row, "soulbind"), "id")
+            if sbid <= 0 { continue }
+            let is_active = jget(row, "is_active").as_bool() ?? false
+            let sb = std.json.object()
+            sb.push("id", jint(sbid))
+            let sname = localized_text(jget(jget(row, "soulbind"), "name"))
+            if !sname.is_empty() { sb.push("name", jtext(sname)) }
+            sb.push("active", jbool(is_active))
+            all_sbs.push(sb.finish())
+            if is_active {
+                active_soulbind = sbid
+                if jget(row, "traits") is .List { items: trows } {
+                    for j in 0..trows.len() {
+                        let t = trows.get(j)
+                        let sock = jget(jget(t, "conduit_socket"), "socket")
+                        let cid = number(jget(sock, "conduit"), "id")
+                        if cid > 0 { conduits.push((number(t, "tier"), cid, number(sock, "rank"))) }
+                    }
+                }
+            }
+        }
+    }
+    conduits.sort_by { a, b => a.0.cmp(b.0) }
+    let cids = std.buf.new<std.json.Value>()
+    let cranks = std.buf.new<std.json.Value>()
+    for entry in conduits {
+        cids.push(jint(entry.1))
+        cranks.push(jint(entry.2))
+    }
+    let out = std.json.object()
+    out.push("covenantId", jint(cov_id))
+    out.push("renownLevel", jint(renown))
+    out.push("soulbindId", jint(active_soulbind))
+    out.push("conduitIds", .List { items: move cids })
+    out.push("conduitRanks", .List { items: move cranks })
+    out.push("soulbinds", .List { items: move all_sbs })
+    out.finish()
+}
+
 fn parse_char_media(raw: std.json.Value) -> std.json.Value fails { ImportError } {
     let .List { items } = jget(raw, "assets") else { fail .Invalid }
     let out = std.json.object()
@@ -901,6 +951,13 @@ fn bnet_sync_char(root: str, target: CharTarget) -> std.json.Value
             }
         }
     }
+    if offline || has_link(core_raw, "covenant_progress") || number(jget(jget(core_raw, "covenant_progress"), "chosen_covenant"), "id") > 0 {
+        let sb_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/soulbinds", "soulbinds")
+        if sb_raw is .Some(v) {
+            let parsed: Option<std.json.Value> = try parse_char_soulbinds(v)
+            if parsed is .Some(p) { data.push("soulbinds", p); sections.push(jtext("soulbinds")) }
+        }
+    }
     if offline || has_link(core_raw, "media") {
         let m_raw: Option<std.json.Value> = try bnet_char_part(target, token, "/character-media", "media")
         if m_raw is .Some(v) {
@@ -980,11 +1037,27 @@ fn bnet_sync_chars(root: str, q: CharBatchQuery) -> std.json.Value
     }
     let total_matched = picks.len().to_i64()
     let count: u64 = if q.limit > 0 && q.limit < picks.len() { q.limit } else { picks.len() }
+    let now = clock_seconds()
     let synced: i64 = 0
+    let skipped_fresh: i64 = 0
     let failed: i64 = 0
     let rows = std.buf.new<std.json.Value>()
     for i in 0..count {
         let p = picks[i]
+        if q.maxAgeSecs > 0 {
+            let cached_path = "$root/bnet/chars/${q.area}/${p.blizzardId}.json"
+            let raw_cached: Option<str> = try bounded_text(cached_path)
+            if raw_cached is .Some(txt) {
+                let doc_opt: Option<std.json.Value> = try std.json.Value.parse(txt)
+                if doc_opt is .Some(doc) {
+                    let prev_ts = number(doc, "syncedAt")
+                    if prev_ts > 0 && now - prev_ts < q.maxAgeSecs {
+                        skipped_fresh += 1
+                        continue
+                    }
+                }
+            }
+        }
         let target = CharTarget {
             area: q.area.clone(), realmSlug: p.realmSlug.clone(), name: p.name.clone(),
             includeRaiderIo: q.includeRaiderIo, allSeasons: q.allSeasons,
@@ -1009,6 +1082,7 @@ fn bnet_sync_chars(root: str, q: CharBatchQuery) -> std.json.Value
     out.push("matched", jint(total_matched))
     out.push("processed", jint(count.to_i64()))
     out.push("synced", jint(synced))
+    out.push("skippedFresh", jint(skipped_fresh))
     out.push("skippedInvalid", jint(skipped))
     out.push("failed", jint(failed))
     out.push("characters", .List { items: move rows })

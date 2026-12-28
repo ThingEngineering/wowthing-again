@@ -1,0 +1,154 @@
+namespace wowthing
+
+// Local bounded media cache for Blizzard character portraits and WoW icons,
+// mirroring ImageJob.cs without relying on an external image server.
+const MEDIA_MAX_BYTES: u64 = 8 * 1024 * 1024
+
+struct MediaSyncQuery {
+    area: str
+    kind: str = "avatar"
+    force: bool = false
+    limit: u64 = 0
+    sourceFolder: str = ""
+}
+
+fn valid_media_url(url: str) -> bool {
+    if !valid_https_url(url) { return false }
+    url.starts_with("https://render.worldofwarcraft.com/") || url.starts_with("https://wow.zamimg.com/")
+}
+
+fn detect_image_ext(bytes: Vec<u8>) -> str {
+    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF { return "jpg" }
+    if bytes.len() >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+        && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A { return "png" }
+    if bytes.len() >= 12 && bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+        && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P' { return "webp" }
+    ""
+}
+
+priv fn fetch_binary_https(url: str, tmp_path: str) -> Vec<u8>
+    needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { ImportError } {
+    if !valid_media_url(url) { fail .Invalid }
+    let sys = std.sys.Env.var("SystemRoot") ?? ""
+    let client = if sys.is_empty() { "/usr/bin/curl" } else { "$sys\\System32\\curl.exe" }
+    let cmd = std.sys.command(client)
+    cmd.timeout_ns = 30_000_000_000
+    cmd.args = ["-q", "--fail", "--silent", "--proto", "=https", "--connect-timeout", "10",
+        "--max-time", "25", "--max-filesize", "$MEDIA_MAX_BYTES", "--output", tmp_path.clone(), "--url", url.clone()]
+    defer {
+        if std.sys.Fs.exists(tmp_path) ?? false {
+            let _: Option<()> = try std.sys.Fs.remove(tmp_path)
+        }
+    }
+    let _ = std.sys.Process.run(cmd) catch { _ => fail .Unreadable }
+    let raw_bytes = std.sys.Fs.read_regular_bounded(tmp_path, MEDIA_MAX_BYTES) catch { _ => fail .Unreadable }
+    let bytes = raw_bytes.into_vec()
+    if bytes.is_empty() { fail .Invalid }
+    move bytes
+}
+
+priv fn media_kinds_for(kind: str) -> Vec<str> fails { ImportError } {
+    match kind {
+        "all" => ["avatar", "inset", "main", "mainRaw"]
+        "avatar" | "inset" | "main" | "mainRaw" => [kind.clone()]
+        _ => fail .Invalid
+    }
+}
+
+priv fn existing_media_file(dir: str, prefix: str) -> str needs { std.sys.Fs } {
+    for ext in ["jpg", "png", "webp"] {
+        let p = "$dir/${prefix}.$ext"
+        if std.sys.Fs.exists(p) ?? false { return move p }
+    }
+    ""
+}
+
+fn sync_char_media(root: str, q: MediaSyncQuery) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { ImportError } {
+    if root.is_empty() || region_id(q.area) == 0 { fail .Invalid }
+    let kinds = media_kinds_for(q.kind)?
+    let snaps = load_synced_chars(root, q.area)?
+    let dir = "$root/media/chars/${q.area}"
+    std.sys.Fs.make_dir_all(dir) catch { _ => fail .Storage }
+    let downloaded: i64 = 0
+    let cached: i64 = 0
+    let skipped: i64 = 0
+    let failed: i64 = 0
+    let total_bytes: i64 = 0
+    let count: u64 = if q.limit > 0 && q.limit < snaps.len() { q.limit } else { snaps.len() }
+    for i in 0..count {
+        let snap = snaps[i]
+        let bid = number(jget(snap, "summary"), "blizzardId")
+        let media = jget(jget(snap, "data"), "media")
+        if bid <= 0 || !media.is_object() { skipped += 1; continue }
+        for k in kinds {
+            let url = field_text(media, k)
+            if url.is_empty() { skipped += 1; continue }
+            let prefix = "${bid}_$k"
+            if !q.force {
+                let prev = existing_media_file(dir, prefix)
+                if !prev.is_empty() { cached += 1; continue }
+            }
+            let fetched: Option<Vec<u8>> = if !q.sourceFolder.is_empty() {
+                let sample_path = existing_media_file(q.sourceFolder, prefix)
+                let fallback_path = if sample_path.is_empty() { existing_media_file(q.sourceFolder, k) } else { move sample_path }
+                if fallback_path.is_empty() { .None }
+                else {
+                    let rb: Option<std.bytes.Bytes> = try std.sys.Fs.read_regular_bounded(fallback_path, MEDIA_MAX_BYTES)
+                    match rb {
+                        .Some(b) => .Some(b.into_vec())
+                        .None => .None
+                    }
+                }
+            } else {
+                let tmp = "$dir/.tmp_${prefix}_${clock_seconds()}.part"
+                try fetch_binary_https(url, tmp)
+            }
+            let .Some(bytes) = fetched else { failed += 1; continue }
+            let ext = detect_image_ext(bytes)
+            if ext.is_empty() { failed += 1; continue }
+            let size = bytes.len().to_i64()
+            std.sys.Fs.write("$dir/${prefix}.$ext", bytes) catch { std.sys.IoError { .. } => { failed += 1; continue } }
+            downloaded += 1
+            total_bytes += size
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("kind", jtext(q.kind))
+    out.push("charactersChecked", jint(count.to_i64()))
+    out.push("downloaded", jint(downloaded))
+    out.push("alreadyCached", jint(cached))
+    out.push("skipped", jint(skipped))
+    out.push("failed", jint(failed))
+    out.push("downloadedBytes", jint(total_bytes))
+    out.finish()
+}
+
+fn media_cache_status(root: str) -> std.json.Value needs { std.sys.Fs } {
+    let files: i64 = 0
+    let bytes: i64 = 0
+    let by_region = std.json.object()
+    for area in ["eu", "us", "kr", "tw"] {
+        let dir = "$root/media/chars/$area"
+        if !(std.sys.Fs.exists(dir) ?? false) { continue }
+        let entries: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(dir)
+        let .Some(list) = entries else { continue }
+        let rfiles: i64 = 0
+        for e in list {
+            if e.name.starts_with(".") { continue }
+            let st: Option<std.sys.Stat> = try std.sys.Fs.stat("$dir/${e.name}")
+            if st is .Some(info) {
+                rfiles += 1
+                files += 1
+                bytes += info.len.to_i64()
+            }
+        }
+        if rfiles > 0 { by_region.push(area, jint(rfiles)) }
+    }
+    let out = std.json.object()
+    out.push("files", jint(files))
+    out.push("bytes", jint(bytes))
+    out.push("byRegion", by_region.finish())
+    out.finish()
+}

@@ -1,0 +1,342 @@
+namespace wowthing
+
+// Complete local data inventory (--data-status) and unified multi-source
+// ingestion orchestrator (--sync-all).
+
+struct SyncAllOptions {
+    area: str = ""
+    force: bool = false
+    skipChars: bool = false
+    skipAuctions: bool = false
+    skipWorld: bool = false
+    withMedia: bool = false
+    minLevel: i64 = 0
+    limit: u64 = 0
+}
+
+priv fn collector_data_status(root: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
+    let out = std.json.object()
+    let db = "$root/roster.sqlite3"
+    let present = !root.is_empty() && (std.sys.Fs.exists(db) ?? false)
+    out.push("present", jbool(present))
+    if !present { return out.finish() }
+    let lib_opt: Option<Library> = try restore(root)
+    if lib_opt is .Some(lib) {
+        out.push("sourcePath", jtext(lib.source))
+        out.push("characters", jint(lib.rows.len().to_i64()))
+        out.push("warbankGold", jint(lib.warbank_copper / 10000))
+        let latest: i64 = 0
+        let total_copper = lib.warbank_copper
+        for c in lib.rows {
+            if c.seen > latest { latest = c.seen }
+            total_copper += c.copper
+        }
+        out.push("totalGold", jint(total_copper / 10000))
+        out.push("latestLastSeen", jint(latest))
+        let ids = resolve_collector_identities(root, lib)
+        out.push("resolvedIdentities", jint(ids.len().to_i64()))
+    }
+    let stats_opt: Option<(i64, i64)> = try {
+        provide { sql.sqlite.Open(db, .{}) } {
+            let sc = sql.scalar<i64>("SELECT COUNT(*) FROM scans", [])?
+            let hi = sql.scalar<i64>("SELECT COUNT(*) FROM history", [])?
+            (sc, hi)
+        }
+    }
+    if stats_opt is .Some((sc, hi)) {
+        out.push("scanRows", jint(sc))
+        out.push("historyRows", jint(hi))
+    }
+    out.finish()
+}
+
+priv fn catalog_data_status(root: str) -> std.json.Value needs { std.sys.Fs } {
+    let out = std.json.object()
+    let cat_opt: Option<Catalog> = try active_catalog(root)
+    let .Some(c) = cat_opt else {
+        out.push("present", jbool(false))
+        return out.finish()
+    }
+    let folder = c.folder(root)
+    out.push("present", jbool(true))
+    out.push("locale", jtext(c.locale))
+    out.push("generation", jint(c.generation))
+    let files = std.buf.new<std.json.Value>()
+    let missing = std.buf.new<std.json.Value>()
+    for part in catalog_parts() {
+        if std.sys.Fs.exists("$folder/$part.json") ?? false { files.push(jtext(part)) }
+        else { missing.push(jtext(part)) }
+    }
+    if std.sys.Fs.exists("$folder/itemmodifiedappearance.csv") ?? false { files.push(jtext("itemmodifiedappearance.csv")) }
+    else { missing.push(jtext("itemmodifiedappearance.csv")) }
+    out.push("loadedCount", jint(files.len().to_i64()))
+    out.push("files", .List { items: move files })
+    if missing.len() > 0 { out.push("missingFiles", .List { items: move missing }) }
+    out.finish()
+}
+
+priv fn bnet_regions_status(root: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
+    let accounts = std.json.object()
+    let chars = std.json.object()
+    let worlds = std.json.object()
+    for area in ["eu", "us", "kr", "tw"] {
+        let prof_opt: Option<std.json.Value> = try profile_report(root, area)
+        if prof_opt is .Some(p) {
+            let a = std.json.object()
+            let clist = jget(p, "characters")
+            let matched: i64 = 0
+            if clist is .List { items } {
+                for i in 0..items.len() {
+                    if !field_text(items.get(i), "collectorGuid").is_empty() { matched += 1 }
+                }
+            }
+            let acc = jget(p, "account")
+            a.push("importedAt", jget(p, "importedAt"))
+            a.push("characters", jint(clist.len().to_i64()))
+            a.push("matchedCollector", jint(matched))
+            a.push("mounts", jint(jget(acc, "mountIds").len().to_i64()))
+            a.push("petSpecies", jint(jget(acc, "petsBySpecies").len().to_i64()))
+            a.push("toys", jint(jget(acc, "toyIds").len().to_i64()))
+            a.push("heirlooms", jint(jget(acc, "heirlooms").len().to_i64()))
+            a.push("appearances", jint(jget(acc, "appearanceIds").len().to_i64()))
+            accounts.push(area, a.finish())
+        }
+        let snaps_opt: Option<Vec<std.json.Value>> = try load_synced_chars(root, area)
+        if snaps_opt is .Some(snaps) && !snaps.is_empty() {
+            let oldest: i64 = std.i64.MAX
+            let newest: i64 = 0
+            let with_rio: i64 = 0
+            let with_sb: i64 = 0
+            let with_media: i64 = 0
+            for snap in snaps {
+                let ts = number(snap, "syncedAt")
+                if ts > 0 && ts < oldest { oldest = ts }
+                if ts > newest { newest = ts }
+                let d = jget(snap, "data")
+                if d.get_view("raiderIo").is_some() { with_rio += 1 }
+                if d.get_view("soulbinds").is_some() { with_sb += 1 }
+                if d.get_view("media").is_some() { with_media += 1 }
+            }
+            let ch = std.json.object()
+            ch.push("count", jint(snaps.len().to_i64()))
+            ch.push("oldestSyncedAt", jint(if oldest == std.i64.MAX { 0 } else { oldest }))
+            ch.push("newestSyncedAt", jint(newest))
+            ch.push("withRaiderIo", jint(with_rio))
+            ch.push("withSoulbinds", jint(with_sb))
+            ch.push("withMediaUrls", jint(with_media))
+            chars.push(area, ch.finish())
+        }
+        let world_opt: Option<std.json.Value> = try world_cache(root, area, false)
+        if world_opt is .Some(w) {
+            let ws = std.json.object()
+            ws.push("syncedAt", jget(w, "syncedAt"))
+            ws.push("sections", jget(w, "sections"))
+            if w.get_view("wowToken") is .Some(t) { ws.push("tokenGold", jget(t, "priceGold")) }
+            if w.get_view("mythicPeriod") is .Some(mp) { ws.push("mythicPeriodId", jget(mp, "id")) }
+            if w.get_view("mythicSeason") is .Some(ms) { ws.push("mythicSeasonId", jget(ms, "id")) }
+            if w.get_view("dynamicData") is .Some(dd) { ws.push("dynamicData", dd) }
+            worlds.push(area, ws.finish())
+        }
+    }
+    let out = std.json.object()
+    out.push("accounts", accounts.finish())
+    out.push("characters", chars.finish())
+    out.push("world", worlds.finish())
+    out.finish()
+}
+
+fn data_status_report(root: str, now: i64) -> std.json.Value needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let settings = load_local_settings(root)
+    let bnet = bnet_regions_status(root)
+    let out = std.json.object()
+    out.push("asOf", jint(now))
+    out.push("dataDir", jtext(root))
+    let set_summary = std.json.object()
+    set_summary.push("locale", jtext(settings.locale))
+    set_summary.push("defaultRegion", jtext(settings.defaultRegion))
+    set_summary.push("collectorPaths", jint(settings.collectorPaths.len().to_i64()))
+    set_summary.push("hiddenCharacters", jint(settings.hiddenCharacters.len().to_i64()))
+    set_summary.push("pinnedCharacters", jint(settings.pinnedCharacters.len().to_i64()))
+    set_summary.push("auctionRealms", jint(settings.auctionRealms.len().to_i64()))
+    out.push("settings", set_summary.finish())
+    out.push("collector", collector_data_status(root))
+    out.push("catalog", catalog_data_status(root))
+    out.push("bnetAuth", bnet_status(root, now))
+    out.push("bnetAccounts", jget(bnet, "accounts"))
+    out.push("bnetCharacters", jget(bnet, "characters"))
+    out.push("world", jget(bnet, "world"))
+    out.push("auctions", auction_cache_status(root))
+    out.push("media", media_cache_status(root))
+    out.finish()
+}
+
+fn run_sync_all(root: str, opts: SyncAllOptions) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { ImportError } {
+    if root.is_empty() { fail .Invalid }
+    let now = clock_seconds()
+    let settings = load_local_settings(root)
+    let area = if !opts.area.is_empty() { opts.area.clone() } else { settings.defaultRegion.clone() }
+    if region_id(area) == 0 { fail .Invalid }
+
+    let steps = std.json.object()
+
+    // 1. Collector Lua files (configured paths + last imported source if present).
+    let col_paths = settings.collectorPaths.clone()
+    let prev_lib: Option<Library> = try restore(root)
+    if prev_lib is .Some(lib) && !lib.source.is_empty() && !col_paths.contains(lib.source) {
+        col_paths.push(lib.source.clone())
+    }
+    let col_step = std.json.object()
+    let col_imported: i64 = 0
+    let col_failed: i64 = 0
+    for p in col_paths {
+        if !(std.sys.Fs.exists(p) ?? false) { continue }
+        match try import_file(root, p) {
+            .Ok(_) => col_imported += 1
+            .Err(_) => col_failed += 1
+        }
+    }
+    col_step.push("status", jtext(if col_imported > 0 { "synced" } else if col_paths.is_empty() { "skipped" } else { "unchanged_or_failed" }))
+    col_step.push("imported", jint(col_imported))
+    col_step.push("failed", jint(col_failed))
+    steps.push("collector", col_step.finish())
+
+    // 2. Public WoWthing catalog (refresh if missing, incomplete, locale changed, or --force).
+    let cat_needed = opts.force
+    let existing_cat: Option<Catalog> = try active_catalog(root)
+    match existing_cat {
+        .Some(c) => {
+            if c.locale != settings.locale { cat_needed = true }
+            let f = c.folder(root)
+            if !(std.sys.Fs.exists("$f/appearance.json") ?? false) || !(std.sys.Fs.exists("$f/auction.json") ?? false) {
+                cat_needed = true
+            }
+        }
+        .None => cat_needed = true
+    }
+    if cat_needed {
+        match try sync_catalog(root, "", settings.locale) {
+            .Ok(summary) => steps.push("catalog", summary)
+            .Err(err) => {
+                let e = std.json.object()
+                e.push("status", jtext("failed"))
+                e.push("error", jtext("$err"))
+                steps.push("catalog", e.finish())
+            }
+        }
+    } else {
+        let s = std.json.object()
+        s.push("status", jtext("fresh"))
+        s.push("locale", jtext(settings.locale))
+        steps.push("catalog", s.finish())
+    }
+
+    // 3. Battle.net account profile & collections (if user token is available).
+    let user_tok: Option<str> = try resolve_user_token(root, now)
+    if user_tok is .Some(_) {
+        match try bnet_sync(root, area, "") {
+            .Ok(summary) => steps.push("bnetAccount", summary)
+            .Err(err) => {
+                let e = std.json.object()
+                e.push("status", jtext("failed"))
+                e.push("error", jtext("$err"))
+                steps.push("bnetAccount", e.finish())
+            }
+        }
+    } else {
+        let s = std.json.object()
+        s.push("status", jtext("skipped_no_user_token"))
+        steps.push("bnetAccount", s.finish())
+    }
+
+    // 4. Battle.net per-character snapshots + Raider.IO (incremental via maxAgeSecs unless --force).
+    if opts.skipChars {
+        let s = std.json.object()
+        s.push("status", jtext("skipped"))
+        steps.push("bnetCharacters", s.finish())
+    } else {
+        let min_lvl = if opts.minLevel > 0 { opts.minLevel } else { settings.minCharSyncLevel }
+        let max_age: i64 = if opts.force { 0 } else { settings.syncCharMaxAgeSecs }
+        let q = CharBatchQuery {
+            area: area.clone(),
+            minLevel: min_lvl,
+            limit: opts.limit,
+            maxAgeSecs: max_age,
+            includeRaiderIo: true,
+        }
+        match try bnet_sync_chars(root, q) {
+            .Ok(summary) => steps.push("bnetCharacters", summary)
+            .Err(err) => {
+                let e = std.json.object()
+                e.push("status", jtext("failed"))
+                e.push("error", jtext("$err"))
+                steps.push("bnetCharacters", e.finish())
+            }
+        }
+    }
+
+    // 5. Dynamic World Data (WoW Token, M+ period/season, connected realms, Raider.IO tiers, WoWthing dynamic-data).
+    if opts.skipWorld {
+        let s = std.json.object()
+        s.push("status", jtext("skipped"))
+        steps.push("world", s.finish())
+    } else {
+        match try sync_world_data(root, area, "") {
+            .Ok(summary) => steps.push("world", summary)
+            .Err(err) => {
+                let e = std.json.object()
+                e.push("status", jtext("failed"))
+                e.push("error", jtext("$err"))
+                steps.push("world", e.finish())
+            }
+        }
+    }
+
+    // 6. Auction House SQLite index (configured/detected connected realms + regional commodities).
+    if opts.skipAuctions {
+        let s = std.json.object()
+        s.push("status", jtext("skipped"))
+        steps.push("auctions", s.finish())
+    } else {
+        let realms = if !settings.auctionRealms.is_empty() { settings.auctionRealms.clone() } else { user_connected_realms(root, area) }
+        let a_results = std.buf.new<std.json.Value>()
+        let a_ok: i64 = 0
+        let a_err: i64 = 0
+        for cid in realms {
+            match try sync_auction_market(root, AuctionSyncTarget { area: area.clone(), connectedRealmId: cid }) {
+                .Ok(row) => { a_ok += 1; a_results.push(row) }
+                .Err(_) => { a_err += 1 }
+            }
+        }
+        if settings.syncCommodities {
+            match try sync_auction_market(root, AuctionSyncTarget { area: area.clone(), connectedRealmId: 0, commodities: true }) {
+                .Ok(row) => { a_ok += 1; a_results.push(row) }
+                .Err(_) => { a_err += 1 }
+            }
+        }
+        let a_step = std.json.object()
+        a_step.push("synced", jint(a_ok))
+        a_step.push("failed", jint(a_err))
+        a_step.push("markets", .List { items: move a_results })
+        steps.push("auctions", a_step.finish())
+    }
+
+    // 7. Optional portrait media cache.
+    if opts.withMedia || settings.syncMedia {
+        match try sync_char_media(root, MediaSyncQuery { area: area.clone(), kind: "avatar", force: opts.force, limit: opts.limit }) {
+            .Ok(summary) => steps.push("media", summary)
+            .Err(err) => {
+                let e = std.json.object()
+                e.push("status", jtext("failed"))
+                e.push("error", jtext("$err"))
+                steps.push("media", e.finish())
+            }
+        }
+    }
+
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("completedAt", jint(clock_seconds()))
+    out.push("steps", steps.finish())
+    out.finish()
+}

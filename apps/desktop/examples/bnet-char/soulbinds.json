@@ -1,0 +1,14 @@
+{
+  "chosen_covenant": { "id": 3, "name": "Night Fae" },
+  "renown_level": 80,
+  "soulbinds": [
+    {
+      "soulbind": { "id": 1, "name": "Niya" },
+      "is_active": true,
+      "traits": [
+        { "tier": 1, "conduit_socket": { "socket": { "conduit": { "id": 120 }, "rank": 11 } } },
+        { "tier": 3, "conduit_socket": { "socket": { "conduit": { "id": 145 }, "rank": 10 } } }
+      ]
+    }
+  ]
+}

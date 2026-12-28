@@ -91,6 +91,16 @@ jobs:
           if ($bnetGear.references.items.'5678' -ne 'Example Boots') { throw 'Bnet gear reference mismatch' }
           $bnetReps = (.\dist\wowthing.exe --bnet-report eu reputations | Out-String) | ConvertFrom-Json
           if ($bnetReps.standings.'bnet-eu-2801'[0].standing -ne 'Honored') { throw 'Bnet reputation standing mismatch' }
+          $bnetSb = (.\dist\wowthing.exe --bnet-report eu soulbinds 2801 | Out-String) | ConvertFrom-Json
+          if ($bnetSb.owners[0].data.soulbinds.soulbindId -ne 1) { throw 'Bnet soulbinds mismatch' }
+          $ahSync = (.\dist\wowthing.exe --sync-auctions eu 200 examples/auctions.json | Out-String) | ConvertFrom-Json
+          if ($ahSync.uniqueItems -ne 2) { throw 'Auction cache sync mismatch' }
+          $ahCached = (.\dist\wowthing.exe --auctions eu 200 5678 --cached | Out-String) | ConvertFrom-Json
+          if ($ahCached.lowestBuyout -ne 45000) { throw 'Auction cache lookup mismatch' }
+          $setRes = (.\dist\wowthing.exe --settings set locale frFR | Out-String) | ConvertFrom-Json
+          if ($setRes.locale -ne 'frFR') { throw 'Settings persistence mismatch' }
+          $dataSt = (.\dist\wowthing.exe --data-status | Out-String) | ConvertFrom-Json
+          if ($dataSt.catalog.loadedCount -ne 10 -or $dataSt.auctions.marketCount -ne 1) { throw 'Data status mismatch' }
           $taskList = (.\dist\wowthing.exe --tasks list --region eu | Out-String) | ConvertFrom-Json
           if ($taskList.tasks.Count -lt 6 -or $taskList.resets.region -ne 'eu') { throw 'Task list mismatch' }
           $tasksOut = (.\dist\wowthing.exe --tasks midChores12_0 --bnet eu | Out-String) | ConvertFrom-Json
@@ -145,6 +155,11 @@ jobs:
           dist/wowthing --bnet-report eu gear 2801 | jq -e '.references.items."5678" == "Example Boots" and .owners[0].data.equipment.slots.FEET.itemLevel == 271'
           dist/wowthing --bnet-report eu reputations | jq -e '.standings."bnet-eu-2801"[0].standing == "Honored" and .standings."bnet-eu-2801"[0].remaining == 6000'
           dist/wowthing --bnet-report eu achievements | jq -e '.references.achievements."6" == "Example Achievement" and .accountAchievements.earned."6" == 1700000000'
+          dist/wowthing --bnet-report eu soulbinds 2801 | jq -e '.owners[0].data.soulbinds.soulbindId == 1 and .owners[0].data.soulbinds.covenantId == 3'
+          dist/wowthing --sync-auctions eu 200 examples/auctions.json | jq -e '.uniqueItems == 2 and .listings == 4'
+          dist/wowthing --auctions eu 200 5678 --cached | jq -e '.lowestBuyout == 45000 and .cached == true'
+          dist/wowthing --settings set locale frFR | jq -e '.locale == "frFR"'
+          dist/wowthing --data-status | jq -e '.catalog.loadedCount == 10 and .auctions.marketCount == 1 and .collector.characters == 2'
           dist/wowthing --tasks list --region eu | jq -e '.resets.region == "eu" and (.tasks | length) >= 6'
           dist/wowthing --tasks midChores12_0 --bnet eu | jq -e '.characters[0].tasks[0].key == "midChores12_0"'
           dist/wowthing --inventory boots | jq -e '.items[0].count == 12 and (.positions | length) == 3'

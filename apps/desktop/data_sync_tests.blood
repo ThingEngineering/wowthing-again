@@ -1,0 +1,154 @@
+namespace wowthing
+
+test "soulbinds parser orders conduits by tier and extracts active covenant" {
+    let raw = std.json.Value.parse(r#"{
+        "chosen_covenant": {"id": 3, "name": "Night Fae"},
+        "renown_level": 80,
+        "soulbinds": [
+            {"soulbind": {"id": 2, "name": "Dreamweaver"}, "is_active": false, "traits": []},
+            {"soulbind": {"id": 1, "name": "Niya"}, "is_active": true, "traits": [
+                {"tier": 4, "conduit_socket": {"socket": {"conduit": {"id": 200}, "rank": 11}}},
+                {"tier": 1, "conduit_socket": {"socket": {"conduit": {"id": 100}, "rank": 9}}}
+            ]}
+        ]
+    }"#)?
+    let sb = parse_char_soulbinds(raw)?
+    assert number(sb, "covenantId") == 3
+    assert number(sb, "renownLevel") == 80
+    assert number(sb, "soulbindId") == 1
+    assert at_path(sb, "conduitIds/0") == jint(100)
+    assert at_path(sb, "conduitIds/1") == jint(200)
+    assert at_path(sb, "conduitRanks/0") == jint(9)
+    assert jget(sb, "soulbinds").len() == 2
+}
+
+test "world data sync parses token, mythic period/season, connected realms, Raider.IO tiers and dynamic data" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-world-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        let src = "$root/world-src"
+        std.sys.Fs.make_dir_all(src)?
+        std.sys.Fs.make_dir_all("$root/bnet")?
+        std.sys.write_text("$root/bnet/eu.json", r#"{
+            "source":"Battle.net","region":"eu","importedAt":1798450000,
+            "characters":[{"blizzardId":1,"name":"Test","level":90,"realmId":1302,"realmSlug":"archimonde"}],
+            "account":{}
+        }"#)?
+        std.sys.write_text("$src/token.json", r#"{"price":4810790000,"last_updated_timestamp":1798453485000}"#)?
+        std.sys.write_text("$src/period-index.json", r#"{"current_period":{"id":1095}}"#)?
+        std.sys.write_text("$src/period.json", r#"{"id":1095,"start_timestamp":1797998400000,"end_timestamp":1798603199000}"#)?
+        std.sys.write_text("$src/season-index.json", r#"{"current_season":{"id":18}}"#)?
+        std.sys.write_text("$src/season.json", r#"{"id":18,"start_timestamp":1786507200000,"periods":[{"id":1094},{"id":1095}]}"#)?
+        std.sys.write_text("$src/connected-realm-1302.json", r#"{"id":1302,"has_queue":false,"status":{"type":"UP"},"population":{"type":"HIGH"},"realms":[{"id":1621,"name":"Archimonde","slug":"archimonde","locale":"frFR","timezone":"Europe/Paris"}]}"#)?
+        std.sys.write_text("$src/raiderio-tiers.json", r##"[{"score":1500,"rgbHex":"#a335ee"},{"score":3000,"rgbHex":"#ff8000"}]"##)?
+        std.sys.write_text("$src/dynamic-data.json", r#"{"region":3,"worldQuests":{"2395":[{"id":90001},{"id":90002}]},"delves":{"1":[1,2]},"emissaryQuests":{"1":[]}}"#)?
+
+        let res = sync_world_data(root, "eu", src)?
+        assert at_path(res, "wowToken/priceGold") == jint(481079)
+        assert at_path(res, "mythicPeriod/id") == jint(1095)
+        assert at_path(res, "mythicSeason/id") == jint(18)
+        assert at_path(res, "mythicSeason/periodCount") == jint(2)
+        assert at_path(res, "connectedRealms/1302/status") == jtext("UP")
+        assert at_path(res, "raiderIoTiers/tiers/0/score") == jint(3000)
+        assert at_path(res, "dynamicData/worldQuestCount") == jint(2)
+
+        let full = world_cache(root, "eu", true)?
+        assert at_path(full, "dynamicPayload/worldQuests/2395/0/id") == jint(90001)
+    }
+}
+
+test "auction SQLite cache indexes realm items, pets, appearances and regional commodities" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-ah-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        let cat = "$root/catalog/v1-1"
+        std.sys.Fs.make_dir_all(cat)?
+        std.sys.write_text("$root/catalog/active.json", r#"{"locale":"frFR","generation":1}"#)?
+        std.sys.write_text("$cat/itemmodifiedappearance.csv",
+            "ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex,TransmogSourceTypeEnum,Flags\n600,5678,0,85,0,2,0\n")?
+
+        std.sys.write_text("$root/realm1302.json", r#"{
+            "connected_realm":{"href":"https://eu.api.blizzard.com/data/wow/connected-realm/1302?namespace=dynamic-eu"},
+            "auctions":[
+                {"id":1,"item":{"id":5678},"buyout":90000,"quantity":1,"time_left":"LONG"},
+                {"id":2,"item":{"id":5678},"buyout":45000,"quantity":1,"time_left":"SHORT"},
+                {"id":3,"item":{"id":82800,"pet_species_id":47,"pet_level":25,"pet_quality_id":3},"buyout":120000,"quantity":1,"time_left":"MEDIUM"}
+            ]
+        }"#)?
+        std.sys.write_text("$root/commodities.json", r#"{
+            "auctions":[
+                {"id":10,"item":{"id":210000},"unit_price":2500,"quantity":40,"time_left":"LONG"},
+                {"id":11,"item":{"id":210000},"unit_price":1900,"quantity":10,"time_left":"SHORT"}
+            ]
+        }"#)?
+
+        let rsum = sync_auction_market(root, AuctionSyncTarget { area: "eu", connectedRealmId: 1302, file: "$root/realm1302.json" })?
+        assert number(rsum, "listings") == 3
+        assert number(rsum, "uniqueItems") == 1
+        assert number(rsum, "uniquePets") == 1
+        assert number(rsum, "uniqueAppearances") == 1
+
+        let csum = sync_auction_market(root, AuctionSyncTarget { area: "eu", connectedRealmId: 0, commodities: true, file: "$root/commodities.json" })?
+        assert number(csum, "listings") == 2 && number(csum, "uniqueItems") == 1
+
+        let item_q = cached_auction_lookup(root, market_query("eu", "1302", "5678")?)?
+        assert number(item_q, "lowestBuyout") == 45000 && number(item_q, "quantity") == 2
+        let pet_q = cached_auction_lookup(root, market_query("eu", "1302", "pet-47")?)?
+        assert number(pet_q, "lowestBuyout") == 120000 && number(pet_q, "maxLevel") == 25
+        let comm_q = cached_auction_lookup(root, market_query("eu", "commodities", "210000")?)?
+        assert number(comm_q, "lowestBuyout") == 1900 && number(comm_q, "quantity") == 50
+
+        let status = auction_cache_status(root)
+        assert number(status, "marketCount") == 2
+    }
+}
+
+test "media cache validates allowlist and image signatures, local settings persist and data-status summarizes all stores" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-data-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+
+        assert valid_media_url("https://render.worldofwarcraft.com/eu/character/archimonde/1/avatar.jpg")
+        assert !valid_media_url("https://example.com/evil.jpg")
+        assert detect_image_ext([0xFFu8, 0xD8u8, 0xFFu8, 0xE0u8]) == "jpg"
+        assert detect_image_ext([0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8]) == "png"
+        assert detect_image_ext([0x00u8, 0x01u8, 0x02u8]).is_empty()
+
+        // Media offline cache test
+        std.sys.Fs.make_dir_all("$root/bnet/chars/eu")?
+        std.sys.Fs.make_dir_all("$root/media-src")?
+        std.sys.write_text("$root/bnet/chars/eu/2801.json", r#"{
+            "syncedAt":1798450000,
+            "summary":{"blizzardId":2801,"name":"Lyra","realmSlug":"archimonde","level":90},
+            "data":{"media":{"avatar":"https://render.worldofwarcraft.com/eu/character/archimonde/2801/avatar.jpg"}}
+        }"#)?
+        std.sys.Fs.write("$root/media-src/avatar.jpg", [0xFFu8, 0xD8u8, 0xFFu8, 0xE0u8, 0x00u8, 0x10u8])?
+        let mres = sync_char_media(root, MediaSyncQuery { area: "eu", kind: "avatar", sourceFolder: "$root/media-src" })?
+        assert number(mres, "downloaded") == 1 && number(mres, "alreadyCached") == 0
+        let mres2 = sync_char_media(root, MediaSyncQuery { area: "eu", kind: "avatar", sourceFolder: "$root/media-src" })?
+        assert number(mres2, "downloaded") == 0 && number(mres2, "alreadyCached") == 1
+
+        // Persistent local settings CRUD + Web import
+        let _ = update_local_setting(root, "locale", "enUS")?
+        let _ = update_local_setting(root, "pin-char", "Player-1302-0AF1")?
+        let _ = update_local_setting(root, "add-auction-realm", "1302")?
+        let _ = update_local_setting(root, "completionistMode", "true")?
+        std.sys.write_text("$root/web-settings.json", r#"{"collections":{"hideUnavailable":true},"characters":{"hiddenCharacters":[999]}}"#)?
+        let imported = import_web_settings_to_local(root, "$root/web-settings.json")?
+        assert field_text(imported, "locale") == "enUS"
+        assert jget(imported, "completionistMode") == jbool(true)
+        assert jget(imported, "hideUnavailableCollections") == jbool(true)
+        assert at_path(imported, "pinnedCharacters/0") == jtext("Player-1302-0AF1")
+        assert at_path(imported, "hiddenCharacters/0") == jtext("999")
+        assert at_path(imported, "auctionRealms/0") == jint(1302)
+
+        // Complete data-status report
+        let st = data_status_report(root, 1798451000)
+        assert at_path(st, "settings/locale") == jtext("enUS")
+        assert at_path(st, "bnetCharacters/eu/count") == jint(1)
+        assert at_path(st, "media/files") == jint(1)
+    }
+}
