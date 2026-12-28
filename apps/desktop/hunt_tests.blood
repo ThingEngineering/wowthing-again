@@ -709,3 +709,32 @@ test "db locations, covenants, vendor notes, professions, custom tiers, raid set
         assert deal_named(r2, "Chapeau de Nat").state.is_empty()
     }
 }
+
+test "offer quality resolves for manual mounts and pets, and filters match type and quality buckets" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-flt-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_hunt_fixture(root)?
+        let _ = import_file(root, "$root/collector.lua")?
+        let r = hunt_report(root, "eu", 1798450600)?
+
+        // Manual mount (code=2, sale[3]=4) and manual pet (code=1, sale[3]=3) preserve their real WoW quality.
+        let griffon = deal_named(r, "Griffon")
+        assert griffon.kind == "mounts" && griffon.quality == 4
+        let puppy = deal_named(r, "Chiot")
+        assert puppy.kind == "pets" && puppy.quality == 3
+
+        assert offer_quality_bucket(0) == 1 && offer_quality_bucket(1) == 1 && offer_quality_bucket(2) == 2
+        assert offer_quality_bucket(3) == 3 && offer_quality_bucket(4) == 4 && offer_quality_bucket(5) == 5 && offer_quality_bucket(7) == 5
+
+        assert offer_matches_filters(griffon, "all", "all", 0, false)
+        assert offer_matches_filters(griffon, "ready", "mounts", 4, false)
+        assert !offer_matches_filters(griffon, "ready", "toys", 4, false)
+        assert !offer_matches_filters(griffon, "ready", "mounts", 3, false)
+        assert !offer_matches_filters(griffon, "near", "mounts", 4, false)
+        // Standing view ignores the currency state filter while keeping type & quality filters.
+        assert offer_matches_filters(griffon, "near", "mounts", 4, true)
+        assert !offer_matches_filters(griffon, "near", "pets", 4, true)
+    }
+}

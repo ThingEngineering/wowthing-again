@@ -140,6 +140,7 @@ fn state_rank(state: str) -> i64 { match state { "ready" => 0, "near" => 1, _ =>
 priv struct Deal {
     code: i64
     id: i64
+    quality: i64 = 0
     classMask: i64 = 0
     // Specific race mask (0 unrestricted); combined with the item's own raceMask in weigh().
     raceMask: i64 = 0
@@ -169,7 +170,9 @@ struct Ledger {
     mountOf: Map<i64, i64> = Map.new<i64, i64>()
     mountItems: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
     petOf: Map<i64, i64> = Map.new<i64, i64>()
+    petItem: Map<i64, i64> = Map.new<i64, i64>()
     decorOf: Map<i64, i64> = Map.new<i64, i64>()
+    decorItem: Map<i64, i64> = Map.new<i64, i64>()
     ensemble: Map<i64, i64> = Map.new<i64, i64>()
     sets: Map<i64, Vec<i64>> = Map.new<i64, Vec<i64>>()
     illusionOf: Map<i64, i64> = Map.new<i64, i64>()
@@ -224,7 +227,10 @@ fn learn_from_raw(mut book: Ledger, static_fields: Option<Vec<Option<std.json.Va
                         if kind == "mounts" {
                             book.mountOf.insert(item, id)
                             if item > 0 { mi.push(item) }
-                        } else { book.petOf.insert(item, id) }
+                        } else {
+                            book.petOf.insert(item, id)
+                            if j == 0 && item > 0 { book.petItem.insert(id, item) }
+                        }
                     }
                     if kind == "mounts" && !mi.is_empty() { book.mountItems.insert(id, move mi) }
                 }
@@ -237,8 +243,11 @@ fn learn_from_raw(mut book: Ledger, static_fields: Option<Vec<Option<std.json.Va
                     let rows = element(element(subs, j), 3)
                     for k in 0..rows.len() {
                         let row = element(rows, k)
-                        book.decorOf.insert(row_num(row, 2), row_num(row, 0))
-                        book.names.insert("decor/${row_num(row, 0)}", row_str(row, 3))
+                        let did = row_num(row, 0)
+                        let diid = row_num(row, 2)
+                        book.decorOf.insert(diid, did)
+                        if diid > 0 && did > 0 { book.decorItem.insert(did, diid) }
+                        book.names.insert("decor/$did", row_str(row, 3))
                     }
                 }
             }
@@ -620,6 +629,19 @@ priv fn weigh(mut book: Ledger, w: HuntWorld, deal: Deal) {
     if item_pos(w.items, deal.id) is .Some(at) && (deal.code == 9 || deal.code >= 4) {
         if o.name.is_empty() { o.name = w.items[at].name.clone() }
         o.quality = w.items[at].quality
+    } else if deal.quality > 0 {
+        o.quality = deal.quality
+    } else {
+        let q_item: i64 = if kind == "mounts" {
+            match book.mountItems.get_view(id) { .Some(mi) => if mi.is_empty() { 0 } else { mi[0] }, .None => 0 }
+        } else if kind == "pets" {
+            book.petItem.get(id) ?? 0
+        } else if kind == "decor" {
+            book.decorItem.get(id) ?? 0
+        } else { 0 }
+        if q_item > 0 && item_pos(w.items, q_item) is .Some(at) {
+            o.quality = w.items[at].quality
+        }
     }
     if o.name.is_empty() { o.name = "#$id" }
     if book.seen.lookup(key) is .Some(at) { book.offers[at] = move o; return }
@@ -751,7 +773,7 @@ priv fn manual_offers_from_raw(mut book: Ledger, w: HuntWorld, doc: std.json.Val
             let code = row_num(sale, 1)
             let cid = row_num(sale, 0)
             let deal = Deal {
-                code, id: cid, classMask: row_num(sale, 4), raceMask: vrace, faction: vfac, covenant: vcov,
+                code, id: cid, quality: row_num(sale, 3), classMask: row_num(sale, 4), raceMask: vrace, faction: vfac, covenant: vcov,
                 costs: pair_list(element(sale, 5)), vendor: row_str(vendor, 1), place: first_place(places),
             }
             let rep = element(sale, 6)
@@ -984,7 +1006,8 @@ priv fn main_cost(o: HuntOffer) -> u64 {
     at
 }
 
-const PURSE_ROWS: u64 = 60
+// Keep enough offers per currency/faction so UI filters by type and quality see every reward category.
+const PURSE_ROWS: u64 = 1200
 
 priv fn sort_purses(book: Ledger, w: HuntWorld) -> Vec<HuntPurse> {
     let out = Vec.new<HuntPurse>()

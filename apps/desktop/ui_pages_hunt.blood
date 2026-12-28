@@ -103,12 +103,14 @@ priv fn kinds_card(s: State, mut v: ui.View<Msg>, w: f32) {
         let kinds = offer_kinds()
         for i in 0..std.num.min<u64>(kinds.len(), r.ready.len()) {
             if r.ready[i] + r.unsure[i] == 0 { continue }
-            v.row_ix(i, ui.Box { align: .Center, gap: 10.0, h: .Fixed(30.0) }) { mut v =>
+            let hover = v.style(ui.Style { radius: 8.0, hover_bg: .Some(rgb(INSET)) })
+            v.row_ix(i, ui.Box { style: hover, align: .Center, gap: 10.0, h: .Fixed(30.0), pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
                 icon(mut v, "g", hunt_kind_glyph(kinds[i]), hunt_kind_ink(kinds[i]), 15.0)
                 cell(mut v, "n", hunt_kind_name(s, kinds[i]), .Fill, 13.0, 0xd6d6da, F_TEXT)
                 if r.unsure[i] > 0 { label(mut v, "u", tr(s, "${grouped(s, r.unsure[i])} to confirm", "${grouped(s, r.unsure[i])} à confirmer"), 12.0, MUTED, F_TEXT) }
                 if r.ready[i] > 0 { cell_right(mut v, "c", grouped(s, r.ready[i]), .Fixed(48.0), 13.0, WHITE, F_MED) }
             }
+            v.on_click(.SetHuntKind(kinds[i].clone()))
         }
     }
 }
@@ -548,13 +550,140 @@ priv fn state_filter(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn filter_chip(mut v: ui.View<Msg>, key: str, glyph: Option<Glyph>, dot_ink: Option<u32>, ink: u32, text: str, count: str, active: bool, move msg: Msg) {
+    let st = v.style(ui.Style {
+        corners: .Capsule, animate: true, border_w: 1.0,
+        bg: .Some(if active { blend(ink, CARD, 0.18) } else { ui.Color.clear() }),
+        hover_bg: .Some(if active { blend(ink, CARD, 0.24) } else { rgb(INSET) }),
+        border: .Some(if active { blend(ink, LINE_STRONG, 0.55) } else { rgb(LINE) }),
+        hover_border: .Some(rgb(LINE_STRONG)),
+    })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(26.0), align: .Center, gap: 5.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        if glyph is .Some(g) { icon(mut v, "g", g, if active { ink } else { MUTED }, 12.5) }
+        if dot_ink is .Some(d) { dot(mut v, "d", d, 6.5) }
+        label(mut v, "t", text, 12.0, if active { WHITE } else { SOFT }, F_MED)
+        if !count.is_empty() { label(mut v, "c", count, 11.0, if active { SOFT } else { MUTED }, F_TEXT) }
+    }
+    v.on_click(move msg)
+}
+
+priv struct FilterChipItem {
+    key: str
+    glyph: Option<Glyph> = .None
+    dotInk: Option<u32> = .None
+    ink: u32 = WHITE
+    text: str
+    count: str = ""
+    active: bool = false
+    msg: Msg = .Idle
+}
+
+priv fn chip_est_w(c: FilterChipItem) -> f32 {
+    let base: f32 = 22.0 + c.text.len().to_f32() * 6.8 + c.count.len().to_f32() * 6.2
+    let extra: f32 = (if c.glyph is .Some(_) { 18.0 } else { 0.0 }) + (if c.dotInk is .Some(_) { 12.0 } else { 0.0 }) + (if !c.count.is_empty() { 5.0 } else { 0.0 })
+    base + extra
+}
+
+priv fn draw_chip_lines(mut v: ui.View<Msg>, prefix: str, items: Vec<FilterChipItem>, room: f32) {
+    let limit = std.num.max<f32>(room, 260.0)
+    let at: u64 = 0
+    let line_idx: u64 = 0
+    while at < items.len() {
+        let used: f32 = 0.0
+        let end = at
+        while end < items.len() {
+            let cw = chip_est_w(items[end])
+            if end > at && used + 6.0 + cw > limit { break }
+            used += (if end > at { 6.0 } else { 0.0 }) + cw
+            end += 1
+        }
+        v.row_at(prefix, line_idx, ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+            for j in at..end {
+                let c = items[j]
+                filter_chip(mut v, c.key, c.glyph, c.dotInk, c.ink, c.text, c.count, c.active, c.msg.clone())
+            }
+        }
+        at = end
+        line_idx += 1
+    }
+}
+
+priv fn offer_filter_bar(s: State, mut v: ui.View<Msg>, offers: Vec<HuntOffer>, w: f32, standing: bool) {
+    let want_state = s.cache.hunt.state
+    let want_kind = s.cache.hunt.kind
+    let want_q = s.cache.hunt.quality
+
+    let kinds = offer_kinds()
+    let kind_counts: [i64; 7] = [0; 7]
+    let kind_total: i64 = 0
+    let q_counts: [i64; 6] = [0; 6]
+    let q_total: i64 = 0
+    for o in offers {
+        if !offer_matches_state(o, want_state, standing) { continue }
+        let qb = offer_quality_bucket(o.quality)
+        if want_q == 0 || qb == want_q {
+            kind_total += 1
+            let kr = kind_rank(o.kind).to_u64()
+            if kr < 7 { kind_counts[kr] += 1 }
+        }
+        if want_kind == "all" || o.kind == want_kind {
+            q_total += 1
+            if qb >= 1 && qb <= 5 { q_counts[qb.to_u64()] += 1 }
+        }
+    }
+
+    let kind_chips = Vec.new<FilterChipItem>()
+    kind_chips.push(FilterChipItem {
+        key: "k-all", ink: WHITE, text: tr(s, "All types", "Tous types"), count: grouped(s, kind_total),
+        active: want_kind == "all", msg: .SetHuntKind("all"),
+    })
+    for i in 0..kinds.len() {
+        let k = kinds[i]
+        let n = kind_counts[i]
+        if n == 0 && want_kind != k { continue }
+        kind_chips.push(FilterChipItem {
+            key: "k-$k", glyph: .Some(hunt_kind_glyph(k)), ink: hunt_kind_ink(k), text: hunt_kind_plural(s, k),
+            count: grouped(s, n), active: want_kind == k, msg: .SetHuntKind(k.clone()),
+        })
+    }
+
+    let qual_chips = Vec.new<FilterChipItem>()
+    qual_chips.push(FilterChipItem {
+        key: "q-0", ink: WHITE, text: tr(s, "All qualities", "Toutes qualités"), count: grouped(s, q_total),
+        active: want_q == 0, msg: .SetHuntQuality(0),
+    })
+    for q in [5i64, 4i64, 3i64, 2i64, 1i64] {
+        let n = q_counts[q.to_u64()]
+        if n == 0 && want_q != q { continue }
+        let ink = quality_ink(q)
+        qual_chips.push(FilterChipItem {
+            key: "q-$q", dotInk: .Some(ink), ink, text: quality_label(s, q),
+            count: grouped(s, n), active: want_q == q, msg: .SetHuntQuality(q),
+        })
+    }
+
+    let room = w - 28.0
+    let st = card(mut v)
+    v.col("filters", ui.Box { style: st, gap: 7.0, pad: ui.Insets.xy(14.0, 10.0) }) { mut v =>
+        draw_chip_lines(mut v, "kline", kind_chips, room)
+        draw_chip_lines(mut v, "qline", qual_chips, room)
+    }
+}
+
 priv fn offers_table(s: State, mut v: ui.View<Msg>, offers: Vec<HuntOffer>, w: f32, standing: bool) {
-    let want = s.cache.hunt.state
+    let want_state = s.cache.hunt.state
+    let want_kind = s.cache.hunt.kind
+    let want_q = s.cache.hunt.quality
+    offer_filter_bar(s, mut v, offers, w, standing)
     let rows = Vec.new<u64>()
-    for i in 0..offers.len() { if want == "all" || standing || offers[i].state == want { rows.push(i) } }
+    for i in 0..offers.len() {
+        if offer_matches_filters(offers[i], want_state, want_kind, want_q, standing) { rows.push(i) }
+    }
+    let shown = std.num.min<u64>(rows.len(), s.cache.hunt.offerLimit)
+    let more = rows.len() > shown
     let price_w = std.num.clamp<f32>(w * 0.26, 130.0, 230.0)
     let roomy = w >= 640.0
-    table(mut v, "offers", rows_height(rows.len(), 54.0)) { mut v =>
+    table(mut v, "offers", rows_height(shown + (if more { 1u64 } else { 0u64 }), 54.0)) { mut v =>
         table_head(mut v) { mut v =>
             th(mut v, "n", tr(s, "Reward", "Récompense"), .Fill)
             if standing && roomy { th(mut v, "l", tr(s, "Standing", "Palier"), .Fixed(82.0)) }
@@ -564,14 +693,15 @@ priv fn offers_table(s: State, mut v: ui.View<Msg>, offers: Vec<HuntOffer>, w: f
         }
         v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
             if rows.is_empty() { empty_rows(mut v, tr(s, "Nothing matches this filter.", "Rien ne correspond à ce filtre.")) }
-            for i in 0..rows.len() {
+            for i in 0..shown {
                 let o = offers[rows[i]]
                 let st = row_style(mut v, false)
+                let title_ink: u32 = if o.quality >= 2 { quality_ink(o.quality) } else { WHITE }
                 v.row_ix(i, ui.Box { style: st, align: .Center, h: .Fixed(54.0), pad: ui.Insets.xy(16.0, 0.0), gap: 12.0 }) { mut v =>
                     v.row("n", ui.Box { align: .Center, gap: 11.0 }) { mut v =>
                         game_tile_or(mut v, s.icons, "g", gift_icon(o.kind, o.id), hunt_kind_glyph(o.kind), hunt_kind_ink(o.kind), 32.0)
                         v.col("t", ui.Box { gap: 1.0 }) { mut v =>
-                            cell(mut v, "n", if o.kind == "ensembles" && o.gain > 0 { "${o.name} · +${o.gain}" } else { o.name }, .Fill, 13.0, WHITE, F_MED)
+                            cell(mut v, "n", if o.kind == "ensembles" && o.gain > 0 { "${o.name} · +${o.gain}" } else { o.name }, .Fill, 13.0, title_ink, F_MED)
                             cell(mut v, "v", if standing && !roomy { "${standing_label(s, first_step(o))} · ${vendor_text(s, o)}" } else { vendor_text(s, o) }, .Fill, 11.5, MUTED, F_TEXT)
                         }
                     }
@@ -584,7 +714,13 @@ priv fn offers_table(s: State, mut v: ui.View<Msg>, offers: Vec<HuntOffer>, w: f
                     let mark = offer_mark(s, o)
                     v.row("s", ui.Box { w: .Fixed(96.0) }) { mut v => pill(mut v, "p", mark.text, mark.ink) }
                 }
-                if i + 1 < rows.len() { rule_line(mut v, "l$i") }
+                if i + 1 < shown || more { rule_line(mut v, "l$i") }
+            }
+            if more {
+                let left = (rows.len() - shown).to_i64()
+                v.row("more", ui.Box { h: .Fixed(50.0), align: .Center, justify: .Center }) { mut v =>
+                    button(mut v, "more-btn", .None, tr(s, "Show more (${grouped(s, left)} left)", "Afficher plus (${grouped(s, left)} restantes)"), .Plain, .MoreHuntOffers)
+                }
             }
         }
     }

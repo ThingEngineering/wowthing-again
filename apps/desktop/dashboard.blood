@@ -240,7 +240,7 @@ priv fn slot_text(s: State, slot: str) -> str {
     }
 }
 
-priv fn quality_ink(quality: i64) -> u32 {
+fn quality_ink(quality: i64) -> u32 {
     match quality {
         2 => 0x6bd06b
         3 => 0x5b9cf5

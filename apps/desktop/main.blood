@@ -422,9 +422,19 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg>
             show_hunt(mut s)
         }
         .SetHuntDrops(on_raid) => { s.cache.hunt.drops = on_raid; s.cache.hunt.raid = 0 }
-        .SetHuntPurse(at) => { s.cache.hunt.purse = at; s.cache.hunt.tab = .Coins; show_hunt(mut s) }
-        .SetHuntState(state) => s.cache.hunt.state = move state
-        .SetHuntFaction(at) => { s.cache.hunt.faction = at; s.cache.hunt.tab = .Standing; show_hunt(mut s) }
+        .SetHuntPurse(at) => { s.cache.hunt.purse = at; s.cache.hunt.offerLimit = 80; s.cache.hunt.tab = .Coins; show_hunt(mut s) }
+        .SetHuntState(state) => { s.cache.hunt.state = move state; s.cache.hunt.offerLimit = 80 }
+        .SetHuntKind(kind) => {
+            s.cache.hunt.kind = if kind != "all" && s.cache.hunt.kind == kind { "all" } else { move kind }
+            s.cache.hunt.offerLimit = 80
+            if s.cache.hunt.tab == .Now { s.cache.hunt.tab = .Coins; show_hunt(mut s) }
+        }
+        .SetHuntQuality(q) => {
+            s.cache.hunt.quality = if q > 0 && s.cache.hunt.quality == q { 0 } else { q }
+            s.cache.hunt.offerLimit = 80
+        }
+        .MoreHuntOffers => s.cache.hunt.offerLimit += 80
+        .SetHuntFaction(at) => { s.cache.hunt.faction = at; s.cache.hunt.offerLimit = 80; s.cache.hunt.tab = .Standing; show_hunt(mut s) }
         .SetCharTab(tab) => {
             s.char_tab = tab
             if !s.visible.is_empty() && s.selected < s.library.rows.len() {

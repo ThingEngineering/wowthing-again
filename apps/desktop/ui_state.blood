@@ -93,7 +93,7 @@ enum Msg {
     CloseAchDetail,
     // Opportunities
     SetHuntTab(HuntTab), SetHuntRaid(i64), OpenHuntSet(i64), SetHuntDrops(bool),
-    SetHuntPurse(i64), SetHuntState(str), SetHuntFaction(i64),
+    SetHuntPurse(i64), SetHuntState(str), SetHuntKind(str), SetHuntQuality(i64), MoreHuntOffers, SetHuntFaction(i64),
     // Inventory
     SetInvQuery(str),
     RunInvSearch,
@@ -539,6 +539,11 @@ struct UiHuntData {
     faction: i64 = 0
     // all, ready or near
     state: str = "all"
+    // all, mounts, pets, toys, ensembles, illusions, decor or appearances
+    kind: str = "all"
+    // 0 = all, 1 = common, 2 = uncommon, 3 = rare, 4 = epic, 5 = legendary+
+    quality: i64 = 0
+    offerLimit: u64 = 80
     report: HuntReport = HuntReport {}
 }
 

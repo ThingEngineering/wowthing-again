@@ -73,6 +73,46 @@ fn hunt_kind_name(s: State, kind: str) -> str {
     }
 }
 
+fn hunt_kind_plural(s: State, kind: str) -> str {
+    match kind {
+        "mounts" => tr(s, "Mounts", "Montures")
+        "pets" => tr(s, "Pets", "Mascottes")
+        "toys" => tr(s, "Toys", "Jouets")
+        "ensembles" => tr(s, "Sets", "Ensembles")
+        "illusions" => "Illusions"
+        "decor" => tr(s, "Decor", "Décor")
+        "appearances" => tr(s, "Appearances", "Apparences")
+        _ => tr(s, "All", "Tout")
+    }
+}
+
+// Normalize WoW item quality into filter buckets: 1 common, 2 uncommon, 3 rare, 4 epic, 5 legendary+.
+fn offer_quality_bucket(q: i64) -> i64 {
+    if q >= 5 { 5 } else if q <= 1 { 1 } else { q }
+}
+
+fn quality_label(s: State, bucket: i64) -> str {
+    match bucket {
+        5 => tr(s, "Legendary", "Légendaire")
+        4 => tr(s, "Epic", "Épique")
+        3 => "Rare"
+        2 => tr(s, "Uncommon", "Inhabituel")
+        1 => tr(s, "Common", "Commun")
+        _ => tr(s, "All qualities", "Toutes qualités")
+    }
+}
+
+fn offer_matches_state(o: HuntOffer, state: str, standing: bool) -> bool {
+    standing || state == "all" || o.state == state
+}
+
+fn offer_matches_filters(o: HuntOffer, state: str, kind: str, quality: i64, standing: bool) -> bool {
+    if !offer_matches_state(o, state, standing) { return false }
+    if kind != "all" && o.kind != kind { return false }
+    if quality > 0 && offer_quality_bucket(o.quality) != quality { return false }
+    true
+}
+
 fn hunt_kind_glyph(kind: str) -> Glyph { if kind == "ensembles" { .Shirt } else { kind_glyph(kind) } }
 
 fn hunt_kind_ink(kind: str) -> u32 {
