@@ -642,12 +642,225 @@ priv fn run_data_cli(args: Vec<str>) -> Option<u8>
     .None
 }
 
+priv fn parse_view_args(args: Vec<str>, start: u64, area: str) -> ViewQuery fails { ImportError } {
+    let q = ViewQuery { area: area.clone() }
+    let pos_count: u64 = 0
+    let i = start
+    while i < args.len() {
+        if args[i] == "--completionist" { q.completionist = true; i += 1 }
+        else if args[i] == "--limit" && i + 1 < args.len() {
+            let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+            if lim == 0 || lim > 2000 { fail .Invalid }
+            q.limit = lim
+            i += 2
+        } else if !args[i].starts_with("-") {
+            if pos_count == 0 { q.target = args[i].clone() }
+            else if pos_count == 1 { q.filter = args[i].clone() }
+            else { fail .Invalid }
+            pos_count += 1
+            i += 1
+        } else { fail .Invalid }
+    }
+    move q
+}
+
+priv fn run_analytics_cli(args: Vec<str>) -> Option<u8>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+    if args.is_empty() { return .None }
+    let root = database_path()
+    let now = clock_seconds()
+    let cmd = args[0]
+    if cmd == "--professions" {
+        if args.len() < 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --professions REGION [SLUG|all] [summary|missing|known|all] [--limit N]")
+            return .Some(1)
+        }
+        let q = ProfessionQuery { area: args[1].clone() }
+        let pos: u64 = 0
+        let i: u64 = 2
+        while i < args.len() {
+            if args[i] == "--limit" && i + 1 < args.len() {
+                let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+                if lim == 0 || lim > 2000 { std.sys.Stdio.eprintln("Invalid --limit."); return .Some(1) }
+                q.limit = lim
+                i += 2
+            } else if !args[i].starts_with("-") && pos == 0 { q.slug = args[i].clone(); pos += 1; i += 1 }
+            else if !args[i].starts_with("-") && pos == 1 { q.filter = args[i].clone(); pos += 1; i += 1 }
+            else { std.sys.Stdio.eprintln("Usage: wowthing --professions REGION [SLUG|all] [summary|missing|known|all] [--limit N]"); return .Some(1) }
+        }
+        let data = professions_report(root, q, now) catch { err => {
+            std.sys.Stdio.eprintln("Professions evaluation failed ($err). Check --sync LOCALE and the profession slug.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if cmd == "--achievements" {
+        if args.len() < 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --achievements REGION [summary|CATEGORY|ID] [all|earned|missing] [--limit N]")
+            return .Some(1)
+        }
+        let q = AchievementQuery { area: args[1].clone() }
+        let pos: u64 = 0
+        let i: u64 = 2
+        while i < args.len() {
+            if args[i] == "--limit" && i + 1 < args.len() {
+                let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+                if lim == 0 || lim > 2000 { std.sys.Stdio.eprintln("Invalid --limit."); return .Some(1) }
+                q.limit = lim
+                i += 2
+            } else if !args[i].starts_with("-") && pos == 0 { q.target = args[i].clone(); pos += 1; i += 1 }
+            else if !args[i].starts_with("-") && pos == 1 { q.filter = args[i].clone(); pos += 1; i += 1 }
+            else { std.sys.Stdio.eprintln("Usage: wowthing --achievements REGION [summary|CATEGORY|ID] [all|earned|missing] [--limit N]"); return .Some(1) }
+        }
+        let data = achievements_eval_report(root, q, now) catch { err => {
+            std.sys.Stdio.eprintln("Achievements evaluation failed ($err). Check --sync LOCALE and the category or ID.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if cmd == "--journal" || cmd == "--vendors" || cmd == "--zones" || cmd == "--customizations" || cmd == "--decor" {
+        if args.len() < 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing $cmd REGION [summary|QUERY] [missing|owned|all] [--completionist] [--limit N]")
+            return .Some(1)
+        }
+        let q = parse_view_args(args, 2, args[1]) catch { _ => {
+            std.sys.Stdio.eprintln("Usage: wowthing $cmd REGION [summary|QUERY] [missing|owned|all] [--completionist] [--limit N]")
+            return .Some(1)
+        } }
+        let res = match cmd {
+            "--journal" => try journal_eval_report(root, q, now)
+            "--vendors" => try vendors_eval_report(root, q, now)
+            "--zones" => try zones_eval_report(root, q, now)
+            "--customizations" => try customizations_eval_report(root, q, now)
+            _ => try decor_eval_report(root, q, now)
+        }
+        match res {
+            .Ok(data) => return .Some(print_report(data))
+            .Err(err) => {
+                std.sys.Stdio.eprintln("Evaluation failed for $cmd ($err).")
+                return .Some(1)
+            }
+        }
+    }
+    if cmd == "--world-quests" {
+        if args.len() < 2 || args.len() > 3 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --world-quests REGION [all|missing|ZONE_ID]")
+            return .Some(1)
+        }
+        let filt = if args.len() == 3 { args[2].clone() } else { "all" }
+        let data = world_quests_eval_report(root, args[1], filt, now) catch { err => {
+            std.sys.Stdio.eprintln("World quests unavailable ($err). Run --sync-world REGION first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if cmd == "--curated" {
+        if args.len() < 3 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --curated REGION mounts|pets|toys|heirlooms|illusions|appearances [summary|CATEGORY] [missing|owned|all] [--completionist] [--limit N]")
+            return .Some(1)
+        }
+        let vq = parse_view_args(args, 3, args[1]) catch { _ => {
+            std.sys.Stdio.eprintln("Usage: wowthing --curated REGION mounts|pets|toys|heirlooms|illusions|appearances [summary|CATEGORY] [missing|owned|all] [--completionist] [--limit N]")
+            return .Some(1)
+        } }
+        let cq = CuratedQuery {
+            area: args[1].clone(), kind: args[2].clone(), target: vq.target,
+            filter: vq.filter, completionist: vq.completionist, limit: vq.limit,
+        }
+        let data = curated_collections_report(root, cq, now) catch { err => {
+            std.sys.Stdio.eprintln("Curated collection evaluation failed ($err). Check --sync LOCALE and kind.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if cmd == "--everything" {
+        if args.len() != 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --everything REGION")
+            return .Some(1)
+        }
+        let data = everything_report(root, args[1], now) catch { err => {
+            std.sys.Stdio.eprintln("Everything summary failed ($err). Run --sync LOCALE first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if cmd == "--auctions-missing" {
+        if args.len() < 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --auctions-missing REGION [all|mounts|pets|toys|recipes|appearances|decor] [--max-gold N] [--realm ID] [--limit N]")
+            return .Some(1)
+        }
+        let q = MissingAuctionQuery { area: args[1].clone() }
+        let i: u64 = 2
+        while i < args.len() {
+            if args[i] == "--max-gold" && i + 1 < args.len() {
+                let g = std.num.parse_i64(args[i + 1]) ?? -1
+                if g < 0 { std.sys.Stdio.eprintln("Invalid --max-gold."); return .Some(1) }
+                q.maxGold = g
+                i += 2
+            } else if args[i] == "--realm" && i + 1 < args.len() {
+                let r = literal(args[i + 1])
+                if r <= 0 || r >= 100000 { std.sys.Stdio.eprintln("Invalid --realm."); return .Some(1) }
+                q.realmFilter = r
+                i += 2
+            } else if args[i] == "--limit" && i + 1 < args.len() {
+                let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+                if lim == 0 || lim > 2000 { std.sys.Stdio.eprintln("Invalid --limit."); return .Some(1) }
+                q.limit = lim
+                i += 2
+            } else if !args[i].starts_with("-") && q.kind == "all" {
+                q.kind = args[i].clone()
+                i += 1
+            } else {
+                std.sys.Stdio.eprintln("Usage: wowthing --auctions-missing REGION [all|mounts|pets|toys|recipes|appearances|decor] [--max-gold N] [--realm ID] [--limit N]")
+                return .Some(1)
+            }
+        }
+        let data = auctions_missing_report(root, q, now) catch { err => {
+            std.sys.Stdio.eprintln("Missing auctions scan failed ($err). Run --sync-auctions REGION first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    if cmd == "--auctions-extra-pets" {
+        if args.len() < 2 || region_id(args[1]) == 0 {
+            std.sys.Stdio.eprintln("Usage: wowthing --auctions-extra-pets REGION [--min-gold N] [--limit N]")
+            return .Some(1)
+        }
+        let min_gold: i64 = 0
+        let limit: u64 = 100
+        let i: u64 = 2
+        while i < args.len() {
+            if args[i] == "--min-gold" && i + 1 < args.len() {
+                let g = std.num.parse_i64(args[i + 1]) ?? -1
+                if g < 0 { std.sys.Stdio.eprintln("Invalid --min-gold."); return .Some(1) }
+                min_gold = g
+                i += 2
+            } else if args[i] == "--limit" && i + 1 < args.len() {
+                let lim = std.num.parse_u64(args[i + 1]) ?? 0u64
+                if lim == 0 || lim > 2000 { std.sys.Stdio.eprintln("Invalid --limit."); return .Some(1) }
+                limit = lim
+                i += 2
+            } else {
+                std.sys.Stdio.eprintln("Usage: wowthing --auctions-extra-pets REGION [--min-gold N] [--limit N]")
+                return .Some(1)
+            }
+        }
+        let data = auctions_extra_pets_report(root, args[1], min_gold, limit, now) catch { err => {
+            std.sys.Stdio.eprintln("Extra pets scan failed ($err). Run --sync-auctions REGION first.")
+            return .Some(1)
+        } }
+        return .Some(print_report(data))
+    }
+    .None
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if run_bnet_cli(args) is .Some(code) { return code }
         if run_progress_cli(args) is .Some(code) { return code }
         if run_data_cli(args) is .Some(code) { return code }
+        if run_analytics_cli(args) is .Some(code) { return code }
         if !args.is_empty() && args[0] == "--auctions" {
             if args.len() < 4 || args.len() > 5 {
                 std.sys.Stdio.eprintln("Usage: wowthing --auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE|--cached]")
@@ -787,6 +1000,14 @@ pub fn main() -> u8 {
                     wowthing --data-status
                     wowthing --profile REGION
                     wowthing --matrix X Y REGION
+                    wowthing --everything REGION
+                    wowthing --professions REGION [SLUG|all] [summary|missing|known|all] [--limit N]
+                    wowthing --achievements REGION [summary|CATEGORY|ID] [all|earned|missing] [--limit N]
+                    wowthing --journal|--vendors|--zones|--customizations|--decor REGION [summary|QUERY] [missing|owned|all] [--completionist] [--limit N]
+                    wowthing --world-quests REGION [all|missing|ZONE_ID]
+                    wowthing --curated REGION mounts|pets|toys|heirlooms|illusions|appearances [summary|CATEGORY] [missing|owned|all] [--completionist]
+                    wowthing --auctions-missing REGION [all|mounts|pets|toys|recipes|appearances|decor] [--max-gold N] [--realm ID] [--limit N]
+                    wowthing --auctions-extra-pets REGION [--min-gold N] [--limit N]
                     wowthing --progress list | SLUG|SECTION|all [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
                     wowthing --tasks [list | all | TASK_KEY] [--bnet REGION | --account KEY | --site FILE] [--char NAME|ID]
                     wowthing --collection KIND [summary|owned|partial|missing|unknown|all|ID] [--account KEY | --site FILE | --bnet REGION | --merged REGION]

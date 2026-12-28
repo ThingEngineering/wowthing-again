@@ -148,6 +148,26 @@ Per-character Battle.net Profile API sync and Raider.IO scores are available for
 - `--settings show | reset | set KEY VALUE | import-web FILE` manages persistent local preferences in `<data_dir>/settings.json`.
 - `--data-status` summarizes the freshness and coverage of every local data store; `--sync-all [REGION]` orchestrates an incremental refresh across Collector, catalog, Battle.net, characters, world state, auctions and optional media in one command.
 
+### Account analytics & cross-referenced collector views
+
+```sh
+./wowthing --everything eu
+./wowthing --professions eu blacksmithing missing
+./wowthing --achievements eu summary
+./wowthing --achievements eu 19451
+./wowthing --journal eu midnight missing
+./wowthing --vendors eu summary
+./wowthing --zones eu summary
+./wowthing --customizations eu summary
+./wowthing --decor eu summary
+./wowthing --world-quests eu missing
+./wowthing --curated eu appearances summary --completionist
+./wowthing --auctions-missing eu all --max-gold 5000
+./wowthing --auctions-extra-pets eu --min-gold 100
+```
+
+All analytics commands fuse Battle.net account/character snapshots, Collector scans, active catalog tables, regional world state, cached SQLite auction prices, and persistent local preferences (`hiddenCharacters`, `ignoredCharacters`, `pinnedCharacters`, `completionistMode`, `hideUnavailableCollections`).
+
 `--auctions REGION CONNECTED_REALM_ID|commodities ITEM_ID|pet-ID [FILE]` aggregates prices in copper. The file can be a saved Blizzard auctions response or a WoWthing Web `auctions/specific` array. Use the connected realm ID from `--find realms`. For regional commodities the price is per unit. Bid-only listings are separate. The black market uses its own Collector report.
 
 Omitting the folder or file for `--bnet` or `--auctions` requests live Blizzard data in `eu`, `us`, `kr` or `tw` using the OS `curl` executable over HTTPS (without following redirects on authenticated calls). `--bnet` uses `WOWTHING_BNET_TOKEN` if set, otherwise the saved user OAuth token (refreshing automatically when a refresh token is present). `--auctions` uses `WOWTHING_BNET_TOKEN` if set, otherwise caches and renews a `client_credentials` app token automatically from your configured client. Keep client secrets and tokens out of Git, the command line and sample files. Each input is limited to 64 MiB, which can exclude large auction markets.

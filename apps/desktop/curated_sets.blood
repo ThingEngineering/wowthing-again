@@ -1,0 +1,409 @@
+namespace wowthing
+
+// Curated collection groups (manual.json + appearance.json), completionist mode,
+// and unified /everything account completion dashboard.
+
+struct CuratedQuery {
+    area: str
+    kind: str
+    target: str = "summary"
+    filter: str = "missing"
+    completionist: bool = false
+    limit: u64 = 150
+}
+
+priv fn is_unavailable_name(name: str) -> bool {
+    let low = name.lower()
+    low.contains("unavailable") || low.contains("removed")
+}
+
+priv fn eval_manual_collectible_sets(st: AccountState, kind: str, q: CuratedQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let field = match kind {
+        "mounts" => "rawMountSets"
+        "pets" => "rawPetSets"
+        "toys" => "rawToySets"
+        _ => fail .Invalid
+    }
+    let raw_sets = catalog_data(st.folder, "manual", field)?
+    let names = Map.new<i64, str>()
+    let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, kind)
+    if rows_opt is .Some(rows) && rows is .List { items } {
+        for i in 0..items.len() {
+            let r = items.get(i)
+            let id = number(r, "id")
+            if id > 0 { names.insert(id, field_text(r, "name")) }
+        }
+    }
+    let seen = match kind {
+        "mounts" => st.mounts
+        "pets" => st.pets
+        _ => st.toys
+    }
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+    let hide_unavail = st.settings.hideUnavailableCollections
+
+    let cats_out = std.buf.new<std.json.Value>()
+    let grand_seen = Set.new<i64>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+    let emitted: u64 = 0
+
+    if raw_sets is .List { items: sections } {
+        for i in 0..sections.len() {
+            let .List { items: cats } = sections.get(i) else { continue }
+            for j in 0..cats.len() {
+                let cat = cats.get(j)
+                if !cat.is_array() || cat.len() < 3 { continue }
+                let cname = row_str(cat, 0)
+                let cslug = row_str(cat, 1).lower()
+                if hide_unavail && (is_unavailable_name(cname) || is_unavailable_name(cslug)) { continue }
+                if want != "summary" && want != "all" && !want.is_empty() && cslug != want && !cname.lower().contains(want) { continue }
+                let c_owned: i64 = 0
+                let c_missing: i64 = 0
+                let entries_out = std.buf.new<std.json.Value>()
+                if element(cat, 2) is .List { items: groups } {
+                    for g in 0..groups.len() {
+                        let grp = groups.get(g)
+                        let gname = row_str(grp, 0)
+                        if hide_unavail && is_unavailable_name(gname) { continue }
+                        if element(grp, 1) is .List { items: sets } {
+                            for s in 0..sets.len() {
+                                let entry = sets.get(s)
+                                let .List { items: alt_ids } = entry else { continue }
+                                if alt_ids.len() == 0 { continue }
+                                let any_owned = false
+                                let first_id: i64 = 0
+                                for a in 0..alt_ids.len() {
+                                    let id = alt_ids.get(a).as_i64() ?? 0
+                                    if first_id == 0 && id > 0 { first_id = id }
+                                    if id > 0 && owned_state(seen, id) == "owned" { any_owned = true }
+                                }
+                                if first_id <= 0 { continue }
+                                if any_owned { c_owned += 1 } else { c_missing += 1 }
+                                if !grand_seen.contains(first_id) {
+                                    let _ = grand_seen.insert(first_id)
+                                    if any_owned { grand_owned += 1 } else { grand_missing += 1 }
+                                }
+                                let status = if any_owned { "owned" } else { "missing" }
+                                if !summary_only && emitted < q.limit && (q.filter == "all" || status == q.filter) {
+                                    let e = std.json.object()
+                                    e.push("id", jint(first_id))
+                                    e.push("name", jtext(names.get(first_id) ?? "#$first_id"))
+                                    e.push("group", jtext(gname))
+                                    e.push("status", jtext(status))
+                                    entries_out.push(e.finish())
+                                    emitted += 1
+                                }
+                            }
+                        }
+                    }
+                }
+                if c_owned + c_missing == 0 { continue }
+                let cobj = std.json.object()
+                cobj.push("slug", jtext(cslug))
+                cobj.push("name", jtext(cname))
+                cobj.push("owned", jint(c_owned))
+                cobj.push("missing", jint(c_missing))
+                cobj.push("total", jint(c_owned + c_missing))
+                if !summary_only { cobj.push("entries", .List { items: move entries_out }) }
+                cats_out.push(cobj.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("kind", jtext(kind))
+    out.push("hideUnavailable", jbool(hide_unavail))
+    out.push("owned", jint(grand_owned))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("categories", .List { items: move cats_out })
+    out.finish()
+}
+
+priv fn eval_curated_groups(st: AccountState, kind: str, q: CuratedQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let field = if kind == "heirlooms" { "rawHeirloomGroups" } else { "rawIllusionGroups" }
+    let groups = catalog_data(st.folder, "manual", field)?
+    let item_to_heirloom = Map.new<i64, i64>()
+    let names = Map.new<i64, str>()
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+    let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, kind)
+    if rows_opt is .Some(rows) && rows is .List { items: rlist } {
+        for i in 0..rlist.len() {
+            let r = rlist.get(i)
+            if kind == "heirlooms" {
+                let hid = number(r, "id")
+                let iid = number(r, "itemId")
+                if iid > 0 && hid > 0 { item_to_heirloom.insert(iid, hid) }
+                if iid > 0 { names.insert(iid, title_for(r, items)) }
+            } else {
+                let eid = number(r, "enchantmentId")
+                if eid > 0 { names.insert(eid, field_text(r, "name")) }
+            }
+        }
+    }
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+    let out_groups = std.buf.new<std.json.Value>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+    let emitted: u64 = 0
+
+    if groups is .List { items: glist } {
+        for i in 0..glist.len() {
+            let grp = glist.get(i)
+            if !grp.is_array() || grp.len() < 2 { continue }
+            let gname = row_str(grp, 0)
+            if want != "summary" && want != "all" && !want.is_empty() && !gname.lower().contains(want) { continue }
+            let g_owned: i64 = 0
+            let g_missing: i64 = 0
+            let entries_out = std.buf.new<std.json.Value>()
+            if element(grp, 1) is .List { items: elist } {
+                for j in 0..elist.len() {
+                    let entry = elist.get(j)
+                    let id = if entry.is_array() { row_num(entry, 0) } else { entry.as_i64() ?? 0 }
+                    if id <= 0 { continue }
+                    let owned = if kind == "heirlooms" {
+                        let hid = item_to_heirloom.get(id) ?? id
+                        owned_state(st.heirlooms, hid) == "owned"
+                    } else {
+                        owned_state(st.illusions, id) == "owned"
+                    }
+                    if owned { g_owned += 1 } else { g_missing += 1 }
+                    let status = if owned { "owned" } else { "missing" }
+                    if !summary_only && emitted < q.limit && (q.filter == "all" || status == q.filter) {
+                        let e = std.json.object()
+                        e.push("id", jint(id))
+                        e.push("name", jtext(names.get(id) ?? "#$id"))
+                        e.push("status", jtext(status))
+                        entries_out.push(e.finish())
+                        emitted += 1
+                    }
+                }
+            }
+            grand_owned += g_owned
+            grand_missing += g_missing
+            let gobj = std.json.object()
+            gobj.push("name", jtext(gname))
+            gobj.push("owned", jint(g_owned))
+            gobj.push("missing", jint(g_missing))
+            gobj.push("total", jint(g_owned + g_missing))
+            if !summary_only { gobj.push("entries", .List { items: move entries_out }) }
+            out_groups.push(gobj.finish())
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("kind", jtext(kind))
+    out.push("owned", jint(grand_owned))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("groups", .List { items: move out_groups })
+    out.finish()
+}
+
+priv fn eval_curated_appearances(st: AccountState, q: CuratedQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    let raw = catalog_data(st.folder, "appearance", "rawAppearances")?
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+    let comp = q.completionist || st.settings.completionistMode
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+
+    let by_exp = Map.new<str, (i64, i64)>()
+    let buckets_out = std.buf.new<std.json.Value>()
+    let entries_out = std.buf.new<std.json.Value>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+
+    if raw is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let bkey = keys.get(i)
+            let parts = bkey.split("|")
+            let exp_key = if !parts.is_empty() { parts[0].clone() } else { "0" }
+            if want != "summary" && want != "all" && !want.is_empty() && bkey != want && exp_key != want { continue }
+            let b_owned: i64 = 0
+            let b_missing: i64 = 0
+            if values.get(i) is .List { items: apps } {
+                for j in 0..apps.len() {
+                    let app = apps.get(j)
+                    let aid = row_num(app, 0)
+                    let srcs = element(app, 1)
+                    if comp {
+                        if srcs is .List { items: slist } {
+                            for k in 0..slist.len() {
+                                let sr = slist.get(k)
+                                let iid = row_num(sr, 0)
+                                let mid = row_num(sr, 2)
+                                let owned = iid > 0 && st.appearances.sources.contains(iid * 1000 + mid)
+                                if owned { b_owned += 1 } else { b_missing += 1 }
+                                let status = if owned { "owned" } else { "missing" }
+                                if !summary_only && entries_out.len() < q.limit && (q.filter == "all" || status == q.filter) {
+                                    let e = std.json.object()
+                                    e.push("bucket", jtext(bkey))
+                                    e.push("appearanceId", jint(aid))
+                                    e.push("itemId", jint(iid))
+                                    e.push("modifier", jint(mid))
+                                    e.push("name", jtext(item_name(items, iid)))
+                                    e.push("status", jtext(status))
+                                    entries_out.push(e.finish())
+                                }
+                            }
+                        }
+                    } else {
+                        let owned = aid > 0 && st.appearances.ids.contains(aid)
+                        if owned { b_owned += 1 } else { b_missing += 1 }
+                        let status = if owned { "owned" } else { "missing" }
+                        if !summary_only && entries_out.len() < q.limit && (q.filter == "all" || status == q.filter) {
+                            let first_iid = if srcs is .List { items: slist } && slist.len() > 0 { row_num(slist.get(0), 0) } else { 0 }
+                            let e = std.json.object()
+                            e.push("bucket", jtext(bkey))
+                            e.push("appearanceId", jint(aid))
+                            if first_iid > 0 {
+                                e.push("itemId", jint(first_iid))
+                                e.push("name", jtext(item_name(items, first_iid)))
+                            }
+                            e.push("status", jtext(status))
+                            entries_out.push(e.finish())
+                        }
+                    }
+                }
+            }
+            grand_owned += b_owned
+            grand_missing += b_missing
+            let (eo, em) = by_exp.get(exp_key) ?? (0, 0)
+            by_exp.insert(move exp_key, (eo + b_owned, em + b_missing))
+            if !summary_only && buckets_out.len() < 100 {
+                let bo = std.json.object()
+                bo.push("bucket", jtext(bkey))
+                bo.push("owned", jint(b_owned))
+                bo.push("missing", jint(b_missing))
+                bo.push("total", jint(b_owned + b_missing))
+                buckets_out.push(bo.finish())
+            }
+        }
+    }
+    let exp_obj = std.json.object()
+    let exp_keys = by_exp.keys()
+    exp_keys.sort()
+    for ek in exp_keys {
+        let (eo, em) = by_exp.get(ek) ?? (0, 0)
+        let eo_json = std.json.object()
+        eo_json.push("owned", jint(eo))
+        eo_json.push("missing", jint(em))
+        eo_json.push("total", jint(eo + em))
+        exp_obj.push(ek, eo_json.finish())
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("kind", jtext("appearances"))
+    out.push("completionist", jbool(comp))
+    out.push("owned", jint(grand_owned))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("byExpansion", exp_obj.finish())
+    if !summary_only {
+        out.push("buckets", .List { items: move buckets_out })
+        out.push("entries", .List { items: move entries_out })
+    }
+    out.finish()
+}
+
+fn curated_collections_report(root: str, q: CuratedQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let st = load_account_state(root, q.area, now)?
+    match q.kind {
+        "mounts" | "pets" | "toys" => eval_manual_collectible_sets(st, q.kind, q)?
+        "heirlooms" | "illusions" => eval_curated_groups(st, q.kind, q)?
+        "appearances" => eval_curated_appearances(st, q)?
+        _ => fail .Invalid
+    }
+}
+
+priv fn pct_summary(owned: i64, total: i64) -> std.json.Value {
+    let o = std.json.object()
+    o.push("owned", jint(owned))
+    o.push("missing", jint(std.num.max<i64>(0, total - owned)))
+    o.push("total", jint(total))
+    let pct = if total > 0 { (owned.to_f64() * 1000.0 / total.to_f64()).to_i64().to_f64() / 10.0 } else { 0.0 }
+    o.push("percent", std.json.Value.from_f64(pct))
+    o.finish()
+}
+
+fn everything_report(root: str, area: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, area, now)?
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+    let sections = std.json.object()
+
+    let cols_opt: Option<std.json.Value> = try collection_report(root, CollectionQuery {
+        kind: "all", filter: "summary", source: "--merged", value: area.clone(),
+    })
+    if cols_opt is .Some(cols) && jget(cols, "collections") is .List { items: clist } {
+        for i in 0..clist.len() {
+            let c = clist.get(i)
+            let k = field_text(c, "kind")
+            sections.push(k, pct_summary(number(c, "owned"), number(c, "total")))
+        }
+    }
+    let app_opt: Option<std.json.Value> = try eval_curated_appearances(st, CuratedQuery {
+        area: area.clone(), kind: "appearances", target: "summary", filter: "summary",
+    })
+    if app_opt is .Some(a) {
+        sections.push("appearances", pct_summary(number(a, "owned"), number(a, "total")))
+    }
+    let dec_opt: Option<std.json.Value> = try decor_eval_with_state(st, ViewQuery {
+        area: area.clone(), target: "summary", filter: "summary",
+    })
+    if dec_opt is .Some(d) {
+        sections.push("decor", pct_summary(number(d, "owned"), number(d, "total")))
+    }
+    let cust_opt: Option<std.json.Value> = try customizations_eval_with_state(st, items, ViewQuery {
+        area: area.clone(), target: "summary", filter: "summary",
+    })
+    if cust_opt is .Some(cu) {
+        sections.push("customizations", pct_summary(number(cu, "owned"), number(cu, "total")))
+    }
+    let prof_opt: Option<std.json.Value> = try professions_eval_with_state(st, items, ProfessionQuery {
+        area: area.clone(), slug: "all", filter: "summary",
+    })
+    if prof_opt is .Some(pr) {
+        sections.push("recipes", pct_summary(number(pr, "known"), number(pr, "total")))
+    }
+    let ach_opt: Option<std.json.Value> = try achievements_eval_with_state(st, AchievementQuery {
+        area: area.clone(), target: "summary", filter: "all",
+    })
+    if ach_opt is .Some(ac) {
+        let ao = std.json.object()
+        ao.push("earned", jget(ac, "earned"))
+        ao.push("total", jget(ac, "total"))
+        ao.push("pointsEarned", jget(ac, "pointsEarned"))
+        ao.push("pointsTotal", jget(ac, "pointsTotal"))
+        sections.push("achievements", ao.finish())
+    }
+    let jrn_opt: Option<std.json.Value> = try journal_eval_with_state(st, items, ViewQuery {
+        area: area.clone(), target: "summary", filter: "summary",
+    })
+    if jrn_opt is .Some(jr) {
+        sections.push("journal", pct_summary(number(jr, "owned"), number(jr, "total")))
+    }
+
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("locale", jtext(st.locale))
+    out.push("charactersIncluded", jint(st.characterCount))
+    out.push("completionistMode", jbool(st.settings.completionistMode))
+    out.push("hideUnavailable", jbool(st.settings.hideUnavailableCollections))
+    out.push("sections", sections.finish())
+    out.finish()
+}

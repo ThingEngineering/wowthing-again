@@ -1,0 +1,403 @@
+namespace wowthing
+
+// Auction House cross-referencing against AccountState over local auctions.sqlite3:
+// missing mounts, pets, toys, profession recipes, transmog appearances, housing decor,
+// and high-value duplicate pets (Extra Pets).
+
+struct MissingAuctionQuery {
+    area: str
+    kind: str = "all"
+    realmFilter: i64 = 0
+    maxGold: i64 = 0
+    limit: u64 = 100
+}
+
+@derive(sql.Row, Copy)
+priv struct AhItemRow {
+    connected_realm_id: i64
+    item_id: i64
+    lowest_buyout: i64
+    total_quantity: i64
+    listings: i64
+}
+
+@derive(sql.Row, Copy)
+priv struct AhPetRow {
+    connected_realm_id: i64
+    species_id: i64
+    lowest_buyout: i64
+    total_quantity: i64
+    listings: i64
+    max_level: i64
+}
+
+@derive(sql.Row, Copy)
+priv struct AhAppRow {
+    connected_realm_id: i64
+    appearance_id: i64
+    item_id: i64
+    modifier: i64
+    lowest_buyout: i64
+}
+
+priv struct MissingDeal {
+    kind: str
+    id: i64
+    itemId: i64
+    name: str
+    buyoutCopper: i64
+    realmId: i64
+    quantity: i64
+    listings: i64
+}
+
+priv struct CachedPrices {
+    items: Map<i64, AhItemRow> = Map.new<i64, AhItemRow>()
+    pets: Map<i64, AhPetRow> = Map.new<i64, AhPetRow>()
+    apps: Map<i64, AhAppRow> = Map.new<i64, AhAppRow>()
+    marketCount: i64 = 0
+}
+
+priv fn load_cached_prices(root: str, area: str, realm_filter: i64) -> CachedPrices
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let db = "$root/auctions.sqlite3"
+    if root.is_empty() || !(std.sys.Fs.exists(db) ?? false) { fail .Empty }
+    try {
+        provide { sql.sqlite.Open(db, .{}) } {
+            auction_schema()?
+            let p = CachedPrices {}
+            let mcount = if realm_filter > 0 {
+                sql.scalar<i64>("SELECT COUNT(*) FROM markets WHERE region = ? AND (connected_realm_id = ? OR connected_realm_id >= 100000)",
+                    [sql.text(area), sql.int(realm_filter)])?
+            } else {
+                sql.scalar<i64>("SELECT COUNT(*) FROM markets WHERE region = ?", [sql.text(area)])?
+            }
+            p.marketCount = mcount
+            let irows = if realm_filter > 0 {
+                sql.query_as<AhItemRow>("""
+                    SELECT connected_realm_id, item_id, lowest_buyout, total_quantity, listings
+                    FROM item_prices WHERE region = ? AND lowest_buyout > 0 AND (connected_realm_id = ? OR connected_realm_id >= 100000)
+                    """, [sql.text(area), sql.int(realm_filter)])?
+            } else {
+                sql.query_as<AhItemRow>("""
+                    SELECT connected_realm_id, item_id, lowest_buyout, total_quantity, listings
+                    FROM item_prices WHERE region = ? AND lowest_buyout > 0
+                    """, [sql.text(area)])?
+            }
+            for r in irows {
+                if p.items.lookup(r.item_id) is .Some(prev) {
+                    if r.lowest_buyout < prev.lowest_buyout { p.items.insert(r.item_id, r) }
+                } else {
+                    p.items.insert(r.item_id, r)
+                }
+            }
+            let prows = if realm_filter > 0 {
+                sql.query_as<AhPetRow>("""
+                    SELECT connected_realm_id, species_id, lowest_buyout, total_quantity, listings, max_level
+                    FROM pet_prices WHERE region = ? AND lowest_buyout > 0 AND connected_realm_id = ?
+                    """, [sql.text(area), sql.int(realm_filter)])?
+            } else {
+                sql.query_as<AhPetRow>("""
+                    SELECT connected_realm_id, species_id, lowest_buyout, total_quantity, listings, max_level
+                    FROM pet_prices WHERE region = ? AND lowest_buyout > 0
+                    """, [sql.text(area)])?
+            }
+            for r in prows {
+                if p.pets.lookup(r.species_id) is .Some(prev) {
+                    if r.lowest_buyout < prev.lowest_buyout { p.pets.insert(r.species_id, r) }
+                } else {
+                    p.pets.insert(r.species_id, r)
+                }
+            }
+            let arows = if realm_filter > 0 {
+                sql.query_as<AhAppRow>("""
+                    SELECT connected_realm_id, appearance_id, item_id, modifier, lowest_buyout
+                    FROM appearance_prices WHERE region = ? AND lowest_buyout > 0 AND connected_realm_id = ?
+                    """, [sql.text(area), sql.int(realm_filter)])?
+            } else {
+                sql.query_as<AhAppRow>("""
+                    SELECT connected_realm_id, appearance_id, item_id, modifier, lowest_buyout
+                    FROM appearance_prices WHERE region = ? AND lowest_buyout > 0
+                    """, [sql.text(area)])?
+            }
+            for r in arows {
+                if p.apps.lookup(r.appearance_id) is .Some(prev) {
+                    if r.lowest_buyout < prev.lowest_buyout { p.apps.insert(r.appearance_id, r) }
+                } else {
+                    p.apps.insert(r.appearance_id, r)
+                }
+            }
+            move p
+        }
+    } catch { _ => fail .Storage }
+}
+
+priv fn push_best_item_deal(mut deals: Vec<MissingDeal>, kind: str, id: i64, name: str,
+    item_ids: Vec<i64>, prices: CachedPrices, max_copper: i64) {
+    let best_price: i64 = 0
+    let best_row = AhItemRow { connected_realm_id: 0, item_id: 0, lowest_buyout: 0, total_quantity: 0, listings: 0 }
+    for iid in item_ids {
+        if prices.items.lookup(iid) is .Some(r) {
+            if best_price == 0 || r.lowest_buyout < best_price {
+                best_price = r.lowest_buyout
+                best_row = r
+            }
+        }
+    }
+    if best_price <= 0 || (max_copper > 0 && best_price > max_copper) { return }
+    deals.push(MissingDeal {
+        kind: kind.clone(),
+        id,
+        itemId: best_row.item_id,
+        name: name.clone(),
+        buyoutCopper: best_price,
+        realmId: best_row.connected_realm_id,
+        quantity: best_row.total_quantity,
+        listings: best_row.listings,
+    })
+}
+
+fn auctions_missing_report(root: str, q: MissingAuctionQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let valid_kinds: Vec<str> = ["all", "mounts", "pets", "toys", "recipes", "appearances", "decor"]
+    if !valid_kinds.contains(q.kind) { fail .Invalid }
+    let st = load_account_state(root, q.area, now)?
+    let prices = load_cached_prices(root, q.area, q.realmFilter)?
+    if prices.marketCount == 0 { fail .Empty }
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+    let max_copper: i64 = if q.maxGold > 0 { q.maxGold * 10000 } else { 0 }
+
+    let deals = Vec.new<MissingDeal>()
+    let counts = Map.new<str, i64>()
+
+    if q.kind == "all" || q.kind == "mounts" {
+        let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, "mounts")
+        if rows_opt is .Some(rows) && rows is .List { items: mlist } {
+            for i in 0..mlist.len() {
+                let r = mlist.get(i)
+                let mid = number(r, "id")
+                if owned_state(st.mounts, mid) != "missing" { continue }
+                let iids = Vec.new<i64>()
+                if jget(r, "itemIds") is .List { items: il } {
+                    for j in 0..il.len() {
+                        let iid = il.get(j).as_i64() ?? 0
+                        if iid > 0 { iids.push(iid) }
+                    }
+                }
+                let before = deals.len()
+                push_best_item_deal(mut deals, "mounts", mid, field_text(r, "name"), iids, prices, max_copper)
+                if deals.len() > before { counts.insert("mounts", (counts.get("mounts") ?? 0) + 1) }
+            }
+        }
+    }
+
+    if q.kind == "all" || q.kind == "pets" {
+        let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, "pets")
+        if rows_opt is .Some(rows) && rows is .List { items: plist } {
+            for i in 0..plist.len() {
+                let r = plist.get(i)
+                let sid = number(r, "id")
+                if owned_state(st.pets, sid) != "missing" { continue }
+                let pname = field_text(r, "name")
+                let best_copper: i64 = 0
+                let best_realm: i64 = 0
+                let best_qty: i64 = 0
+                let best_list: i64 = 0
+                let best_iid: i64 = 82800
+                if prices.pets.lookup(sid) is .Some(pr) {
+                    best_copper = pr.lowest_buyout
+                    best_realm = pr.connected_realm_id
+                    best_qty = pr.total_quantity
+                    best_list = pr.listings
+                }
+                if jget(r, "itemIds") is .List { items: il } {
+                    for j in 0..il.len() {
+                        let iid = il.get(j).as_i64() ?? 0
+                        if iid > 0 && prices.items.lookup(iid) is .Some(ir) {
+                            if best_copper == 0 || ir.lowest_buyout < best_copper {
+                                best_copper = ir.lowest_buyout
+                                best_realm = ir.connected_realm_id
+                                best_qty = ir.total_quantity
+                                best_list = ir.listings
+                                best_iid = iid
+                            }
+                        }
+                    }
+                }
+                if best_copper > 0 && (max_copper == 0 || best_copper <= max_copper) {
+                    deals.push(MissingDeal {
+                        kind: "pets", id: sid, itemId: best_iid, name: move pname,
+                        buyoutCopper: best_copper, realmId: best_realm, quantity: best_qty, listings: best_list,
+                    })
+                    counts.insert("pets", (counts.get("pets") ?? 0) + 1)
+                }
+            }
+        }
+    }
+
+    if q.kind == "all" || q.kind == "toys" {
+        let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, "toys")
+        if rows_opt is .Some(rows) && rows is .List { items: tlist } {
+            for i in 0..tlist.len() {
+                let r = tlist.get(i)
+                let tid = number(r, "id")
+                let iid = number(r, "itemId")
+                if iid <= 0 || owned_state(st.toys, tid) != "missing" { continue }
+                let before = deals.len()
+                push_best_item_deal(mut deals, "toys", tid, field_text(r, "name"), [iid], prices, max_copper)
+                if deals.len() > before { counts.insert("toys", (counts.get("toys") ?? 0) + 1) }
+            }
+        }
+    }
+
+    if q.kind == "all" || q.kind == "recipes" {
+        let ai_opt: Option<std.json.Value> = try catalog_data(st.folder, "static", "skillLineAbilityItems")
+        if ai_opt is .Some(ai) && ai is .Object { keys, values } {
+            for i in 0..keys.len() {
+                let aid = literal(keys.get(i))
+                if aid <= 0 || st.knownRecipes.contains(aid) { continue }
+                let iids = Vec.new<i64>()
+                if values.get(i) is .List { items: il } {
+                    for j in 0..il.len() {
+                        let iid = il.get(j).as_i64() ?? 0
+                        if iid > 0 { iids.push(iid) }
+                    }
+                }
+                let rname = if !iids.is_empty() { item_name(items, iids[0]) } else { "Recipe #$aid" }
+                let before = deals.len()
+                push_best_item_deal(mut deals, "recipes", aid, rname, iids, prices, max_copper)
+                if deals.len() > before { counts.insert("recipes", (counts.get("recipes") ?? 0) + 1) }
+            }
+        }
+    }
+
+    if q.kind == "all" || q.kind == "appearances" {
+        for app_id in prices.apps.keys_view() {
+            if owned_state(st.appearances, app_id) != "missing" { continue }
+            let .Some(ap) = prices.apps.lookup(app_id) else { continue }
+            if max_copper > 0 && ap.lowest_buyout > max_copper { continue }
+            deals.push(MissingDeal {
+                kind: "appearances",
+                id: app_id,
+                itemId: ap.item_id,
+                name: item_name(items, ap.item_id),
+                buyoutCopper: ap.lowest_buyout,
+                realmId: ap.connected_realm_id,
+                quantity: 1,
+                listings: 1,
+            })
+            counts.insert("appearances", (counts.get("appearances") ?? 0) + 1)
+        }
+    }
+
+    if q.kind == "all" || q.kind == "decor" {
+        let dec_opt: Option<std.json.Value> = try catalog_data(st.folder, "static", "rawDecor")
+        if dec_opt is .Some(raw_dec) && raw_dec is .List { items: clist } {
+            for i in 0..clist.len() {
+                let cat = clist.get(i)
+                let .List { items: subs } = element(cat, 3) else { continue }
+                for s in 0..subs.len() {
+                    let sub = subs.get(s)
+                    let .List { items: objs } = element(sub, 3) else { continue }
+                    for o in 0..objs.len() {
+                        let obj = objs.get(o)
+                        let did = row_num(obj, 0)
+                        let iid = row_num(obj, 2)
+                        if did <= 0 || iid <= 0 { continue }
+                        let (av, pl) = st.decor.get(did) ?? (0, 0)
+                        if av > 0 || pl > 0 { continue }
+                        let before = deals.len()
+                        push_best_item_deal(mut deals, "decor", did, row_str(obj, 3), [iid], prices, max_copper)
+                        if deals.len() > before { counts.insert("decor", (counts.get("decor") ?? 0) + 1) }
+                    }
+                }
+            }
+        }
+    }
+
+    deals.sort_by { a, b => a.buyoutCopper.cmp(b.buyoutCopper) }
+    let shown: u64 = if q.limit > 0 && q.limit < deals.len() { q.limit } else { deals.len() }
+    let results = std.buf.new<std.json.Value>()
+    for i in 0..shown {
+        let d = deals[i]
+        let row = std.json.object()
+        row.push("kind", jtext(d.kind))
+        row.push("id", jint(d.id))
+        row.push("itemId", jint(d.itemId))
+        row.push("name", jtext(d.name))
+        row.push("buyoutCopper", jint(d.buyoutCopper))
+        row.push("buyoutGold", jint(d.buyoutCopper / 10000))
+        row.push("connectedRealmId", jint(d.realmId))
+        row.push("quantity", jint(d.quantity))
+        row.push("listings", jint(d.listings))
+        results.push(row.finish())
+    }
+    let by_kind = std.json.object()
+    for k in counts.keys_view() { by_kind.push(k, jint(counts.get(k) ?? 0)) }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("kind", jtext(q.kind))
+    out.push("cachedMarkets", jint(prices.marketCount))
+    out.push("totalMatches", jint(deals.len().to_i64()))
+    out.push("byKind", by_kind.finish())
+    out.push("results", .List { items: move results })
+    out.finish()
+}
+
+fn auctions_extra_pets_report(root: str, area: str, min_gold: i64, limit: u64, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, area, now)?
+    let prices = load_cached_prices(root, area, 0)?
+    if prices.marketCount == 0 { fail .Empty }
+    let names = Map.new<i64, str>()
+    let rows_opt: Option<std.json.Value> = try catalog_rows(st.folder, "pets")
+    if rows_opt is .Some(rows) && rows is .List { items: plist } {
+        for i in 0..plist.len() {
+            let r = plist.get(i)
+            let sid = number(r, "id")
+            if sid > 0 { names.insert(sid, field_text(r, "name")) }
+        }
+    }
+    let min_copper = min_gold * 10000
+    let deals = Vec.new<MissingDeal>()
+    for sid in st.pets.copies.keys_view() {
+        let copies = st.pets.copies.get(sid) ?? 0
+        if copies <= 1 { continue }
+        let .Some(pr) = prices.pets.lookup(sid) else { continue }
+        if pr.lowest_buyout < min_copper { continue }
+        deals.push(MissingDeal {
+            kind: "extra-pet",
+            id: sid,
+            itemId: 82800,
+            name: names.get(sid) ?? "Pet #$sid",
+            buyoutCopper: pr.lowest_buyout,
+            realmId: pr.connected_realm_id,
+            quantity: copies - 1,
+            listings: pr.listings,
+        })
+    }
+    deals.sort_by { a, b => b.buyoutCopper.cmp(a.buyoutCopper) }
+    let shown: u64 = if limit > 0 && limit < deals.len() { limit } else { deals.len() }
+    let results = std.buf.new<std.json.Value>()
+    for i in 0..shown {
+        let d = deals[i]
+        let row = std.json.object()
+        row.push("speciesId", jint(d.id))
+        row.push("name", jtext(d.name))
+        row.push("extraCopies", jint(d.quantity))
+        row.push("lowestBuyoutCopper", jint(d.buyoutCopper))
+        row.push("lowestBuyoutGold", jint(d.buyoutCopper / 10000))
+        row.push("connectedRealmId", jint(d.realmId))
+        row.push("listings", jint(d.listings))
+        results.push(row.finish())
+    }
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("locale", jtext(st.locale))
+    out.push("minGold", jint(min_gold))
+    out.push("totalMatches", jint(deals.len().to_i64()))
+    out.push("results", .List { items: move results })
+    out.finish()
+}

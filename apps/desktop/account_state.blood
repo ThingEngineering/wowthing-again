@@ -1,0 +1,287 @@
+namespace wowthing
+
+// Unified local account state fusing Battle.net account + per-character snapshots,
+// Collector SQLite scans, active catalog, and persistent local settings.
+
+struct AccountState {
+    area: str = "eu"
+    locale: str = ""
+    folder: str = ""
+    settings: LocalSettings = LocalSettings {}
+    mounts: Ownership = Ownership {}
+    pets: Ownership = Ownership {}
+    toys: Ownership = Ownership {}
+    heirlooms: Ownership = Ownership {}
+    illusions: Ownership = Ownership {}
+    appearances: Ownership = Ownership {}
+    decor: Map<i64, (i64, i64)> = Map.new<i64, (i64, i64)>()
+    knownRecipes: Map<i64, Vec<str>> = Map.new<i64, Vec<str>>()
+    charTraits: Map<str, Map<i64, Map<i64, i64>>> = Map.new<str, Map<i64, Map<i64, i64>>>()
+    completedQuests: Map<i64, bool> = Map.new<i64, bool>()
+    knownSpells: Map<i64, bool> = Map.new<i64, bool>()
+    achievements: Map<i64, i64> = Map.new<i64, i64>()
+    criteria: Map<i64, i64> = Map.new<i64, i64>()
+    currencies: Map<i64, i64> = Map.new<i64, i64>()
+    lockouts: Map<str, (i64, i64)> = Map.new<str, (i64, i64)>()
+    characterCount: i64 = 0
+}
+
+priv fn add_recipe_owner(mut map: Map<i64, Vec<str>>, ability_id: i64, char_name: str) {
+    if ability_id <= 0 { return }
+    let owners = map.get(ability_id) ?? Vec.new<str>()
+    if !char_name.is_empty() && !owners.contains(char_name) { owners.push(char_name.clone()) }
+    map.insert(ability_id, move owners)
+}
+
+priv fn record_achievement(mut map: Map<i64, i64>, id: i64, ts: i64) {
+    if id <= 0 { return }
+    let prev = map.get(id) ?? 0
+    if prev == 0 || (ts > 0 && ts < prev) { map.insert(id, if ts > 0 { ts } else { 1 }) }
+}
+
+fn char_is_excluded(s: LocalSettings, key_a: str, key_b: str, name: str) -> bool {
+    for h in s.hiddenCharacters {
+        if (!key_a.is_empty() && h == key_a) || (!key_b.is_empty() && h == key_b)
+            || (!name.is_empty() && h.lower() == name.lower()) { return true }
+    }
+    for ig in s.ignoredCharacters {
+        if (!key_a.is_empty() && ig == key_a) || (!key_b.is_empty() && ig == key_b)
+            || (!name.is_empty() && ig.lower() == name.lower()) { return true }
+    }
+    false
+}
+
+fn load_account_state(root: str, area: str, now: i64) -> AccountState
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if root.is_empty() || region_id(area) == 0 { fail .Invalid }
+    let cat = active_catalog(root)?
+    let folder = cat.folder(root)
+    let settings = load_local_settings(root)
+    let st = AccountState { area: area.clone(), locale: cat.locale.clone(), folder: folder.clone(), settings }
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+
+    // 1. Battle.net account collections (mounts, pets, toys, heirlooms, appearances).
+    let bnet_opt: Option<std.json.Value> = try bnet_cache(root, area)
+    if bnet_opt is .Some(bnet) {
+        let acc = jget(bnet, "account")
+        if (try owned_for("mounts", acc, false)) is .Ok(o) { st.mounts = move o }
+        if (try owned_for("pets", acc, false)) is .Ok(o) { st.pets = move o }
+        if (try owned_for("toys", acc, false)) is .Ok(o) { st.toys = move o }
+        if (try owned_for("heirlooms", acc, false)) is .Ok(o) { st.heirlooms = move o }
+        if (try owned_for("sets", acc, false)) is .Ok(o) { st.appearances = move o }
+    }
+
+    // 2. Collector SQLite account + character scans (illusions, pets, transmog sources,
+    // decor, quests, spells, achievements, currencies, lockouts, profession recipes & traits).
+    let col_opt: Option<std.json.Value> = try report(root, "all", "", now)
+    if col_opt is .Some(rep) && jget(rep, "owners") is .List { items: owners } {
+        for i in 0..owners.len() {
+            let o = owners.get(i)
+            let owner_key = field_text(o, "owner")
+            let data = jget(o, "data")
+            if owner_key.starts_with("account-") {
+                if (try owned_for("illusions", data, true)) is .Ok(o2) { st.illusions = merge_ownership(st.illusions, o2) }
+                if (try owned_for("pets", data, true)) is .Ok(o2) { st.pets = merge_ownership(st.pets, o2) }
+                if (try owned_for("mounts", data, true)) is .Ok(o2) { st.mounts = merge_ownership(st.mounts, o2) }
+                if (try owned_for("toys", data, true)) is .Ok(o2) { st.toys = merge_ownership(st.toys, o2) }
+                if (try collector_set_ownership(folder, data, items)) is .Ok(o2) {
+                    st.appearances = merge_ownership(st.appearances, o2)
+                }
+                if jget(data, "decor") is .Object { keys, values } {
+                    for j in 0..keys.len() {
+                        let did = literal(keys.get(j))
+                        if did <= 0 { continue }
+                        let row = values.get(j)
+                        let av = number(row, "available")
+                        let pl = number(row, "placed")
+                        st.decor.insert(did, (av, pl))
+                    }
+                }
+                if jget(data, "questsV2") is .Object { keys, .. } {
+                    for j in 0..keys.len() {
+                        let qid = literal(keys.get(j))
+                        if qid > 0 { st.completedQuests.insert(qid, true) }
+                    }
+                }
+                if jget(data, "achievements") is .Object { keys, values } {
+                    for j in 0..keys.len() {
+                        let aid = literal(keys.get(j))
+                        if aid > 0 && (jget(values.get(j), "earned").as_bool() ?? false) {
+                            record_achievement(mut st.achievements, aid, 1)
+                        }
+                    }
+                }
+                continue
+            }
+            let cname = field_text(o, "name")
+            let bid_str = if number(o, "blizzardId") > 0 { "${number(o, "blizzardId")}" } else { "" }
+            if char_is_excluded(st.settings, owner_key, bid_str, cname) { continue }
+            st.characterCount += 1
+
+            add_completed_list(mut st.completedQuests, jget(data, "completedQuestsSquish"))
+            if jget(data, "knownSpells") is .List { items: spells } {
+                for j in 0..spells.len() {
+                    let sid = spells.get(j).as_i64() ?? 0
+                    if sid > 0 { st.knownSpells.insert(sid, true) }
+                }
+            }
+            if jget(data, "achievements") is .Object { keys, values } {
+                for j in 0..keys.len() {
+                    let aid = literal(keys.get(j))
+                    if aid > 0 && (jget(values.get(j), "earned").as_bool() ?? false) {
+                        record_achievement(mut st.achievements, aid, 1)
+                    }
+                }
+            }
+            if jget(data, "currencies") is .Object { keys, values } {
+                for j in 0..keys.len() {
+                    let cid = literal(keys.get(j))
+                    let qty = number(values.get(j), "quantity")
+                    if cid > 0 && qty > 0 {
+                        st.currencies.insert(cid, (st.currencies.get(cid) ?? 0) + qty)
+                    }
+                }
+            }
+            if jget(data, "lockouts") is .List { items: locks } {
+                for j in 0..locks.len() {
+                    let lk = locks.get(j)
+                    if jget(lk, "expired").as_bool() ?? false { continue }
+                    let iid = number(lk, "id")
+                    let diff = number(lk, "difficulty")
+                    let def = number(lk, "defeatedBosses")
+                    let maxb = number(lk, "maxBosses")
+                    if iid > 0 && diff > 0 {
+                        let key = "$iid:$diff"
+                        let (prev_def, prev_max) = st.lockouts.get(key) ?? (0, 0)
+                        st.lockouts.insert(move key, (std.num.max<i64>(prev_def, def), std.num.max<i64>(prev_max, maxb)))
+                    }
+                }
+            }
+            if jget(data, "professions") is .Object { values, .. } {
+                for j in 0..values.len() {
+                    if jget(values.get(j), "knownRecipes") is .List { items: rlist } {
+                        for k in 0..rlist.len() {
+                            add_recipe_owner(mut st.knownRecipes, rlist.get(k).as_i64() ?? 0, cname)
+                        }
+                    }
+                }
+            }
+            if jget(data, "professionTraits") is .Object { keys, values } {
+                let by_sub = Map.new<i64, Map<i64, i64>>()
+                for j in 0..keys.len() {
+                    let sub_id = literal(keys.get(j))
+                    if sub_id <= 0 { continue }
+                    let nodes = Map.new<i64, i64>()
+                    if values.get(j) is .Object { keys: nkeys, values: nvals } {
+                        for k in 0..nkeys.len() {
+                            let nid = literal(nkeys.get(k))
+                            let rank = nvals.get(k).as_i64() ?? 0
+                            if nid > 0 && rank > 0 { nodes.insert(nid, rank) }
+                        }
+                    }
+                    if !nodes.is_empty() { by_sub.insert(sub_id, move nodes) }
+                }
+                if !by_sub.is_empty() { st.charTraits.insert(cname.clone(), move by_sub) }
+            }
+        }
+    }
+
+    // 3. Battle.net synced per-character snapshots (achievements, criteria, completed quests, known recipes).
+    let snaps_opt: Option<Vec<std.json.Value>> = try load_synced_chars(root, area)
+    if snaps_opt is .Some(snaps) {
+        for snap in snaps {
+            let summary = jget(snap, "summary")
+            let cname = field_text(summary, "name")
+            let bid_str = "${number(summary, "blizzardId")}"
+            if char_is_excluded(st.settings, bid_str, "", cname) { continue }
+            let data = jget(snap, "data")
+            add_completed_list(mut st.completedQuests, jget(jget(data, "quests"), "completed"))
+            let ach = jget(data, "achievements")
+            if jget(ach, "earned") is .Object { keys, values } {
+                for j in 0..keys.len() {
+                    record_achievement(mut st.achievements, literal(keys.get(j)), values.get(j).as_i64() ?? 1)
+                }
+            }
+            if jget(ach, "criteria") is .Object { keys, values } {
+                for j in 0..keys.len() {
+                    let cid = literal(keys.get(j))
+                    if cid <= 0 { continue }
+                    let pair = values.get(j)
+                    let amt = element(pair, 0).as_i64() ?? 0
+                    let done = element(pair, 1).as_bool() ?? false
+                    let val = if done && amt == 0 { 1 } else { amt }
+                    let prev = st.criteria.get(cid) ?? 0
+                    if val > prev { st.criteria.insert(cid, val) }
+                }
+            }
+            if jget(jget(data, "professions"), "professions") is .Object { values: pvals, .. } {
+                for j in 0..pvals.len() {
+                    if jget(pvals.get(j), "tiers") is .Object { values: tvals, .. } {
+                        for k in 0..tvals.len() {
+                            if jget(tvals.get(k), "knownRecipes") is .List { items: rlist } {
+                                for m in 0..rlist.len() {
+                                    add_recipe_owner(mut st.knownRecipes, rlist.get(m).as_i64() ?? 0, cname)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    move st
+}
+
+@derive(Copy)
+struct RewardCheck {
+    rewardType: i64
+    id: i64
+    itemId: i64 = 0
+    appearanceId: i64 = 0
+    modifier: i64 = 0
+    completionist: bool = false
+}
+
+fn reward_ownership_status(st: AccountState, chk: RewardCheck, items: Vec<ItemDef>) -> str {
+    match chk.rewardType {
+        1 => owned_state(st.pets, chk.id)
+        2 => owned_state(st.mounts, chk.id)
+        3 | 101 | 102 => if chk.id > 0 && st.completedQuests.contains(chk.id) { "owned" } else { "missing" }
+        4 => owned_state(st.toys, chk.id)
+        8 => if chk.id > 0 && st.achievements.contains(chk.id) { "owned" } else { "missing" }
+        10 => owned_state(st.illusions, chk.id)
+        14 => if chk.id > 0 && st.knownRecipes.contains(chk.id) { "owned" } else { "missing" }
+        15 => if chk.id > 0 && st.knownSpells.contains(chk.id) { "owned" } else { "missing" }
+        16 => {
+            if st.decor.lookup(chk.id) is .Some((av, pl)) && (av > 0 || pl > 0) { "owned" }
+            else if !st.decor.is_empty() { "missing" }
+            else { "unknown" }
+        }
+        5 | 6 | 7 | 100 => {
+            let iid = if chk.itemId > 0 { chk.itemId } else { chk.id }
+            let mod_id = if chk.modifier >= 0 { chk.modifier } else { 0 }
+            let direct = iid > 0 && st.appearances.sources.contains(iid * 1000 + mod_id)
+            if direct { return "owned" }
+            if chk.completionist {
+                return if st.appearances.known { "missing" } else { "unknown" }
+            }
+            let look = if chk.appearanceId > 0 { chk.appearanceId } else if iid > 0 { appearance_id(items, iid, mod_id) } else { 0 }
+            if look > 0 { owned_state(st.appearances, look) }
+            else if st.appearances.known { "missing" }
+            else { "unknown" }
+        }
+        9 => {
+            let iid = if chk.itemId > 0 { chk.itemId } else { chk.id }
+            let look = if chk.appearanceId > 0 { chk.appearanceId } else if iid > 0 { appearance_id(items, iid, chk.modifier) } else { 0 }
+            if look > 0 {
+                let direct = iid > 0 && st.appearances.sources.contains(iid * 1000 + chk.modifier)
+                if direct { return "owned" }
+                if chk.completionist { return if st.appearances.known { "missing" } else { "unknown" } }
+                return owned_state(st.appearances, look)
+            }
+            "unknown"
+        }
+        _ => "unknown"
+    }
+}

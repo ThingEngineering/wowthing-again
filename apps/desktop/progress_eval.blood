@@ -280,6 +280,25 @@ priv fn finalize_account(mut acc: EvalAccount, now: i64) {
     }
 }
 
+priv fn apply_settings_to_eval(root: str, mut acc: EvalAccount) needs { std.sys.Fs } {
+    let settings = load_local_settings(root)
+    if settings.hiddenCharacters.is_empty() && settings.ignoredCharacters.is_empty() && settings.pinnedCharacters.is_empty() {
+        return
+    }
+    let pinned = Vec.new<EvalCharacter>()
+    let rest = Vec.new<EvalCharacter>()
+    for ch in acc.chars {
+        if char_is_excluded(settings, ch.id, "", ch.name) { continue }
+        let is_pinned = false
+        for p in settings.pinnedCharacters {
+            if p == ch.id || p.lower() == ch.name.lower() || ch.id.ends_with("-$p") { is_pinned = true }
+        }
+        if is_pinned { pinned.push(ch.clone()) } else { rest.push(ch.clone()) }
+    }
+    for ch in rest { pinned.push(ch.clone()) }
+    acc.chars = move pinned
+}
+
 fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     let acc = EvalAccount { area: src.area.clone() }
@@ -340,6 +359,7 @@ fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
                 acc.chars.push(move ch)
             }
         }
+        apply_settings_to_eval(root, mut acc)
         if acc.chars.is_empty() { fail .Empty }
         finalize_account(mut acc, now)
         return move acc
@@ -384,6 +404,7 @@ fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
             acc.chars.push(move ch)
         }
     }
+    apply_settings_to_eval(root, mut acc)
     if acc.chars.is_empty() { fail .Empty }
     finalize_account(mut acc, now)
     move acc

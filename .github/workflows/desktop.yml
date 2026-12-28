@@ -101,6 +101,14 @@ jobs:
           if ($setRes.locale -ne 'frFR') { throw 'Settings persistence mismatch' }
           $dataSt = (.\dist\wowthing.exe --data-status | Out-String) | ConvertFrom-Json
           if ($dataSt.catalog.loadedCount -ne 10 -or $dataSt.auctions.marketCount -ne 1) { throw 'Data status mismatch' }
+          $evOut = (.\dist\wowthing.exe --everything eu | Out-String) | ConvertFrom-Json
+          if ($evOut.sections.mounts.total -lt 1) { throw 'Everything summary mismatch' }
+          $jrnOut = (.\dist\wowthing.exe --journal eu summary | Out-String) | ConvertFrom-Json
+          if ($jrnOut.tiers.Count -lt 1) { throw 'Journal eval mismatch' }
+          $achOut = (.\dist\wowthing.exe --achievements eu summary | Out-String) | ConvertFrom-Json
+          if ($achOut.categories.Count -lt 1) { throw 'Achievements eval mismatch' }
+          $ahMiss = (.\dist\wowthing.exe --auctions-missing eu all | Out-String) | ConvertFrom-Json
+          if ($ahMiss.cachedMarkets -lt 1) { throw 'Missing auctions mismatch' }
           $taskList = (.\dist\wowthing.exe --tasks list --region eu | Out-String) | ConvertFrom-Json
           if ($taskList.tasks.Count -lt 6 -or $taskList.resets.region -ne 'eu') { throw 'Task list mismatch' }
           $tasksOut = (.\dist\wowthing.exe --tasks midChores12_0 --bnet eu | Out-String) | ConvertFrom-Json
@@ -160,6 +168,10 @@ jobs:
           dist/wowthing --auctions eu 200 5678 --cached | jq -e '.lowestBuyout == 45000 and .cached == true'
           dist/wowthing --settings set locale frFR | jq -e '.locale == "frFR"'
           dist/wowthing --data-status | jq -e '.catalog.loadedCount == 10 and .auctions.marketCount == 1 and .collector.characters == 2'
+          dist/wowthing --everything eu | jq -e '.sections.mounts.total >= 1 and .sections.sets.total >= 1'
+          dist/wowthing --journal eu summary | jq -e '(.tiers | length) >= 1'
+          dist/wowthing --achievements eu summary | jq -e '(.categories | length) >= 1'
+          dist/wowthing --auctions-missing eu all | jq -e '.cachedMarkets >= 1'
           dist/wowthing --tasks list --region eu | jq -e '.resets.region == "eu" and (.tasks | length) >= 6'
           dist/wowthing --tasks midChores12_0 --bnet eu | jq -e '.characters[0].tasks[0].key == "midChores12_0"'
           dist/wowthing --inventory boots | jq -e '.items[0].count == 12 and (.positions | length) == 3'

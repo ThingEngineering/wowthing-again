@@ -1,0 +1,287 @@
+namespace wowthing
+
+// Profession recipes (known vs missing across expansions) and specialization
+// trait tree progress, mirroring apps/frontend/components/professions/*.
+
+struct ProfessionQuery {
+    area: str
+    slug: str = "all"
+    filter: str = "summary"
+    limit: u64 = 200
+}
+
+priv struct RecipeRow {
+    abilityId: i64
+    spellId: i64
+    itemId: i64
+    firstCraftQuestId: i64
+    name: str
+    expansion: str
+    category: str
+    known: bool
+    firstCraftDone: bool
+    knownBy: Vec<str>
+    recipeItemIds: Vec<i64>
+}
+
+@derive(Copy)
+priv struct TraitTreeStats {
+    spent: i64 = 0
+    maxPoints: i64 = 0
+    nodesUnlocked: i64 = 0
+    totalNodes: i64 = 0
+}
+
+priv fn clean_prof_name(raw: str) -> str {
+    let parts = raw.split("|")
+    if !parts.is_empty() && !parts[0].is_empty() { parts[0].clone() } else { raw.clone() }
+}
+
+priv fn walk_trait_node(node: std.json.Value, ranks: Map<i64, i64>, mut stats: TraitTreeStats, depth: u64) {
+    if depth >= 16 || !node.is_array() || node.len() < 7 { return }
+    let nid = row_num(node, 0)
+    let rmax = row_num(node, 2)
+    stats.totalNodes += 1
+    stats.maxPoints += rmax
+    let have = ranks.get(nid) ?? 0
+    if have > 0 {
+        stats.nodesUnlocked += 1
+        stats.spent += std.num.min<i64>(have, rmax)
+    }
+    if element(node, 6) is .List { items } {
+        for i in 0..items.len() { walk_trait_node(items.get(i), ranks, mut stats, depth + 1) }
+    }
+}
+
+priv struct RecipeWalkCtx {
+    seenAbilities: Set<i64> = Set.new<i64>()
+    expansion: str = ""
+    known: i64 = 0
+    missing: i64 = 0
+    rows: Vec<RecipeRow> = []
+    wantFilter: str = "summary"
+    limit: u64 = 200
+}
+
+priv struct RecipeCatalogCtx {
+    abilityItems: std.json.Value
+    ignoredSpells: Set<i64>
+}
+
+priv fn ability_item_id(node: std.json.Value) -> i64 {
+    let v = element(node, 2)
+    if v.as_i64() is .Some(n) { return n }
+    if v is .List { items } && items.len() > 0 { return items.get(0).as_i64() ?? 0 }
+    0
+}
+
+priv fn walk_prof_category(cat: std.json.Value, parent_name: str, st: AccountState, items: Vec<ItemDef>,
+    rcat: RecipeCatalogCtx, mut ctx: RecipeWalkCtx, depth: u64) {
+    if depth >= 12 || !cat.is_array() || cat.len() < 5 { return }
+    let cname = row_str(cat, 2)
+    let label = if parent_name.is_empty() { cname.clone() } else { "$parent_name > $cname" }
+    if element(cat, 4) is .List { items: abilities } {
+        for i in 0..abilities.len() {
+            let ab = abilities.get(i)
+            if !ab.is_array() || ab.len() < 11 { continue }
+            let aid = row_num(ab, 0)
+            let sid = row_num(ab, 1)
+            if aid <= 0 || ctx.seenAbilities.contains(aid) || rcat.ignoredSpells.contains(sid) { continue }
+            let _ = ctx.seenAbilities.insert(aid)
+            let known_by = st.knownRecipes.get(aid) ?? Vec.new<str>()
+            let is_known = !known_by.is_empty()
+            if is_known { ctx.known += 1 } else { ctx.missing += 1 }
+            let keep = ctx.wantFilter == "all" || (ctx.wantFilter == "known" && is_known)
+                || (ctx.wantFilter == "missing" && !is_known)
+            if !keep || ctx.rows.len() >= ctx.limit { continue }
+            let iid = ability_item_id(ab)
+            let rname = row_str(ab, 10)
+            if rname.is_empty() && iid > 0 { rname = item_name(items, iid) }
+            let ritems = Vec.new<i64>()
+            if jget(rcat.abilityItems, "$aid") is .List { items: list } {
+                for j in 0..list.len() {
+                    let ri = list.get(j).as_i64() ?? 0
+                    if ri > 0 { ritems.push(ri) }
+                }
+            }
+            let fcq = row_num(ab, 3)
+            ctx.rows.push(RecipeRow {
+                abilityId: aid,
+                spellId: sid,
+                itemId: iid,
+                firstCraftQuestId: fcq,
+                name: move rname,
+                expansion: ctx.expansion.clone(),
+                category: label.clone(),
+                known: is_known,
+                firstCraftDone: fcq > 0 && st.completedQuests.contains(fcq),
+                knownBy: move known_by,
+                recipeItemIds: move ritems,
+            })
+        }
+    }
+    if element(cat, 3) is .List { items: children } {
+        for i in 0..children.len() { walk_prof_category(children.get(i), label, st, items, rcat, mut ctx, depth + 1) }
+    }
+}
+
+fn professions_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ProfessionQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if q.filter != "summary" && q.filter != "missing" && q.filter != "known" && q.filter != "all" { fail .Invalid }
+    let raw_profs = catalog_data(st.folder, "static", "rawProfessions")?
+    let ai_opt: Option<std.json.Value> = try catalog_data(st.folder, "static", "skillLineAbilityItems")
+    let ability_items = ai_opt ?? .Null
+    let ignored = Set.new<i64>()
+    let ign_opt: Option<std.json.Value> = try catalog_data(st.folder, "manual", "ignoredSkillLineAbilitySpells")
+    if ign_opt is .Some(v) && v is .List { items: ilist } {
+        for i in 0..ilist.len() {
+            let sid = ilist.get(i).as_i64() ?? 0
+            if sid > 0 { let _ = ignored.insert(sid) }
+        }
+    }
+    let rcat = RecipeCatalogCtx { abilityItems: move ability_items, ignoredSpells: move ignored }
+
+    let want = q.slug.trim().lower()
+    let prof_out = std.buf.new<std.json.Value>()
+    let total_known: i64 = 0
+    let total_missing: i64 = 0
+
+    if raw_profs is .List { items: plist } {
+        for i in 0..plist.len() {
+            let p = plist.get(i)
+            if !p.is_array() || p.len() < 6 { continue }
+            let pid = row_num(p, 0)
+            let pname = clean_prof_name(row_str(p, 2))
+            let pslug = row_str(p, 3).lower()
+            if want != "all" && pslug != want && "$pid" != want && pname.lower() != want { continue }
+
+            let exps = std.buf.new<std.json.Value>()
+            let p_known: i64 = 0
+            let p_missing: i64 = 0
+            let recipes_json = std.buf.new<std.json.Value>()
+
+            if element(p, 4) is .List { items: cats } {
+                for j in 0..cats.len() {
+                    let cat = cats.get(j)
+                    let ename = row_str(cat, 2)
+                    let rem: u64 = if q.limit > recipes_json.len() { q.limit - recipes_json.len() } else { 0 }
+                    let ctx = RecipeWalkCtx {
+                        expansion: ename.clone(),
+                        wantFilter: q.filter.clone(),
+                        limit: rem,
+                    }
+                    walk_prof_category(cat, "", st, items, rcat, mut ctx, 0)
+                    let etot = ctx.known + ctx.missing
+                    p_known += ctx.known
+                    p_missing += ctx.missing
+                    if etot > 0 {
+                        let eobj = std.json.object()
+                        eobj.push("name", jtext(ename))
+                        eobj.push("known", jint(ctx.known))
+                        eobj.push("missing", jint(ctx.missing))
+                        eobj.push("total", jint(etot))
+                        exps.push(eobj.finish())
+                    }
+                    for r in ctx.rows {
+                        let robj = std.json.object()
+                        robj.push("abilityId", jint(r.abilityId))
+                        robj.push("spellId", jint(r.spellId))
+                        if r.itemId > 0 { robj.push("itemId", jint(r.itemId)) }
+                        robj.push("name", jtext(r.name))
+                        robj.push("expansion", jtext(r.expansion))
+                        robj.push("category", jtext(r.category))
+                        robj.push("status", jtext(if r.known { "known" } else { "missing" }))
+                        if r.firstCraftQuestId > 0 { robj.push("firstCraftDone", jbool(r.firstCraftDone)) }
+                        if !r.knownBy.is_empty() {
+                            let kb = std.buf.new<std.json.Value>()
+                            for who in r.knownBy { kb.push(jtext(who)) }
+                            robj.push("knownBy", .List { items: move kb })
+                        }
+                        if !r.recipeItemIds.is_empty() {
+                            let ri = std.buf.new<std.json.Value>()
+                            for id in r.recipeItemIds { ri.push(jint(id)) }
+                            robj.push("recipeItemIds", .List { items: move ri })
+                        }
+                        recipes_json.push(robj.finish())
+                    }
+                }
+            }
+
+            // Specialization trait trees across sub-professions.
+            let trees_json = std.buf.new<std.json.Value>()
+            if element(p, 5) is .List { items: subs } {
+                for j in 0..subs.len() {
+                    let sp = subs.get(j)
+                    if !sp.is_array() || sp.len() < 3 { continue }
+                    let sub_id = row_num(sp, 0)
+                    let sname = clean_prof_name(row_str(sp, 1))
+                    let .List { items: ttrees } = element(sp, 2) else { continue }
+                    if ttrees.len() == 0 { continue }
+                    let max_pts: i64 = 0
+                    let total_nodes: i64 = 0
+                    for k in 0..ttrees.len() {
+                        let base_stats = TraitTreeStats {}
+                        walk_trait_node(element(ttrees.get(k), 1), Map.new<i64, i64>(), mut base_stats, 0)
+                        max_pts += base_stats.maxPoints
+                        total_nodes += base_stats.totalNodes
+                    }
+                    let chars_prog = std.buf.new<std.json.Value>()
+                    for cname in st.charTraits.keys_view() {
+                        let .Some(by_sub) = st.charTraits.lookup(cname) else { continue }
+                        let .Some(ranks) = by_sub.lookup(sub_id) else { continue }
+                        let cstats = TraitTreeStats {}
+                        for k in 0..ttrees.len() {
+                            walk_trait_node(element(ttrees.get(k), 1), ranks, mut cstats, 0)
+                        }
+                        let co = std.json.object()
+                        co.push("character", jtext(cname))
+                        co.push("spent", jint(cstats.spent))
+                        co.push("max", jint(cstats.maxPoints))
+                        co.push("nodesUnlocked", jint(cstats.nodesUnlocked))
+                        chars_prog.push(co.finish())
+                    }
+                    let tobj = std.json.object()
+                    tobj.push("subProfessionId", jint(sub_id))
+                    tobj.push("name", jtext(sname))
+                    tobj.push("treeCount", jint(ttrees.len().to_i64()))
+                    tobj.push("maxPoints", jint(max_pts))
+                    tobj.push("totalNodes", jint(total_nodes))
+                    tobj.push("characters", .List { items: move chars_prog })
+                    trees_json.push(tobj.finish())
+                }
+            }
+
+            let ptot = p_known + p_missing
+            total_known += p_known
+            total_missing += p_missing
+            let pobj = std.json.object()
+            pobj.push("id", jint(pid))
+            pobj.push("slug", jtext(pslug))
+            pobj.push("name", jtext(pname))
+            pobj.push("known", jint(p_known))
+            pobj.push("missing", jint(p_missing))
+            pobj.push("total", jint(ptot))
+            pobj.push("expansions", .List { items: move exps })
+            if trees_json.len() > 0 { pobj.push("traitTrees", .List { items: move trees_json }) }
+            if q.filter != "summary" { pobj.push("recipes", .List { items: move recipes_json }) }
+            prof_out.push(pobj.finish())
+        }
+    }
+    if prof_out.len() == 0 { fail .Empty }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("filter", jtext(q.filter))
+    out.push("known", jint(total_known))
+    out.push("missing", jint(total_missing))
+    out.push("total", jint(total_known + total_missing))
+    out.push("professions", .List { items: move prof_out })
+    out.finish()
+}
+
+fn professions_report(root: str, q: ProfessionQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, q.area, now)?
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    professions_eval_with_state(st, items_opt ?? Vec.new<ItemDef>(), q)?
+}

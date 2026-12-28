@@ -1,0 +1,663 @@
+namespace wowthing
+
+// Cross-referenced ownership evaluators for Journal, Vendors, Zone Maps,
+// Customizations, Housing Decor, and Active Regional World Quests.
+
+struct ViewQuery {
+    area: str
+    target: str = "summary"
+    filter: str = "missing"
+    completionist: bool = false
+    limit: u64 = 150
+}
+
+priv fn valid_view_filter(f: str) -> bool {
+    f == "summary" || f == "missing" || f == "owned" || f == "all"
+}
+
+priv fn journal_drop_status(st: AccountState, drop: std.json.Value, items: Vec<ItemDef>, completionist: bool) -> (i64, i64, Vec<std.json.Value>) {
+    let rtype = row_num(drop, 0)
+    let iid = row_num(drop, 1)
+    let owned: i64 = 0
+    let missing: i64 = 0
+    let variants = Vec.new<std.json.Value>()
+    let apps = element(drop, 6)
+    if apps is .List { items: alist } && alist.len() > 0 {
+        for a in 0..alist.len() {
+            let app = alist.get(a)
+            let aid = row_num(app, 0)
+            let mid = row_num(app, 1)
+            let status = reward_ownership_status(st, RewardCheck {
+                rewardType: rtype, id: iid, itemId: iid, appearanceId: aid, modifier: mid, completionist,
+            }, items)
+            if status == "owned" { owned += 1 }
+            else if status == "missing" { missing += 1 }
+            else { continue }
+            let v = std.json.object()
+            v.push("itemId", jint(iid))
+            v.push("name", jtext(item_name(items, iid)))
+            v.push("rewardType", jint(rtype))
+            v.push("appearanceId", jint(aid))
+            v.push("modifier", jint(mid))
+            v.push("difficulties", element(app, 2))
+            v.push("status", jtext(status))
+            variants.push(v.finish())
+        }
+    } else {
+        let status = reward_ownership_status(st, RewardCheck {
+            rewardType: rtype, id: iid, itemId: iid, completionist,
+        }, items)
+        if status == "owned" { owned = 1 }
+        else if status == "missing" { missing = 1 }
+        if status == "owned" || status == "missing" {
+            let v = std.json.object()
+            v.push("itemId", jint(iid))
+            v.push("name", jtext(item_name(items, iid)))
+            v.push("rewardType", jint(rtype))
+            v.push("status", jtext(status))
+            variants.push(v.finish())
+        }
+    }
+    (owned, missing, move variants)
+}
+
+fn journal_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ViewQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let comp = q.completionist || st.settings.completionistMode
+    let tiers = catalog_data(st.folder, "journal", "tiers")?
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+
+    let tiers_out = std.buf.new<std.json.Value>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+    let emitted: u64 = 0
+
+    if tiers is .List { items: tlist } {
+        for i in 0..tlist.len() {
+            let tier = tlist.get(i)
+            if !tier.is_object() { continue }
+            let tname = field_text(tier, "name")
+            let tslug = field_text(tier, "slug").lower()
+            let tier_match = want == "summary" || want == "all" || want.is_empty() || tslug == want || tname.lower().contains(want)
+            let inst_out = std.buf.new<std.json.Value>()
+            let t_owned: i64 = 0
+            let t_missing: i64 = 0
+            if jget(tier, "instances") is .List { items: ilist } {
+                for j in 0..ilist.len() {
+                    let inst = ilist.get(j)
+                    if !inst.is_object() { continue }
+                    let iid = number(inst, "id")
+                    let iname = field_text(inst, "name")
+                    let islug = field_text(inst, "slug").lower()
+                    if !tier_match && islug != want && "$iid" != want && !iname.lower().contains(want) { continue }
+                    let i_owned: i64 = 0
+                    let i_missing: i64 = 0
+                    let drops_out = std.buf.new<std.json.Value>()
+                    if jget(inst, "encountersRaw") is .List { items: encs } {
+                        for k in 0..encs.len() {
+                            let enc = encs.get(k)
+                            let bname = row_str(enc, 2)
+                            if element(enc, 3) is .List { items: groups } {
+                                for g in 0..groups.len() {
+                                    let grp = groups.get(g)
+                                    let gname = row_str(grp, 0)
+                                    if element(grp, 1) is .List { items: drops } {
+                                        for d in 0..drops.len() {
+                                            let (o, m, vars) = journal_drop_status(st, drops.get(d), items, comp)
+                                            i_owned += o
+                                            i_missing += m
+                                            if !summary_only && emitted < q.limit {
+                                                for vr in vars {
+                                                    let vst = field_text(vr, "status")
+                                                    if q.filter != "all" && vst != q.filter { continue }
+                                                    if emitted >= q.limit { break }
+                                                    let row = std.json.object()
+                                                    append_fields(mut row, vr, "")
+                                                    row.push("boss", jtext(bname))
+                                                    row.push("group", jtext(gname))
+                                                    drops_out.push(row.finish())
+                                                    emitted += 1
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    t_owned += i_owned
+                    t_missing += i_missing
+                    let locks = std.buf.new<std.json.Value>()
+                    for diff in [1i64, 2, 14, 15, 16, 17, 23] {
+                        if st.lockouts.lookup("$iid:$diff") is .Some((def, maxb)) {
+                            let l = std.json.object()
+                            l.push("difficulty", jint(diff))
+                            l.push("defeated", jint(def))
+                            l.push("maxBosses", jint(maxb))
+                            locks.push(l.finish())
+                        }
+                    }
+                    let iobj = std.json.object()
+                    iobj.push("id", jint(iid))
+                    iobj.push("slug", jtext(islug))
+                    iobj.push("name", jtext(iname))
+                    iobj.push("owned", jint(i_owned))
+                    iobj.push("missing", jint(i_missing))
+                    iobj.push("total", jint(i_owned + i_missing))
+                    if locks.len() > 0 { iobj.push("activeLockouts", .List { items: move locks }) }
+                    if !summary_only && drops_out.len() > 0 { iobj.push("loot", .List { items: move drops_out }) }
+                    inst_out.push(iobj.finish())
+                }
+            }
+            if inst_out.len() == 0 { continue }
+            grand_owned += t_owned
+            grand_missing += t_missing
+            let tobj = std.json.object()
+            tobj.push("id", jget(tier, "id"))
+            tobj.push("slug", jtext(tslug))
+            tobj.push("name", jtext(tname))
+            tobj.push("owned", jint(t_owned))
+            tobj.push("missing", jint(t_missing))
+            tobj.push("total", jint(t_owned + t_missing))
+            tobj.push("instances", .List { items: move inst_out })
+            tiers_out.push(tobj.finish())
+        }
+    }
+    if tiers_out.len() == 0 { fail .Empty }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("completionist", jbool(comp))
+    out.push("owned", jint(grand_owned))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("tiers", .List { items: move tiers_out })
+    out.finish()
+}
+
+fn journal_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, q.area, now)?
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    journal_eval_with_state(st, items_opt ?? Vec.new<ItemDef>(), q)?
+}
+
+priv fn costs_affordable(st: AccountState, costs: std.json.Value) -> bool {
+    let .List { items } = costs else { return true }
+    for i in 0..items.len() {
+        let pair = items.get(i)
+        let raw = element(pair, 0).as_i64() ?? -1
+        let amt = element(pair, 1).as_i64() ?? 0
+        if raw > 0 && raw <= 1000000 && amt > 0 {
+            if (st.currencies.get(raw) ?? 0) < amt { return false }
+        }
+    }
+    true
+}
+
+fn vendors_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let st = load_account_state(root, q.area, now)?
+    let comp = q.completionist || st.settings.completionistMode
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+    let db = SourceLookup { items: items.clone() }
+    for key in ["currencies", "mounts", "pets"] {
+        let r_opt: Option<std.json.Value> = try catalog_rows(st.folder, key)
+        if r_opt is .Some(rows) { load_rewards(mut db, rows, key) }
+    }
+    let vendors = catalog_data(st.folder, "manual", "rawSharedVendors")?
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+
+    let out_vendors = std.buf.new<std.json.Value>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+    let emitted: u64 = 0
+
+    if vendors is .List { items: vlist } {
+        for i in 0..vlist.len() {
+            let v = vlist.get(i)
+            if !v.is_array() || v.len() < 5 { continue }
+            let vid = row_num(v, 0)
+            let vname = row_str(v, 1)
+            if want != "summary" && want != "all" && !want.is_empty() && "$vid" != want && !vname.lower().contains(want) { continue }
+            let v_owned: i64 = 0
+            let v_missing: i64 = 0
+            let offers_out = std.buf.new<std.json.Value>()
+            if element(v, 4) is .List { items: sales } {
+                for j in 0..sales.len() {
+                    let sale = sales.get(j)
+                    let sid = row_num(sale, 0)
+                    let code = row_num(sale, 1)
+                    let app_id = if element(sale, 7) is .List { items: al } && al.len() > 0 { al.get(0).as_i64() ?? 0 } else { 0 }
+                    let status = reward_ownership_status(st, RewardCheck {
+                        rewardType: code, id: sid, itemId: sid, appearanceId: app_id, completionist: comp,
+                    }, items)
+                    if status == "owned" { v_owned += 1 }
+                    else if status == "missing" { v_missing += 1 }
+                    else { continue }
+                    if !summary_only && emitted < q.limit && (q.filter == "all" || status == q.filter) {
+                        let costs = element(sale, 5)
+                        let o = std.json.object()
+                        o.push("id", jint(sid))
+                        o.push("rewardType", jint(code))
+                        o.push("name", jtext(reward_name(db, code, sid)))
+                        o.push("status", jtext(status))
+                        o.push("affordable", jbool(costs_affordable(st, costs)))
+                        o.push("costs", prices(db, costs))
+                        offers_out.push(o.finish())
+                        emitted += 1
+                    }
+                }
+            }
+            grand_owned += v_owned
+            grand_missing += v_missing
+            if v_owned + v_missing == 0 { continue }
+            if summary_only && out_vendors.len() >= q.limit { continue }
+            if !summary_only && offers_out.len() == 0 && want != "$vid" { continue }
+            let vobj = std.json.object()
+            vobj.push("id", jint(vid))
+            vobj.push("name", jtext(vname))
+            vobj.push("owned", jint(v_owned))
+            vobj.push("missing", jint(v_missing))
+            vobj.push("total", jint(v_owned + v_missing))
+            if !summary_only { vobj.push("offers", .List { items: move offers_out }) }
+            out_vendors.push(vobj.finish())
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("owned", jint(grand_owned))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("vendors", .List { items: move out_vendors })
+    out.finish()
+}
+
+fn zones_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let st = load_account_state(root, q.area, now)?
+    let comp = q.completionist || st.settings.completionistMode
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+    let db = SourceLookup { items: items.clone() }
+    for key in ["mounts", "pets"] {
+        let r_opt: Option<std.json.Value> = try catalog_rows(st.folder, key)
+        if r_opt is .Some(rows) { load_rewards(mut db, rows, key) }
+    }
+    let expansions = catalog_data(st.folder, "manual", "rawZoneMapSets")?
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+
+    let zones_out = std.buf.new<std.json.Value>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+    let emitted: u64 = 0
+
+    if expansions is .List { items: exps } {
+        for i in 0..exps.len() {
+            let .List { items: zlist } = exps.get(i) else { continue }
+            for j in 0..zlist.len() {
+                let z = zlist.get(j)
+                if !z.is_array() || z.len() < 6 { continue }
+                let zname = row_str(z, 0)
+                let zslug = row_str(z, 1).lower()
+                if want != "summary" && want != "all" && !want.is_empty() && zslug != want && !zname.lower().contains(want) { continue }
+                let z_owned: i64 = 0
+                let z_missing: i64 = 0
+                let farms_out = std.buf.new<std.json.Value>()
+                if element(z, 5) is .List { items: farms } {
+                    for k in 0..farms.len() {
+                        let farm = farms.get(k)
+                        if !farm.is_array() || farm.len() < 8 { continue }
+                        let fname = row_str(farm, 4)
+                        let drops_out = std.buf.new<std.json.Value>()
+                        if element(farm, 7) is .List { items: drops } {
+                            for d in 0..drops.len() {
+                                let drop = drops.get(d)
+                                let did = row_num(drop, 0)
+                                let code = row_num(drop, 1)
+                                let status = reward_ownership_status(st, RewardCheck {
+                                    rewardType: code, id: did, itemId: did, completionist: comp,
+                                }, items)
+                                if status == "owned" { z_owned += 1 }
+                                else if status == "missing" { z_missing += 1 }
+                                else { continue }
+                                if !summary_only && emitted < q.limit && (q.filter == "all" || status == q.filter) {
+                                    let dobj = std.json.object()
+                                    dobj.push("id", jint(did))
+                                    dobj.push("rewardType", jint(code))
+                                    dobj.push("name", jtext(reward_name(db, code, did)))
+                                    dobj.push("status", jtext(status))
+                                    drops_out.push(dobj.finish())
+                                    emitted += 1
+                                }
+                            }
+                        }
+                        if !summary_only && drops_out.len() > 0 {
+                            let fobj = std.json.object()
+                            fobj.push("name", jtext(fname))
+                            fobj.push("location", element(farm, 5))
+                            fobj.push("drops", .List { items: move drops_out })
+                            farms_out.push(fobj.finish())
+                        }
+                    }
+                }
+                if z_owned + z_missing == 0 { continue }
+                grand_owned += z_owned
+                grand_missing += z_missing
+                if summary_only && zones_out.len() >= q.limit { continue }
+                let zobj = std.json.object()
+                zobj.push("slug", jtext(zslug))
+                zobj.push("name", jtext(zname))
+                zobj.push("map", element(z, 2))
+                zobj.push("owned", jint(z_owned))
+                zobj.push("missing", jint(z_missing))
+                zobj.push("total", jint(z_owned + z_missing))
+                if !summary_only && farms_out.len() > 0 { zobj.push("farms", .List { items: move farms_out }) }
+                zones_out.push(zobj.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("owned", jint(grand_owned))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("zones", .List { items: move zones_out })
+    out.finish()
+}
+
+fn customizations_eval_with_state(st: AccountState, items: Vec<ItemDef>, q: ViewQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let sections = catalog_data(st.folder, "manual", "rawCustomizationCategories")?
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+
+    let cats_out = std.buf.new<std.json.Value>()
+    let grand_owned: i64 = 0
+    let grand_missing: i64 = 0
+    let emitted: u64 = 0
+
+    if sections is .List { items: slist } {
+        for i in 0..slist.len() {
+            let .List { items: clist } = slist.get(i) else { continue }
+            for j in 0..clist.len() {
+                let cat = clist.get(j)
+                if !cat.is_array() || cat.len() < 3 { continue }
+                let cname = row_str(cat, 0)
+                let cslug = row_str(cat, 1).lower()
+                if want != "summary" && want != "all" && !want.is_empty() && cslug != want && !cname.lower().contains(want) { continue }
+                let c_owned: i64 = 0
+                let c_missing: i64 = 0
+                let entries_out = std.buf.new<std.json.Value>()
+                if element(cat, 2) is .List { items: groups } {
+                    for g in 0..groups.len() {
+                        let grp = groups.get(g)
+                        let gname = row_str(grp, 0)
+                        if element(grp, 1) is .List { items: opts } {
+                            for o in 0..opts.len() {
+                                let row = opts.get(o)
+                                if !row.is_array() || row.len() < 6 { continue }
+                                let iid = row_num(row, 0)
+                                let aid = row_num(row, 1)
+                                let qid = row_num(row, 2)
+                                let sid = row_num(row, 3)
+                                let label = row_str(row, 5)
+                                let owned = (qid > 0 && st.completedQuests.contains(qid))
+                                    || (aid > 0 && st.achievements.contains(aid))
+                                    || (sid > 0 && st.knownSpells.contains(sid))
+                                if owned { c_owned += 1 } else { c_missing += 1 }
+                                let status = if owned { "owned" } else { "missing" }
+                                if !summary_only && emitted < q.limit && (q.filter == "all" || status == q.filter) {
+                                    let e = std.json.object()
+                                    e.push("group", jtext(gname))
+                                    e.push("name", jtext(if !label.is_empty() { move label } else { item_name(items, iid) }))
+                                    if iid > 0 { e.push("itemId", jint(iid)) }
+                                    if qid > 0 { e.push("questId", jint(qid)) }
+                                    if aid > 0 { e.push("achievementId", jint(aid)) }
+                                    e.push("status", jtext(status))
+                                    entries_out.push(e.finish())
+                                    emitted += 1
+                                }
+                            }
+                        }
+                    }
+                }
+                if c_owned + c_missing == 0 { continue }
+                grand_owned += c_owned
+                grand_missing += c_missing
+                let cobj = std.json.object()
+                cobj.push("slug", jtext(cslug))
+                cobj.push("name", jtext(cname))
+                cobj.push("owned", jint(c_owned))
+                cobj.push("missing", jint(c_missing))
+                cobj.push("total", jint(c_owned + c_missing))
+                if !summary_only { cobj.push("entries", .List { items: move entries_out }) }
+                cats_out.push(cobj.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("owned", jint(grand_owned))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("categories", .List { items: move cats_out })
+    out.finish()
+}
+
+fn customizations_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, q.area, now)?
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    customizations_eval_with_state(st, items_opt ?? Vec.new<ItemDef>(), q)?
+}
+
+fn decor_eval_with_state(st: AccountState, q: ViewQuery) -> std.json.Value
+    needs { std.sys.Fs } fails { ImportError } {
+    if !valid_view_filter(q.filter) { fail .Invalid }
+    let raw_decor = catalog_data(st.folder, "static", "rawDecor")?
+    let want = q.target.trim().lower()
+    let summary_only = want == "summary" || want.is_empty() || q.filter == "summary"
+
+    let cats_out = std.buf.new<std.json.Value>()
+    let grand_owned: i64 = 0
+    let grand_placed: i64 = 0
+    let grand_missing: i64 = 0
+    let emitted: u64 = 0
+
+    if raw_decor is .List { items: clist } {
+        for i in 0..clist.len() {
+            let cat = clist.get(i)
+            if !cat.is_array() || cat.len() < 4 { continue }
+            let cslug = row_str(cat, 1).lower()
+            let cname = row_str(cat, 2)
+            let .List { items: subs } = element(cat, 3) else { continue }
+            if subs.len() == 0 { continue }
+            if want != "summary" && want != "all" && !want.is_empty() && cslug != want && !cname.lower().contains(want) { continue }
+            let c_owned: i64 = 0
+            let c_placed: i64 = 0
+            let c_missing: i64 = 0
+            let sub_out = std.buf.new<std.json.Value>()
+            let entries_out = std.buf.new<std.json.Value>()
+            for s in 0..subs.len() {
+                let sub = subs.get(s)
+                if !sub.is_array() || sub.len() < 4 { continue }
+                let sname = row_str(sub, 2)
+                let s_owned: i64 = 0
+                let s_missing: i64 = 0
+                if element(sub, 3) is .List { items: objs } {
+                    for o in 0..objs.len() {
+                        let obj = objs.get(o)
+                        if !obj.is_array() || obj.len() < 4 { continue }
+                        let did = row_num(obj, 0)
+                        let iid = row_num(obj, 2)
+                        let oname = row_str(obj, 3)
+                        let (av, pl) = st.decor.get(did) ?? (0, 0)
+                        let owned = av > 0 || pl > 0
+                        if owned { s_owned += 1 } else { s_missing += 1 }
+                        if pl > 0 { c_placed += 1 }
+                        let status = if owned { "owned" } else { "missing" }
+                        if !summary_only && emitted < q.limit && (q.filter == "all" || status == q.filter) {
+                            let e = std.json.object()
+                            e.push("decorId", jint(did))
+                            if iid > 0 { e.push("itemId", jint(iid)) }
+                            e.push("name", jtext(oname))
+                            e.push("subcategory", jtext(sname))
+                            e.push("available", jint(av))
+                            e.push("placed", jint(pl))
+                            e.push("status", jtext(status))
+                            entries_out.push(e.finish())
+                            emitted += 1
+                        }
+                    }
+                }
+                c_owned += s_owned
+                c_missing += s_missing
+                let sobj = std.json.object()
+                sobj.push("slug", element(sub, 1))
+                sobj.push("name", jtext(sname))
+                sobj.push("owned", jint(s_owned))
+                sobj.push("missing", jint(s_missing))
+                sobj.push("total", jint(s_owned + s_missing))
+                sub_out.push(sobj.finish())
+            }
+            grand_owned += c_owned
+            grand_placed += c_placed
+            grand_missing += c_missing
+            let cobj = std.json.object()
+            cobj.push("id", element(cat, 0))
+            cobj.push("slug", jtext(cslug))
+            cobj.push("name", jtext(cname))
+            cobj.push("owned", jint(c_owned))
+            cobj.push("placed", jint(c_placed))
+            cobj.push("missing", jint(c_missing))
+            cobj.push("total", jint(c_owned + c_missing))
+            cobj.push("subcategories", .List { items: move sub_out })
+            if !summary_only { cobj.push("entries", .List { items: move entries_out }) }
+            cats_out.push(cobj.finish())
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(q.area))
+    out.push("locale", jtext(st.locale))
+    out.push("decorScanned", jbool(!st.decor.is_empty()))
+    out.push("owned", jint(grand_owned))
+    out.push("placed", jint(grand_placed))
+    out.push("missing", jint(grand_missing))
+    out.push("total", jint(grand_owned + grand_missing))
+    out.push("categories", .List { items: move cats_out })
+    out.finish()
+}
+
+fn decor_eval_report(root: str, q: ViewQuery, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, q.area, now)?
+    decor_eval_with_state(st, q)?
+}
+
+fn world_quests_eval_report(root: str, area: str, zone_filter: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
+    let st = load_account_state(root, area, now)?
+    let world = world_cache(root, area, true)?
+    let dyn_doc = jget(world, "dynamicPayload")
+    if !dyn_doc.is_object() { fail .Empty }
+    let items_opt: Option<Vec<ItemDef>> = try catalog_items(st.folder)
+    let items = items_opt ?? Vec.new<ItemDef>()
+    let quest_names = Map.new<i64, str>()
+    let qrows_opt: Option<std.json.Value> = try catalog_rows(st.folder, "quests")
+    if qrows_opt is .Some(qr) && qr is .List { items: qlist } {
+        for i in 0..qlist.len() {
+            let r = qlist.get(i)
+            let qid = number(r, "id")
+            let qn = field_text(r, "name")
+            if qid > 0 && !qn.is_empty() { quest_names.insert(qid, move qn) }
+        }
+    }
+    let currencies = Map.new<i64, str>()
+    let crows_opt: Option<std.json.Value> = try catalog_rows(st.folder, "currencies")
+    if crows_opt is .Some(cr) && cr is .List { items: clist } {
+        for i in 0..clist.len() {
+            let r = clist.get(i)
+            let cid = number(r, "id")
+            if cid > 0 { currencies.insert(cid, field_text(r, "name")) }
+        }
+    }
+
+    let only_missing = zone_filter == "missing"
+    let want_zone = if zone_filter == "all" || zone_filter == "missing" { "" } else { zone_filter.trim() }
+    let wqs_out = std.buf.new<std.json.Value>()
+    let total_wqs: i64 = 0
+    let missing_reward_wqs: i64 = 0
+
+    if jget(dyn_doc, "worldQuests") is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let zone_id = keys.get(i)
+            if !want_zone.is_empty() && zone_id != want_zone { continue }
+            let .List { items: qlist } = values.get(i) else { continue }
+            for j in 0..qlist.len() {
+                let entry = qlist.get(j)
+                let qid = row_num(entry, 0)
+                let raw_json = row_str(entry, 1)
+                if qid <= 0 { continue }
+                total_wqs += 1
+                let detail_opt: Option<std.json.Value> = try std.json.Value.parse(raw_json)
+                let detail = detail_opt ?? .Null
+                let rewards_out = std.buf.new<std.json.Value>()
+                let has_missing_reward = false
+                if jget(detail, "rewards") is .Object { keys: rkeys, .. } {
+                    for r in 0..rkeys.len() {
+                        let parts = rkeys.get(r).split("-")
+                        if parts.len() < 3 { continue }
+                        let rtype = literal(parts[0])
+                        let rid = literal(parts[1])
+                        let qty = literal(parts[2])
+                        let rname = if rtype == 11 {
+                            if rid == 0 { "Gold" } else { currencies.get(rid) ?? "Currency #$rid" }
+                        } else if rid > 0 { item_name(items, rid) } else { "" }
+                        let status = if rtype == 11 { "currency" }
+                            else { reward_ownership_status(st, RewardCheck { rewardType: rtype, id: rid, itemId: rid }, items) }
+                        if status == "missing" { has_missing_reward = true }
+                        let ro = std.json.object()
+                        ro.push("type", jint(rtype))
+                        ro.push("id", jint(rid))
+                        ro.push("quantity", jint(qty))
+                        if !rname.is_empty() { ro.push("name", jtext(rname)) }
+                        ro.push("status", jtext(status))
+                        rewards_out.push(ro.finish())
+                    }
+                }
+                if has_missing_reward { missing_reward_wqs += 1 }
+                if only_missing && !has_missing_reward { continue }
+                if wqs_out.len() >= 200 { continue }
+                let wq = std.json.object()
+                wq.push("zoneId", jint(literal(zone_id)))
+                wq.push("questId", jint(qid))
+                wq.push("name", jtext(quest_names.get(qid) ?? "Quest #$qid"))
+                wq.push("completedAccountWide", jbool(st.completedQuests.contains(qid)))
+                wq.push("hasMissingReward", jbool(has_missing_reward))
+                wq.push("rewards", .List { items: move rewards_out })
+                wqs_out.push(wq.finish())
+            }
+        }
+    }
+    let out = std.json.object()
+    out.push("region", jtext(area))
+    out.push("locale", jtext(st.locale))
+    out.push("syncedAt", jget(world, "syncedAt"))
+    out.push("totalWorldQuests", jint(total_wqs))
+    out.push("withMissingRewards", jint(missing_reward_wqs))
+    out.push("delves", jget(dyn_doc, "delves"))
+    out.push("worldQuests", .List { items: move wqs_out })
+    out.finish()
+}
