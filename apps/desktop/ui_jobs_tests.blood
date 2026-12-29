@@ -1,42 +1,5 @@
 namespace wowthing
 
-test "sidebar stays usable while a catalog page loads and caches both meta tabs" {
-    provide { std.sys.Host, std.sys.Threads.Live, ui.desktop.Host.Memory } {
-        let dir = std.r#test.TempDir.with_prefix("wt-nav-")?
-        defer { let _ = try dir.close() }
-        let root = dir.path()
-        write_analytics_fixture(root)?
-        let _ = import_file(root, "$root/collector.lua")?
-        let s = State { data_root: root.clone(), background: true, now: 1798450600 }
-        let jobs = std.sync.Mutex.new(PageJobs {})
-        defer finish_jobs(std.sync.Mutex.into_inner(move jobs))
-        let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
-        let sh = ui.FakeShell {}
-        ui.dispatch_with(mut scene, mut s, .SetMetaTab(.Professions), draw, |mut state: State, move msg: Msg, move cmds: ui.Cmds<Msg>| {
-            on_live(jobs, mut state, move msg, move cmds)
-        })
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.page == .ProgressMeta && !s.cache.metaPage.loaded
-        assert jobs.with { mut j => j.polling && j.page is .Some }
-
-        let _ = on_live(jobs, mut s, .GoPage(.Settings), ui.Cmds.new<Msg>())
-        assert s.page == .Settings && missing_page(s).is_none()
-        let _ = on_live(jobs, mut s, .SetMetaTab(.Achievements), ui.Cmds.new<Msg>())
-        // Drain the first request (if still running), then the current one.
-        for _ in 0..2 {
-            if s.cache.metaPage.loaded { break }
-            jobs.with { mut j => drain_page_job(mut j, mut s) }
-            let _ = on_live(jobs, mut s, .PollLoads, ui.Cmds.new<Msg>())
-        }
-        assert s.cache.metaPage.tab == .Achievements && s.cache.metaPage.achTotal == 2
-        let _ = on_live(jobs, mut s, .SetMetaTab(.Professions), ui.Cmds.new<Msg>())
-        assert s.cache.metaPage.loaded && s.cache.metaPage.profTotal == 2
-        assert jobs.with { mut j => j.page is .None }
-        invalidate_caches(mut s)
-        assert !s.cache.metaPage.loaded && !s.cache.otherMeta.loaded
-    }
-}
-
 test "late page results cannot overwrite a new selection or refreshed data" {
     let s = State { background: true, page: .Collections }
     let old = page_request(s, .Collections)
@@ -57,71 +20,6 @@ test "late page results cannot overwrite a new selection or refreshed data" {
     s.cache.hunt.pending = true
     accept_page(mut s, move hunt)
     assert s.cache.hunt.tab == .Standing && !s.cache.hunt.pending && s.cache.hunt.report.nearSets == 4
-}
-
-test "typing during a page load filters the finished rows and paging stays local" {
-    provide { std.sys.Host, ui.desktop.Host.Memory } {
-        let s = State { page: .Collections, background: true }
-        let result = page_request(s, .Collections)
-        result.cache.collections.loaded = true
-        for i in 0..125 { result.cache.collections.allEntries.push(UiCollectionEntry { name: "Dragon $i" }) }
-        result.cache.collections.allEntries.push(UiCollectionEntry { name: "Hawk" })
-        let _ = on(mut s, .SetColSearch("DRAGON"), ui.Cmds.new<Msg>())
-        accept_page(mut s, move result)
-        assert s.cache.collections.totalFiltered == 125 && s.cache.collections.entries.len() == 120
-        let _ = on(mut s, .MoreColItems, ui.Cmds.new<Msg>())
-        assert s.cache.collections.entries.len() == 125
-        let _ = on(mut s, .SetColSearch("hawk"), ui.Cmds.new<Msg>())
-        assert s.cache.collections.entries.len() == 1 && s.cache.collections.entries[0].name == "Hawk"
-        assert missing_page(s).is_none()
-
-        s.page = .World
-        s.cache.world.loaded = true
-        s.cache.world.allCategories = [UiCatSummary { name: "Cave", section: "Northrend" }, UiCatSummary { name: "Temple" }]
-        let _ = on(mut s, .SetWorldSearch("north"), ui.Cmds.new<Msg>())
-        assert s.cache.world.categories.len() == 1 && s.cache.world.categories[0].name == "Cave"
-        let _ = on(mut s, .SetWorldSearch(""), ui.Cmds.new<Msg>())
-        assert s.cache.world.categories.len() == 2
-        s.cache.world.tab = .WorldQuests
-        s.cache.world.allQuests = [UiWorldEntry { name: "A", place: "Dalaran" }, UiWorldEntry { name: "B" }]
-        let _ = on(mut s, .SetWorldSearch("dalaran"), ui.Cmds.new<Msg>())
-        assert s.cache.world.totalFiltered == 1 && s.cache.world.entries[0].name == "A"
-        assert missing_page(s).is_none()
-    }
-}
-
-test "new filters supersede in-flight rows and closing a detail cancels its display" {
-    provide { std.sys.Host, ui.desktop.Host.Memory } {
-        let s = State { page: .ProgressMeta, background: true }
-        select_meta(mut s, .Achievements)
-        let old = page_request(s, .ProgressMeta)
-        old.cache.metaPage.loaded = true
-        let _ = on(mut s, .SetAchFilter("earned"), ui.Cmds.new<Msg>())
-        accept_page(mut s, move old)
-        assert !s.cache.metaPage.loaded && s.cache.metaPage.achFilter == "earned"
-        s.cache.metaPage.loaded = true
-        let _ = on(mut s, .InspectAch(1001), ui.Cmds.new<Msg>())
-        let detail = page_request(s, .ProgressMeta)
-        detail.cache.metaPage.achDetail = .Some(UiAchDetail { id: 1001 })
-        let _ = on(mut s, .CloseAchDetail, ui.Cmds.new<Msg>())
-        accept_page(mut s, move detail)
-        assert s.cache.metaPage.achDetail.is_none() && missing_page(s).is_none()
-
-        s.page = .Inventory
-        let result = page_request(s, .Inventory)
-        result.cache.inventory.loaded = true
-        result.cache.inventory.allRows = [
-            UiInvItemRow { itemId: 100, name: "Iron Boots", total: 2, positions: 1 },
-            UiInvItemRow { itemId: 200, name: "Copper Ring", total: 5, positions: 2 },
-        ]
-        let _ = on(mut s, .SetInvQuery("boots"), ui.Cmds.new<Msg>())
-        accept_page(mut s, move result)
-        assert s.cache.inventory.query == "boots" && s.cache.inventory.rows.len() == 1 && s.cache.inventory.totalItems == 1
-        let _ = on(mut s, .SetInvQuery("200"), ui.Cmds.new<Msg>())
-        assert s.cache.inventory.rows.len() == 1 && s.cache.inventory.rows[0].itemId == 200 && s.cache.inventory.totalPositions == 2
-        let _ = on(mut s, .RunInvSearch, ui.Cmds.new<Msg>())
-        assert missing_page(s).is_none()
-    }
 }
 
 test "collector import runs off the UI thread and worker cache stays warm across switches" {

@@ -32,79 +32,172 @@ jobs:
           persist-credentials: false
           sparse-checkout: apps/desktop
 
+      - name: Detect Linux runner image version
+        if: runner.os == 'Linux' && matrix.task == 'package'
+        id: linux-env
+        run: echo "image=${ImageVersion:-ubuntu-24.04}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Linux package toolchain and native UI libraries
+        if: runner.os == 'Linux' && matrix.task == 'package'
+        id: linux-pkg-cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/toolchain
+            ${{ runner.temp }}/wgpu
+            ${{ runner.temp }}/apt-debs
+          key: linux-pkg-deps-v1-${{ steps.linux-env.outputs.image }}-0.0.25-29.0.1.1
+
       - name: Install Linux toolchain and native UI libraries
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz &
-          blood_pid=$!
           if [ "${{ matrix.task }}" = "package" ]; then
-            curl -fsSL https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip -o wgpu.zip &
-            wgpu_pid=$!
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends clang-19 lld-19 libwayland-dev libxcb1-dev libxcb-randr0-dev \
-              libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
-              libvulkan1 mesa-vulkan-drivers fonts-dejavu-core patchelf
+            if [ -x "$RUNNER_TEMP/toolchain/blood" ] && [ -f "$RUNNER_TEMP/wgpu/lib/libwgpu_native.so" ] && compgen -G "$RUNNER_TEMP/apt-debs/*.deb" >/dev/null; then
+              sudo dpkg --force-unsafe-io --skip-same-version -i "$RUNNER_TEMP/apt-debs"/*.deb || {
+                sudo apt-get update -qq
+                sudo apt-get install -f -y --no-install-recommends -o Dpkg::Options::="--force-unsafe-io"
+              }
+            else
+              curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz &
+              blood_pid=$!
+              curl -fsSL https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip -o wgpu.zip &
+              wgpu_pid=$!
+              mkdir -p "$RUNNER_TEMP/apt-debs/partial"
+              if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+                mkdir -p "$RUNNER_TEMP/apt-sources"
+                cp /etc/apt/sources.list.d/ubuntu.sources "$RUNNER_TEMP/apt-sources/"
+                sudo apt-get update -qq -o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="$RUNNER_TEMP/apt-sources" -o APT::Get::List-Cleanup=0
+              else
+                sudo apt-get update -qq
+              fi
+              sudo apt-get install -y --no-install-recommends \
+                -o Dir::Cache::Archives="$RUNNER_TEMP/apt-debs" \
+                -o APT::Keep-Downloaded-Packages=true \
+                -o Dpkg::Options::="--force-unsafe-io" \
+                clang-19 lld-19 libwayland-dev libxcb1-dev libxcb-randr0-dev \
+                libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+                libvulkan1 mesa-vulkan-drivers fonts-dejavu-core
+              sudo rm -rf "$RUNNER_TEMP/apt-debs/lock" "$RUNNER_TEMP/apt-debs/partial"
+              wait "$blood_pid"
+              echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz" | sha256sum -c -
+              mkdir -p toolchain
+              tar -xzf blood.tar.gz -C toolchain
+              rm -f blood.tar.gz
+              wait "$wgpu_pid"
+              echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu.zip" | sha256sum -c -
+              mkdir -p "$RUNNER_TEMP/wgpu"
+              unzip -q wgpu.zip 'include/*' 'lib/libwgpu_native.so' -d "$RUNNER_TEMP/wgpu"
+              rm -f wgpu.zip
+            fi
+            sudo cp -a "$RUNNER_TEMP/wgpu/include" "$RUNNER_TEMP/wgpu/lib" /usr/local/
+            sudo ldconfig
+            echo "BLOOD_CC=clang-19" >> "$GITHUB_ENV"
           else
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends clang-19 lld-19
+            curl -fsSL https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz
+            echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz" | sha256sum -c -
+            mkdir -p toolchain
+            tar -xzf blood.tar.gz -C toolchain
+            rm -f blood.tar.gz
+            if ! command -v ld.lld >/dev/null 2>&1; then
+              if [ -x /usr/bin/ld.lld-18 ]; then
+                ln -sf /usr/bin/ld.lld-18 "$RUNNER_TEMP/toolchain/ld.lld"
+              else
+                sudo apt-get update -qq
+                sudo apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-unsafe-io" lld
+              fi
+            fi
+            echo "BLOOD_CC=$(command -v clang)" >> "$GITHUB_ENV"
           fi
-          wait "$blood_pid"
-          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz" | sha256sum -c -
-          mkdir toolchain
-          tar -xzf blood.tar.gz -C toolchain
           echo "$RUNNER_TEMP/toolchain" >> "$GITHUB_PATH"
           mkdir -m 700 -p "$RUNNER_TEMP/blood-cache" "$RUNNER_TEMP/blood-db"
           echo "BLOOD_CACHE_DIR=$RUNNER_TEMP/blood-cache" >> "$GITHUB_ENV"
           echo "BLOOD_DB=$RUNNER_TEMP/blood-db" >> "$GITHUB_ENV"
-          echo "BLOOD_CC=clang-19" >> "$GITHUB_ENV"
-          if [ "${{ matrix.task }}" = "package" ]; then
-            wait "$wgpu_pid"
-            echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu.zip" | sha256sum -c -
-            sudo unzip -q wgpu.zip 'include/*' 'lib/libwgpu_native.so' -d /usr/local
-            sudo ldconfig
-          fi
 
       - name: Set up MSVC
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Restore Windows Blood toolchain and pinned SDK
+        if: runner.os == 'Windows'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/toolchain
+            ${{ runner.temp }}/wt-stage/pkg
+            ${{ runner.temp }}/wt-stage/.sdk-revision
+          key: blood-win-sdk-v1-0.0.25-${{ hashFiles('apps/desktop/package.lock') }}
+
       - name: Install Windows toolchain
         if: runner.os == 'Windows'
         run: |
           Set-Location $env:RUNNER_TEMP
-          Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip' -OutFile blood.zip
-          if ((Get-FileHash blood.zip).Hash -ne '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914') { throw 'Checksum mismatch' }
-          Expand-Archive blood.zip -DestinationPath toolchain
+          if (-not (Test-Path -LiteralPath "$env:RUNNER_TEMP\toolchain\bin\blood.exe")) {
+            Invoke-WebRequest 'https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip' -OutFile blood.zip
+            if ((Get-FileHash blood.zip).Hash -ne '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914') { throw 'Checksum mismatch' }
+            New-Item -ItemType Directory -Force toolchain | Out-Null
+            & "$env:SystemRoot\System32\tar.exe" -xf blood.zip -C toolchain
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to unpack Blood toolchain' }
+            Remove-Item -LiteralPath blood.zip -Force
+          }
           "$env:RUNNER_TEMP\toolchain\bin" >> $env:GITHUB_PATH
           "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
           "BLOOD_CACHE_DIR=$env:RUNNER_TEMP\blood-cache" >> $env:GITHUB_ENV
           "BLOOD_DB=$env:RUNNER_TEMP\blood-db" >> $env:GITHUB_ENV
+          if (Test-Path -LiteralPath "$env:RUNNER_TEMP\toolchain\share\blood\std-store") {
+            "BLOOD_STD_STORE=$env:RUNNER_TEMP\toolchain\share\blood\std-store" >> $env:GITHUB_ENV
+          }
           "BLOOD_CC=C:\Program Files\LLVM\bin\clang.exe" >> $env:GITHUB_ENV
           git config --global core.autocrlf false
 
       # Reuse Blood's content-addressed object cache, fetched packages, and
-      # incremental workspace store across commits. Blood validates full input
-      # hashes before reusing cached compilation units.
-      - name: Restore Blood compiler cache and incremental store
+      # incremental workspace store across commits. Package jobs key only on
+      # non-test sources so test-only edits get an exact cache hit with no upload.
+      - name: Restore Blood compiler cache and incremental store (package)
+        if: matrix.task == 'package'
         uses: actions/cache@v5
         with:
           path: |
             ${{ runner.temp }}/blood-cache/objs
+            ${{ runner.temp }}/blood-cache/plan.key
+            ${{ runner.temp }}/blood-cache/toolchain/derived
+            ${{ runner.temp }}/blood-cache/toolchain/k2-cc
             ${{ runner.temp }}/blood-cache/toolchain/std-archive
             ${{ runner.temp }}/blood-cache/v1/pkgs
             ${{ runner.temp }}/blood-db/k2
             ${{ runner.temp }}/blood-db/k2-cache
             ${{ runner.temp }}/blood-db/k2-objects
-          key: blood-db-v2-${{ matrix.os }}-${{ matrix.task }}-${{ hashFiles('.github/workflows/desktop.yml', 'apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-${{ github.sha }}
+          key: blood-db-v5-${{ matrix.os }}-package-0.0.25-${{ hashFiles('apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-${{ hashFiles('apps/desktop/*.blood', '!apps/desktop/*_tests.blood') }}
           restore-keys: |
-            blood-db-v2-${{ matrix.os }}-${{ matrix.task }}-${{ hashFiles('.github/workflows/desktop.yml', 'apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-
+            blood-db-v5-${{ matrix.os }}-package-0.0.25-${{ hashFiles('apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-
+
+      - name: Restore Blood compiler cache and incremental store (test)
+        if: matrix.task == 'test'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/blood-cache/objs
+            ${{ runner.temp }}/blood-cache/plan.key
+            ${{ runner.temp }}/blood-cache/toolchain/derived
+            ${{ runner.temp }}/blood-cache/toolchain/k2-cc
+            ${{ runner.temp }}/blood-cache/toolchain/std-archive
+            ${{ runner.temp }}/blood-cache/v1/pkgs
+            ${{ runner.temp }}/blood-db/ffi-symbols
+            ${{ runner.temp }}/blood-db/k2
+            ${{ runner.temp }}/blood-db/k2-cache
+            ${{ runner.temp }}/blood-db/k2-objects
+            ${{ runner.temp }}/blood-db/k2-staged-checkout
+            ${{ runner.temp }}/blood-db/k2-tests
+          key: blood-db-v5-${{ matrix.os }}-test-0.0.25-${{ hashFiles('apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-${{ hashFiles('apps/desktop/*.blood') }}
+          restore-keys: |
+            blood-db-v5-${{ matrix.os }}-test-0.0.25-${{ hashFiles('apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-
 
       - name: Ensure Blood cache permissions on Linux
         if: runner.os == 'Linux'
         run: |
           mkdir -m 700 -p "$BLOOD_CACHE_DIR" "$BLOOD_DB"
-          chmod go-w "$BLOOD_CACHE_DIR" "$BLOOD_DB"
+          chmod -R go-w "$BLOOD_CACHE_DIR" "$BLOOD_DB"
 
       - run: blood --version
       - run: blood pkg fetch
@@ -274,7 +367,7 @@ jobs:
           XDG_DATA_HOME="$small_work" dist/wowthing --page dashboard --size 900x600 --headless-render "$RUNNER_TEMP/small.png" --frames 2
           test -s "$RUNNER_TEMP/small.png"
           wait "$render_pid"
-          tar -C dist -czf wowthing-linux-x64.tar.gz .
+          tar -C dist -I 'gzip -1' -cf wowthing-linux-x64.tar.gz .
       - uses: actions/upload-artifact@v6
         if: matrix.task == 'package'
         with:

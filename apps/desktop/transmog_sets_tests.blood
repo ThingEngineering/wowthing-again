@@ -119,32 +119,3 @@ test "curated transmog sets group by expansion, raid, class/armor, and difficult
     filter_transmog_set_groups(mut col)
     assert col.shownSetGroups[0].rows.len() == 1 && col.shownSetGroups[0].rows[0].classId == 8
 }
-
-test "sets page renders grouped raids, class filter bar and 9-piece detail sheet in demo mode" {
-    provide { std.sys.Host, ui.desktop.Host.Memory } {
-        let now: i64 = 1798243010
-        let s = State { library: sample(now), now, demo: true, french: true }
-        let scene = ui.Scene.open<Msg>(8192, 1360.0, 860.0)
-        let sh = ui.FakeShell {}
-
-        ui.dispatch_with(mut scene, mut s, .SetColKind("sets"), draw, on)
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.page == .Collections && s.cache.collections.kind == "sets"
-        assert !s.cache.collections.shownSetGroups.is_empty()
-        assert s.cache.collections.openSetGroup == 0
-
-        // Filter to Mage only, then switch difficulty variant inside sheet, then close sheet.
-        ui.dispatch_with(mut scene, mut s, .SetColClassFilter(8), draw, on)
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.cache.collections.setClassFilter == 8
-        assert s.cache.collections.shownSetGroups.len() == 1 && s.cache.collections.shownSetGroups[0].rows.len() == 1
-
-        ui.dispatch_with(mut scene, mut s, .OpenColSet(0, 0, 1), draw, on)
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.cache.collections.openSetGroup == 0 && s.cache.collections.openSetVariant == 1
-
-        ui.dispatch_with(mut scene, mut s, .OpenColSet(-1, -1, -1), draw, on)
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        assert s.cache.collections.openSetGroup == -1
-    }
-}

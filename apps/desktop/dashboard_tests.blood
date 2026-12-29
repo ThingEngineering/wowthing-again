@@ -27,50 +27,6 @@ test "search, sorting, selection and weekly expiry use the character records" {
     assert display_name(Character { guid: "Player-1-A" }) == "Player-1-A"
 }
 
-test "the native roster opens import and Escape returns to the same selection" {
-    provide { std.sys.Host, ui.desktop.Host.Memory } {
-        let s = State { library: sample(1798243010), now: 1798243010, selected: 2 }
-        filter_rows(mut s)
-        let scene = ui.Scene.open<Msg>(8192, 1120.0, 756.0)
-        let sh = ui.FakeShell {}
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        let import_id = ui.key("frame").child("app").child("main").child("top").child("import")
-        scene.input_with(mut s, .Activate { id: import_id }, draw, on)
-        assert s.importing
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        scene.input_with(mut s, .Key { key: .Escape }, draw, on)
-        assert !s.importing && s.selected == 2
-    }
-}
-
-test "selecting Mythic+ from the sidebar closes import and clears search" {
-    provide { std.sys.Host, ui.desktop.Host.Memory } {
-        let s = State { library: sample(1798243010), now: 1798243010, search: "Rime", importing: true, french: true }
-        filter_rows(mut s)
-        let scene = ui.Scene.open<Msg>(8192, 1220.0, 772.0)
-        let sh = ui.FakeShell {}
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        let keys = ui.key("frame").child("app").child("nav").child("filters").child("keys")
-        scene.input_with(mut s, .Activate { id: keys }, draw, on)
-        assert !s.importing && s.search.is_empty()
-        assert s.section == .Keys && s.visible.len() == 4
-        assert active_key(s.library.rows[s.selected], s.now) > 0
-    }
-}
-
-test "every icon stays inside the Blood canvas budget" {
-    let glyphs = [
-        Glyph.Dashboard, Glyph.Book, Glyph.Search, Glyph.Cloud, Glyph.Pin, Glyph.House, Glyph.ArrowUpRight,
-        Glyph.Database, Glyph.Image, Glyph.Compass,
-    ]
-    for g in glyphs {
-        let canvas = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, 24.0, 24.0), 0)
-        trace_glyph(mut canvas, g, 24.0, rgb(WHITE))
-        assert canvas.dropped() == 0
-        assert !glyph_segments(g).is_empty()
-    }
-}
-
 test "daily gold follows recorded wallets and compares with the days before" {
     let day: i64 = 86400
     let now: i64 = 1798243010

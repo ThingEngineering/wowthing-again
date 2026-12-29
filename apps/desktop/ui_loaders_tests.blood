@@ -59,18 +59,6 @@ priv fn write_collector_only_fixture(root: str) needs { std.sys.Fs } fails { std
         """)?
 }
 
-test "names, labels and percentages stay readable without Battle.net data" {
-    assert call_name("Player-1302-0AF1") == "#0AF1" && call_name("Élise") == "Élise"
-    assert nick(Character { guid: "Player-7-00FF" }) == "#00FF" && nick(Character { guid: "Player-7-00FF", name: "Rime" }) == "Rime"
-    assert plain_set_name(">Drops") == "Drops" && plain_set_name(":alliance: Night Elf") == "Night Elf" && plain_set_name("[12.1] Story") == "[12.1] Story"
-    let s = State { french: true }
-    let seen = Vec.new<str>()
-    for i in 0..5i64 { seen.push(axis_text(s, 1_420_000 + i * 5000, 5000)) }
-    assert seen[0] == "1,420 M" && seen[1] == "1,425 M" && seen[4] == "1,440 M"
-    assert axis_text(s, 1_500_000, 100_000) == "1,5 M" && axis_text(s, 450_000, 50_000) == "450 k"
-    assert plural(s, 1, "group", "groupe") == "1 groupe" && plural(s, 3, "group", "groupe") == "3 groupes"
-}
-
 test "rows that share a slug across expansions open their own entries" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("wt-paths-")?

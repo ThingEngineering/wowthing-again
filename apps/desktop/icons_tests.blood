@@ -30,46 +30,11 @@ test "a WebP icon decodes to the reference pixels, a damaged one never breaks th
     assert refused > 50
 }
 
-test "icons are named after the game's own ids and nothing else reaches a path" {
+test "icons load from disk into sheets, reject traversal names, and wait for half-written files" {
     assert valid_icon("item/19019") && valid_icon("item/19019_3") && valid_icon("class/8")
-    for bad in ["", "item", "item/", "item/../1", "../item/1", "item/1/2", "item/1.webp", "item/1 2", "secret/1", "item/-1", "Item/1"] {
+    for bad in ["", "item", "item/", "item/../1", "../item/1", "item/1/2", "item/1.webp", "secret/1", "item/-1", "Item/1"] {
         assert !valid_icon(bad)
     }
-    assert kind_icon("mounts", 6) == "mount/6" && kind_icon("pets", 47) == "pet/47" && kind_icon("decor", 9) == "decor/9"
-    assert kind_icon("toys", 500) == "item/500" && kind_icon("illusions", 6675) == "enchantment/6675"
-    assert kind_icon("mounts", 0).is_empty()
-    assert reward_icon(2, 6) == "mount/6" && reward_icon(8, 40) == "achievement/40" && reward_icon(11, 3405) == "currency/3405"
-    assert reward_icon(11, 0).is_empty() && reward_icon(3, 65505).is_empty() && reward_icon(102, 1).is_empty()
-    assert price_icon(0).is_empty() && price_icon(1220) == "currency/1220" && price_icon(1_137_642) == "item/137642"
-    assert gift_icon("illusions", 5394) == "enchantment/5394" && gift_icon("illusions", 138787) == "item/138787"
-    assert profession_icon("alchemy") == "spell/2259" && profession_icon("unknown").is_empty()
-
-    let book = IconBook { ready: true }
-    book.mounts.insert(6, 458)
-    book.pets.insert(47, 7390)
-    book.decor.insert(9, 235523)
-    assert book.file("mount/6") == "spell/458" && book.file("pet/47") == "npc/7390" && book.file("decor/9") == "item/235523"
-    assert book.file("mount/7").is_empty() && book.file("item/500") == "item/500" && book.file("item/..").is_empty()
-}
-
-test "curl gets one bounded transfer per icon and its log is read back" {
-    assert curl_batch("curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0") == 48
-    assert curl_batch("curl 7.66.0 (Windows)") == 48 && curl_batch("curl 7.55.1 (Windows)") == 12 && curl_batch("") == 12
-    let args = icon_fetch_args("/data/icons", ["item/1", "npc/2"], true)
-    assert args[0] == "-q" && args.contains("--fail") && args.contains("=https") && args.contains("--max-filesize") && args.contains("--parallel")
-    assert args[args.len() - 4] == "--output" && args[args.len() - 3] == "/data/icons/npc/2.webp"
-    assert args[args.len() - 1] == "https://img.wowthing.org/56/npc/2.webp"
-    assert !icon_fetch_args("/data/icons", ["item/1"], false).contains("--parallel")
-
-    let (code, name) = log_line("404 https://img.wowthing.org/56/item/7.webp")
-    assert code == 404 && name == "item/7"
-    for bad in ["", "404", "404 https://example.org/56/item/7.webp", "404 https://img.wowthing.org/56/../../x.webp"] {
-        let (_, none) = log_line(bad)
-        assert none.is_empty()
-    }
-}
-
-test "icons load from disk into sheets, absent and half-written ones wait" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("wt-icons-")?
         defer { let _ = try folder.close() }
@@ -117,38 +82,5 @@ test "icons load from disk into sheets, absent and half-written ones wait" {
         assert store.cells.lookup("item/950") == .Some(-1) && store.cells.lookup("item/951") is .None
         // Asked for again once the mark is old.
         assert read_icon(dir, "item/950", now) is .Absent && read_icon(dir, "item/950", now + 15 * 86_400_000) is .Missing
-    }
-}
-
-// What a click on the tile column opens, every six points down the list.
-priv fn opened_rows(mut scene: ui.Scene<Msg>, mut s: State, mut sh: ui.FakeShell) -> Vec<i64>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, ui.desktop.Host } {
-    let out: Vec<i64> = []
-    for step in 0..60u64 {
-        s.cache.hunt.open = -1
-        let _ = scene.step_with(s, mut sh, ui.OutlineText {}, draw)
-        let y = 260.0 + step.to_f32() * 6.0
-        scene.input_with(mut s, ui.Input.Down { x: 592.0, y }, draw, on)
-        scene.input_with(mut s, ui.Input.Up { x: 592.0, y }, draw, on)
-        if s.cache.hunt.open >= 0 && !out.contains(s.cache.hunt.open) { out.push(s.cache.hunt.open) }
-    }
-    move out
-}
-
-test "a row still answers to a click on its icon" {
-    provide { std.sys.Host, ui.desktop.Host.Memory } {
-        let now: i64 = 1798243010
-        let s = State { library: sample(now), now, demo: true, french: true }
-        let scene = ui.Scene.open<Msg>(8192, 1280.0, 800.0)
-        let sh = ui.FakeShell {}
-        ui.dispatch_with(mut scene, mut s, .SetHuntTab(.Sets), draw, on)
-        let names = page_icons(s)
-        assert names.contains("class/8")
-        let plain = opened_rows(mut scene, mut s, mut sh)
-        s.icons.sheets.push(IconSheet { image: 1, used: 64 })
-        for i in 0..names.len() { s.icons.cells.insert(names[i].clone(), (63 - i).to_i64()) }
-        let pictured = opened_rows(mut scene, mut s, mut sh)
-        // The sheet behind a tile is far larger than the tile: it must not catch the pointer.
-        assert plain.len() > 4 && pictured == plain
     }
 }

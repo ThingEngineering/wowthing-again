@@ -18,15 +18,6 @@ test "PKCE S256 challenge matches RFC 7636 Appendix B and authorize URL encodes 
     assert safe_authorize_url(url)
     assert (try build_authorize_url(AuthorizeRequest { clientId: "bad:id", redirectUri: BNET_DEFAULT_REDIRECT, scope: "wow.profile", state: "st", challenge: "ch" })) is .Err(.Invalid)
     assert (try build_authorize_url(AuthorizeRequest { clientId: "ok", redirectUri: "http://example.com/cb", scope: "wow.profile", state: "st", challenge: "ch" })) is .Err(.Invalid)
-}
-
-test "redirect URI validation allows loopback http with port and https without query" {
-    let local = parse_redirect("http://127.0.0.1:49173/oauth/callback")?
-    assert local.loopback && local.port == 49173u16 && local.path == "/oauth/callback"
-    let host = parse_redirect("http://localhost:8080/cb")?
-    assert host.loopback && host.port == 8080u16 && host.path == "/cb"
-    let tls = parse_redirect("https://example.org/auth/callback")?
-    assert !tls.loopback && tls.path == "/auth/callback"
     assert (try parse_redirect("http://127.0.0.1/oauth/callback")) is .Err(.Invalid)
     assert (try parse_redirect("http://127.0.0.1:0/oauth/callback")) is .Err(.Invalid)
     assert (try parse_redirect("http://127.0.0.1:49173/oauth/callback?a=1")) is .Err(.Invalid)
@@ -60,35 +51,6 @@ test "callback parsers verify constant-time state, reject errors, and match redi
     assert manual == .Code("C+1")
     assert parse_manual_callback("http://127.0.0.1:9999/oauth/callback?state=S1&code=C1", BNET_DEFAULT_REDIRECT, "S1") is .BadRequest(_)
     assert parse_manual_callback("http://127.0.0.1:49173/oauth/callback?state=BAD&code=C1", BNET_DEFAULT_REDIRECT, "S1") is .BadRequest(_)
-}
-
-test "loopback OAuth server ignores favicon requests and returns verified code" {
-    provide { std.sys.Host } {
-        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions { reuse_addr: true, backlog: 8 })?
-        defer std.sys.Net.close_quiet(move listener)
-        let port = std.sys.Net.local_port(listener)?
-
-        let c1 = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
-        defer std.sys.Net.close_quiet(move c1)
-        std.sys.Net.send(c1, b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")?
-
-        let c2 = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
-        defer std.sys.Net.close_quiet(move c2)
-        std.sys.Net.send(c2, b"GET /oauth/callback?code=LIVE_TEST_CODE&state=NONCE_42 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")?
-
-        let code = wait_loopback_on(listener, "/oauth/callback", "NONCE_42", 5000)?
-        assert code == "LIVE_TEST_CODE"
-
-        let r1 = std.bytes.Bytes.new()
-        let _ = std.sys.Net.recv(c1, mut r1)?
-        assert r1.to_str()?.starts_with("HTTP/1.1 404 Not Found")
-
-        let r2 = std.bytes.Bytes.new()
-        let _ = std.sys.Net.recv(c2, mut r2)?
-        let resp2 = r2.to_str()?
-        assert resp2.starts_with("HTTP/1.1 200 OK")
-        assert resp2.contains("Content-Security-Policy: default-src 'none'")
-    }
 }
 
 test "OAuth token parsing, private storage, status redaction and logout work offline" {

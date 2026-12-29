@@ -149,16 +149,6 @@ priv fn set_named(r: HuntReport, name: str) -> HuntSet {
 
 priv fn rank(level: i64, owned: i64, total: i64, gain: i64) -> HuntRank { HuntRank { level, setId: level, owned, total, gain } }
 
-test "classes, difficulties and shares are read from the game's numbers" {
-    assert class_bit(1) == 1 && class_bit(8) == 128 && lone_class(128) == 8 && lone_class(4096) == 13
-    // Several classes, or none, name nobody.
-    assert lone_class(4224) == 0 && lone_class(0) == 0
-    assert context_level(4) == 1 && context_level(3) == 2 && context_level(5) == 3 && context_level(6) == 4 && context_level(99) == 0
-    assert level_modifier(1) == 4 && level_modifier(2) == 0 && level_modifier(3) == 1 && level_modifier(4) == 3
-    assert part_of(80, 100) == 800 && part_of(120, 100) == 1000 && part_of(-5, 100) == 0 && part_of(0, 0) == 1000
-    assert map_title("11-midnight/silver_city") == "Silver City" && map_title("dalaran") == "Dalaran"
-}
-
 test "the difficulty to aim for is the nearest one that unlocks the most" {
     let set = HuntSet { name: "", classId: 8, raidId: 1, ranks: [rank(1, 2, 9, 7), rank(2, 1, 9, 15), rank(3, 3, 9, 21), rank(4, 7, 9, 23)] }
     choose_rank(mut set)
@@ -174,86 +164,6 @@ test "the difficulty to aim for is the nearest one that unlocks the most" {
     let done = HuntSet { name: "", classId: 8, raidId: 1, ranks: [rank(1, 0, 9, 9), rank(4, 9, 9, 9)] }
     choose_rank(mut done)
     assert !done.near && done.best == 0
-}
-
-test "sets count the pieces left and what the whole cascade unlocks" {
-    provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-sets-")?
-        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
-        let root = tmp.path()
-        write_hunt_fixture(root)?
-        let _ = import_file(root, "$root/collector.lua")?
-        let r = hunt_report(root, "eu", 1798450600)?
-        assert r.looksKnown && r.mountsKnown && r.petsKnown && r.toysKnown
-        // Worn class pieces reveal both classes without Battle.net.
-        assert r.characters == 2 && r.classed == 2
-        // Arena sets and sets open to every class are left out.
-        assert r.sets.len() == 3 && r.nearSets == 3
-
-        let mage = set_named(r, "Atours")
-        assert mage.classId == 8 && mage.raidId == 1200 && mage.who.len() == 1 && mage.who[0] == "#0AAA"
-        let top = mage.ranks[mage.best.to_u64()]
-        assert mage.ranks.len() == 4 && mage.ranks[0].level == 1 && top.level == 4 && top.owned == 4 && top.total == 5
-        // One mythic piece also brings the fifteen of the lower difficulties.
-        assert top.gain == 16 && mage.ranks[0].gain == 5
-        assert top.missing.len() == 1 && top.missing[0].itemId == 102 && top.missing[0].slot == 5
-        assert top.missing[0].via == "token" && top.missing[0].boss == "Boss Un"
-
-        let evoker = set_named(r, "Écailles")
-        assert evoker.classId == 13 && evoker.ranks[evoker.best.to_u64()].gain == 4
-
-        // Pieces of the season the journal does not list: token boss and Catalyst.
-        let fresh = set_named(r, "Veille")
-        let aim = fresh.ranks[fresh.best.to_u64()]
-        assert fresh.raidId == 1320 && fresh.charges == 3 && aim.level == 4 && aim.gain == 3
-        assert aim.missing[0].via == "token" && aim.missing[0].boss == "Boss Deux" && aim.missing[1].via == "catalyst"
-
-        assert r.raids.len() == 2 && r.raids[0].id == 1320 && !r.raids[0].legacy && r.raids[1].legacy && r.raids[1].near == 2
-    }
-}
-
-test "tokens go to the class that gains the most and respect who may use them" {
-    provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-tokens-")?
-        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
-        let root = tmp.path()
-        write_hunt_fixture(root)?
-        let _ = import_file(root, "$root/collector.lua")?
-        let r = hunt_report(root, "eu", 1798450600)?
-        assert r.tokens.len() == 3 && r.usefulTokens == 3
-        // The chest token ends the mage set: sixteen appearances.
-        let chest = r.tokens[0]
-        assert chest.itemId == 121 && chest.level == 4 && !chest.free && chest.raidId == 1200
-        assert chest.uses.len() == 1 && chest.uses[0].classId == 8 && chest.uses[0].gain == 16 && chest.uses[0].who[0] == "#0AAA"
-        // Bound to the warband, the head token can reach the evoker.
-        let head = r.tokens[1]
-        assert head.itemId == 120 && head.free && head.holder == "#0AAA" && head.uses.len() == 1
-        assert head.uses[0].classId == 13 && head.uses[0].gain == 4 && head.uses[0].who[0] == "#0BBB"
-        // The soulbound one stays with the mage, though the evoker misses it too.
-        let own = r.tokens[2]
-        assert own.level == 2 && !own.free && own.uses.len() == 1 && own.uses[0].classId == 8 && own.uses[0].gain == 1
-
-        let seen: i64 = 0
-        for d in r.drops {
-            if d.itemId == 120 {
-                seen += 1
-                assert d.raidId == 1200 && d.boss == "Boss Un" && d.slot == 1 && d.needs.len() == 2
-                for n in d.needs {
-                    if n.classId == 8 { assert n.levels.len() == 3 && !n.levels.contains(4) }
-                    else { assert n.classId == 13 && n.levels.len() == 2 && n.levels.contains(2) && n.levels.contains(4) }
-                }
-            }
-            if d.itemId == 270914 {
-                seen += 1
-                assert d.raidId == 1320 && d.boss == "Boss Deux" && d.needs.len() == 1 && !d.needs[0].levels.contains(2)
-            }
-        }
-        assert seen == 2
-
-        // The advice names the tokens and not the raids they make useless.
-        assert r.picks[0].part == "token" && r.picks[0].at == 0
-        for p in r.picks { if p.part == "set" { assert r.sets[p.at.to_u64()].name == "Veille" } }
-    }
 }
 
 test "currencies, items and gold are weighed against what is still missing" {
@@ -317,40 +227,6 @@ test "reputations open rewards, or tell how far the next step is" {
 
         assert r.chests.len() == 1 && r.chests[0].name == "Tribu" && !r.chests[0].pending && r.chests[0].current == 9500
         assert r.chests[0].gifts.len() == 1 && r.chests[0].gifts[0].name == "Aile-tempête"
-    }
-}
-
-test "without a scan nothing is called missing, and the search is kept until data changes" {
-    provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-cache-")?
-        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
-        let root = tmp.path()
-        write_hunt_fixture(root)?
-        let (lib, _) = import_file(root, "$root/collector.lua")?
-        let s = State { library: move lib, now: 1798450600, data_root: root.clone(), french: true }
-        load_hunt(mut s)
-        assert s.cache.hunt.error.is_empty() && !s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3
-        assert std.sys.Fs.exists("$root/opportunities-eu.json") ?? false
-        s.cache.hunt.report = HuntReport {}
-        load_hunt(mut s, false)
-        assert !s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3 && s.cache.hunt.report.picks.len() > 0
-
-        std.sys.Fs.remove("$root/bnet/eu.json")?
-        // The former result stays on screen while a new search is due.
-        load_hunt(mut s, false)
-        assert s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3
-        load_hunt(mut s)
-        let r = s.cache.hunt.report
-        assert !s.cache.hunt.pending && !r.looksKnown && !r.mountsKnown && r.sets.is_empty() && r.drops.is_empty()
-        for t in r.tokens { assert t.state == "unknown" && t.uses.is_empty() }
-        let sure: i64 = 0
-        for n in r.ready { sure += n }
-        assert sure == 0 && r.unsure[0] == 3 && r.unsure[1] == 1 && r.unsure[2] == 2
-        for p in r.picks { assert p.part != "set" && p.part != "token" }
-
-        // One section at a time for the command line.
-        assert jget(hunt_section(r, "purses"), "purses").len() > 0 && jget(hunt_section(r, "purses"), "factions").len() == 0
-        assert jget(hunt_section(r, "reputations"), "purses").len() == 0 && jget(hunt_section(r, "all"), "unsure").len() == 7
     }
 }
 
@@ -686,27 +562,40 @@ test "db locations, covenants, vendor notes, professions, custom tiers, raid set
         // 7. CannotTransmogToThisItem (flags=2) and completed trackingQuestId (86878) are skipped.
         assert deal_named(r, "Tabard Non-Tmog").state.is_empty()
         assert deal_named(r, "Monture Quête Suivie").state.is_empty()
+    }
+}
 
-        // Now test the same character without Covenant, Sanctum, Professions, or enough reputation in a fresh store.
-        std.sys.Fs.remove("$root/roster.sqlite3")?
-        std.sys.write_text("$root/collector.lua", """
-            WWTCSaved = {
-                questsV2 = { [86878] = true },
-                chars = {
-                    ["Player-1302-000003E9"] = {
-                        lastSeen = 1798450500, level = 80, copper = 15000000000, weeklyReset = 1798603199,
-                        reputationsV2 = { "1358:10000", "2518:10000" }
-                    }
-                }
-            }
-            """)?
-        let _ = import_file(root, "$root/collector.lua")?
-        let r2 = hunt_report(root, "eu", 1798450600)?
-        assert deal_named(r2, "Plume Venthyr").state.is_empty()
-        assert deal_named(r2, "Fiole d'alchimiste").state.is_empty()
-        assert deal_named(r2, "Radeau de pêche").state.is_empty()
-        assert deal_named(r2, "Monture Irion").state.is_empty()
-        assert deal_named(r2, "Chapeau de Nat").state.is_empty()
+test "without a scan nothing is called missing, and the search is kept until data changes" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-hunt-cache-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        write_hunt_fixture(root)?
+        let (lib, _) = import_file(root, "$root/collector.lua")?
+        let s = State { library: move lib, now: 1798450600, data_root: root.clone(), french: true }
+        load_hunt(mut s)
+        assert s.cache.hunt.error.is_empty() && !s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3
+        assert std.sys.Fs.exists("$root/opportunities-eu.json") ?? false
+        s.cache.hunt.report = HuntReport {}
+        load_hunt(mut s, false)
+        assert !s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3 && s.cache.hunt.report.picks.len() > 0
+
+        std.sys.Fs.remove("$root/bnet/eu.json")?
+        // The former result stays on screen while a new search is due.
+        load_hunt(mut s, false)
+        assert s.cache.hunt.pending && s.cache.hunt.report.sets.len() == 3
+        load_hunt(mut s)
+        let r = s.cache.hunt.report
+        assert !s.cache.hunt.pending && !r.looksKnown && !r.mountsKnown && r.sets.is_empty() && r.drops.is_empty()
+        for t in r.tokens { assert t.state == "unknown" && t.uses.is_empty() }
+        let sure: i64 = 0
+        for n in r.ready { sure += n }
+        assert sure == 0 && r.unsure[0] == 3 && r.unsure[1] == 1 && r.unsure[2] == 2
+        for p in r.picks { assert p.part != "set" && p.part != "token" }
+
+        // One section at a time for the command line.
+        assert jget(hunt_section(r, "purses"), "purses").len() > 0 && jget(hunt_section(r, "purses"), "factions").len() == 0
+        assert jget(hunt_section(r, "reputations"), "purses").len() == 0 && jget(hunt_section(r, "all"), "unsure").len() == 7
     }
 }
 

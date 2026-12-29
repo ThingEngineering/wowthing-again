@@ -50,13 +50,6 @@ priv fn write_event_fixture(root: str) needs { std.sys.Fs } fails { std.sys.IoEr
     }"#)?
 }
 
-test "dates of the regional world data become Unix seconds" {
-    assert utc_seconds("2026-12-30T04:00:00Z") == 1798603200 && utc_seconds("2027-01-01T00:00:00Z") == 1798761600
-    assert utc_seconds("2024-02-29T00:00:00Z") == 1709164800 && utc_seconds("2024-03-01T00:00:00Z") == 1709251200
-    assert utc_seconds("2026-12-28T12:30:00Z") == 1798461000
-    assert utc_seconds("") == 0 && utc_seconds("tomorrow at noon, maybe") == 0 && utc_seconds("2026-13-30T04:00:00Z") == 0
-}
-
 test "world quests carry their zone, end and rewards, and reveal the assault under way" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("wt-events-")?

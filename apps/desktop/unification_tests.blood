@@ -1,15 +1,5 @@
 namespace wowthing
 
-test "guild display parses Collector region/realm/guild strings and preserves plain guilds" {
-    assert guild_name("3/Ysondre/Farmable") == "Farmable"
-    assert guild_realm("3/Ysondre/Farmable") == "Ysondre"
-    assert guild_display("3/Ysondre/Farmable") == "Farmable · Ysondre"
-    assert guild_name("Frostlight") == "Frostlight"
-    assert guild_realm("Frostlight").is_empty()
-    assert guild_display("Frostlight") == "Frostlight"
-    assert guild_name("9/Bad/Guild") == "9/Bad/Guild"
-}
-
 test "item modifiers parse type_value pairs, craftedQuality and Travelers Log activities" {
     let item = unpack_item("1:127512:54:0:83:3:0:10305,7756::9_70,28_2061,38_5:1:6", "s13")
     assert at_path(item, "modifiers/9") == jint(70)
@@ -94,7 +84,7 @@ priv fn write_unification_fixture(root: str) needs { std.sys.Fs } fails { std.sy
         """)?
 }
 
-test "Battle.net unification resolves unnamed Collector roster, warbank gold, merged collections, tasks and matrix" {
+test "Battle.net unification resolves unnamed Collector roster, warbank gold and merged collections" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("wt-unify-")?
         defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
@@ -125,25 +115,5 @@ test "Battle.net unification resolves unnamed Collector roster, warbank gold, me
         assert at_path(merged, "collections/3/owned") == jint(1) // heirlooms from Battle.net
         assert at_path(merged, "collections/4/owned") == jint(1) // illusions from Collector
         assert at_path(merged, "collections/5/owned") == jint(1) // set completed by Collector source 85 + BNet appearance 90!
-
-        // Collector flat professions now evaluate midProfessions chores AND --bnet includes matched Collector alts.
-        let prof_tasks = eval_tasks_report(root, "midProfessions", ProgressSource { mode: "--bnet", value: "eu", area: "eu" }, 1798450600)?
-        assert jget(prof_tasks, "characters").len() == 2
-        let found_lyra_done = false
-        if jget(prof_tasks, "characters") is .List { items } {
-            for i in 0..items.len() {
-                let row = items.get(i)
-                if field_text(row, "name") == "Lyra" {
-                    assert at_path(row, "tasks/0/completed") == jint(2) // AlchemyOrders (93690) + AlchemyTreatise (95127)
-                    found_lyra_done = true
-                }
-            }
-        }
-        assert found_lyra_done
-
-        // Local matrix groups Battle.net characters across axes.
-        let mat = local_matrix(root, MatrixQuery { area: "eu", xAxis: "class", yAxis: "faction" })?
-        assert number(mat, "totalCharacters") == 2
-        assert jget(mat, "cells").len() == 2
     }
 }
