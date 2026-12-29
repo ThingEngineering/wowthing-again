@@ -3,6 +3,7 @@
 .idea/
 .vs/
 _magic/
+apps/desktop/
 apps/web/wwwroot/dist/
 **/bin
 **/obj
