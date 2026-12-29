@@ -38,21 +38,17 @@ RETURNING id
 
         timer.AddPoint("Query");
 
-        foreach (int questId in questIds)
+        if (questIds.Length > 0)
         {
-            await JobRepository.AddJobAsync(
-                JobPriority.Bulk,
-                JobType.DataQuest,
-                ((int)WowRegion.US).ToString(),
-                questId.ToString()
-            );
+            string regionId = ((int)WowRegion.US).ToString();
+            var jobParams = questIds
+                .Select(questId => new[] { regionId, questId.ToString() })
+                .ToList();
+
+            await JobRepository.AddJobsAsync(JobPriority.Bulk, JobType.DataQuest, jobParams);
         }
 
-        timer.AddPoint("Iterate");
-
-        await Context.SaveChangesAsync();
-
-        timer.AddPoint("Save", true);
+        timer.AddPoint("Queue", true);
 
         Logger.Information(timer.ToString());
     }
