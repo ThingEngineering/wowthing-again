@@ -92,6 +92,14 @@ test "account and character scans use separate identities and independent timest
                 let empty = read_report("/app", "all", "Missing", 101)?
                 assert jget(empty, "owners").len() == 0
             }
+            // Evaluation adds only the matched character's scans, even with history and account data.
+            provide { sql.QueryBudget(3) } {
+                let current = read_report("/app", "all", "Étoile", 101, .Evaluation)?
+                assert jget(current, "owners").len() == 1
+                assert at_path(current, "owners/0/data/history").is_null()
+                assert at_path(current, "owners/0/scanned") == at_path(result, "owners/0/scanned")
+                assert at_path(current, "owners/0/data/currencies/123/quantity") == jint(8)
+            }
         }
     }
 }

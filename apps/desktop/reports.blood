@@ -81,7 +81,11 @@ priv fn history(guid: str) -> std.json.Value needs { sql.Db } fails { sql.Error 
     .List { items: move result }
 }
 
-priv fn owner_report(owner: str, account: str, c: Character, identity: Option<ResolvedIdentity>, topic: str, now: i64) -> std.json.Value
+// Progress evaluation uses current character scans and their timestamps only.
+@derive(Copy, Eq)
+enum ReportMode { Standard, Evaluation }
+
+priv fn owner_report(owner: str, account: str, c: Character, identity: Option<ResolvedIdentity>, topic: str, now: i64, mode: ReportMode) -> std.json.Value
     needs { sql.Db } fails { sql.Error } {
     let profile = std.json.object()
     profile.push("owner", jtext(owner))
@@ -120,7 +124,7 @@ priv fn owner_report(owner: str, account: str, c: Character, identity: Option<Re
             detail.push("keyMapId", jint(c.dungeon))
             detail.push("keyMap", jtext(map_name(c.dungeon)))
         }
-        if topic == "history" || topic == "all" { detail.push("history", history(owner)?) }
+        if topic == "history" || (topic == "all" && mode == .Standard) { detail.push("history", history(owner)?) }
     }
     if topic != "history" {
         let scans = sql.query_as<Scan>("SELECT owner, field, scanned, data FROM scans WHERE owner = ? ORDER BY field", [sql.text(owner)])?
@@ -150,7 +154,7 @@ fn matches_owner_filter(c: Character, account: str, identity: Option<ResolvedIde
     false
 }
 
-priv fn read_report(dir: str, topic: str, filter: str, now: i64) -> std.json.Value
+priv fn read_report(dir: str, topic: str, filter: str, now: i64, mode: ReportMode = .Standard) -> std.json.Value
     needs { sql.Db, std.sys.Fs } fails { sql.Error } {
     let lib = Library { rows: sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])? }
     let identities = resolve_collector_identities(dir, lib)
@@ -169,12 +173,12 @@ priv fn read_report(dir: str, topic: str, filter: str, now: i64) -> std.json.Val
             if c.guild.is_empty() && !info.guild.is_empty() { c.guild = info.guild.clone() }
         }
         if !matches_owner_filter(c, account, id_opt, filter) { continue }
-        if !account.is_empty() && !accounts.contains(account) { accounts.push(account.clone()) }
-        owners.push(owner_report(c.guid, account, c, id_opt, topic, now)?)
+        if mode == .Standard && !account.is_empty() && !accounts.contains(account) { accounts.push(account.clone()) }
+        owners.push(owner_report(c.guid, account, c, id_opt, topic, now, mode)?)
     }
     if topic != "history" {
         for account in accounts {
-            let item = owner_report(account, account, Character {}, .None, topic, now)?
+            let item = owner_report(account, account, Character {}, .None, topic, now, mode)?
             if jget(item, "data").len() > 0 { owners.push(move item) }
         }
     }
@@ -188,7 +192,7 @@ priv fn read_report(dir: str, topic: str, filter: str, now: i64) -> std.json.Val
     result.finish()
 }
 
-fn report(dir: str, topic: str, filter: str, now: i64) -> std.json.Value
+fn report(dir: str, topic: str, filter: str, now: i64, mode: ReportMode = .Standard) -> std.json.Value
     needs { std.sys.Fs, std.sys.Clock } fails { ImportError } {
     if !topics().contains(topic) { fail .Invalid }
     let db = "$dir/roster.sqlite3"
@@ -196,7 +200,7 @@ fn report(dir: str, topic: str, filter: str, now: i64) -> std.json.Value
     try {
         provide { sql.sqlite.Open(db, .{}) } {
             schema()?
-            read_report(dir, topic, filter, now)?
+            read_report(dir, topic, filter, now, mode)?
         }
     } catch { _ => fail .Storage }
 }

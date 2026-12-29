@@ -309,7 +309,7 @@ fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
         let snaps = loaded_snaps ?? []
         // Optional Collector fusion: enrich Battle.net characters with Collector scans when matched by GUID.
         let collector_by_guid = Map.new<str, std.json.Value>()
-        let col_report: Option<std.json.Value> = try report(root, "all", "", now)
+        let col_report: Option<std.json.Value> = try report(root, "all", "", now, .Evaluation)
         if col_report is .Some(rep) && jget(rep, "owners") is .List { items } {
             for i in 0..items.len() {
                 let o = items.get(i)
@@ -389,7 +389,7 @@ fn load_eval_account(root: str, src: ProgressSource, now: i64) -> EvalAccount
         return move acc
     }
     acc.source = "WoWthing Collector"
-    let rep = report(root, "all", src.value, now)?
+    let rep = report(root, "all", src.value, now, .Evaluation)?
     if jget(rep, "owners") is .List { items } {
         for i in 0..items.len() {
             let o = items.get(i)
