@@ -1168,7 +1168,7 @@ WHERE   tc.appearance_source IS NULL
         var accountIds = accounts.SelectArray(account => account.Id);
         var ignoredRealms = user.Settings.Auctions?.IgnoredRealms.EmptyIfNull();
 
-        var regions = await _context.WowRealm
+        var regions = _context.WowRealm
             .AsNoTracking()
             .Where(realm =>
                 _context.PlayerCharacter
@@ -1177,8 +1177,7 @@ WHERE   tc.appearance_source IS NULL
                     .Contains(realm.Id)
             )
             .Select(realm => realm.Region)
-            .Distinct()
-            .ToArrayAsync();
+            .Distinct();
 
         var regionRealmIds = await _context.WowRealm
             .AsNoTracking()

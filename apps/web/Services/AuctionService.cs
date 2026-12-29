@@ -222,12 +222,11 @@ public class AuctionService
 
     public async Task<ApiAuctionCommodities> CommoditiesDataForUser(ApplicationUser user, JankTimer timer = null)
     {
-        int[] realmIds = await _context.PlayerCharacter
+        var realmIds = _context.PlayerCharacter
             .AsNoTracking()
             .Where(pc => pc.Account.UserId == user.Id)
             .Select(pc => pc.RealmId)
-            .Distinct()
-            .ToArrayAsync();
+            .Distinct();
 
         short[] regions = await _context.WowRealm
             .AsNoTracking()
@@ -250,13 +249,12 @@ public class AuctionService
 
     public async Task<Dictionary<short, UserAuctionData>> RecipesDataForUser(ApplicationUser user, JankTimer timer = null)
     {
-        int[] realmIds = await _context.PlayerCharacter
+        var realmIds = _context.PlayerCharacter
             .AsNoTracking()
             .Where(pc => pc.Account.UserId == user.Id &&
                          pc.Account.Enabled)
             .Select(pc => pc.RealmId)
-            .Distinct()
-            .ToArrayAsync();
+            .Distinct();
 
         short[] regions = await _context.WowRealm
             .AsNoTracking()
