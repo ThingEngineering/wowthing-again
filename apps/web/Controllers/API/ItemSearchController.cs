@@ -69,26 +69,37 @@ public class ItemSearchController : Controller
             .ToArray();
         var itemMap = items.ToDictionary(item => item.Id, item => item.String);
 
-        var characterTemp = await _context.PlayerCharacter
-            .Where(pc => pc.Account.UserId == user.Id)
-            .Select(pc => new { pc.Id, pc.GuildId })
-            .ToArrayAsync();
+        bool searchCharacters = form.Location is ItemLocation.Any or ItemLocation.Bags or ItemLocation.Bank;
+        bool searchGuilds = form.Location is ItemLocation.Any or ItemLocation.GuildBank;
+        int[] characterIds = [];
+        int[] guildIds = [];
+        if (searchCharacters || searchGuilds)
+        {
+            var characters = await _context.PlayerCharacter
+                .Where(pc => pc.Account.UserId == user.Id)
+                .Select(pc => new { pc.Id, pc.GuildId })
+                .ToArrayAsync();
 
-        var characterIds = characterTemp
-            .Select(t => t.Id)
-            .ToArray();
+            if (searchCharacters)
+            {
+                characterIds = characters.Select(c => c.Id).ToArray();
+            }
 
-        var guildIds = characterTemp
-            .Where(t => t.GuildId.HasValue)
-            .Select(t => t.GuildId.Value)
-            .ToArray();
+            if (searchGuilds)
+            {
+                guildIds = characters
+                    .Where(c => c.GuildId.HasValue)
+                    .Select(c => c.GuildId.Value)
+                    .ToArray();
+            }
+        }
 
         PlayerCharacterItem[] characterItems = [];
         PlayerCharacterEquippedItems[] equippedItems = [];
         PlayerGuildItem[] guildItems = [];
         PlayerWarbankItem[] warbankItems = [];
 
-        if (form.Location is ItemLocation.Any or ItemLocation.Bags or ItemLocation.Bank)
+        if (characterIds.Length > 0)
         {
             // Character items
             characterItems = await _context.PlayerCharacterItem
@@ -123,7 +134,7 @@ public class ItemSearchController : Controller
             }
         }
 
-        if (form.Location is ItemLocation.Any or ItemLocation.GuildBank)
+        if (guildIds.Length > 0)
         {
             // Guild items
             guildItems = await _context.PlayerGuildItem
