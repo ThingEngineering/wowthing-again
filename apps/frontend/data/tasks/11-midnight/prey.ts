@@ -28,13 +28,23 @@ export const midPrey: Task = {
     sumChores: true,
     chores: [
         {
+            key: 'preyPreferential',
+            name: '1st Preferential Killing',
+            accountWide: true,
+            alwaysStarted: true,
+            questReset: DbResetType.Weekly,
+            questResetForced: true,
+            questIds: [97115],
+        },
+        {
             key: 'preyRep',
-            name: 'Reputation',
+            name: 'Bonus Remnants/Renown',
             icon: iconLibrary.gameHeartPlus,
             accountWide: true,
             alwaysStarted: true,
             questCount: 4,
-            questIds: [98547, 98548, 98549, 98550],
+            // these seem to be account-wide
+            questIds: [93872, 93873, 93874, 93875],
             questReset: DbResetType.Weekly,
         },
         {
