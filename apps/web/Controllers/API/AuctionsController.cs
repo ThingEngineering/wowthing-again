@@ -857,10 +857,9 @@ WHERE   tc.appearance_source IS NULL
             }
 
             var region = (WowRegion)Math.Max(1, (int)form.Region);
-            int[] realmIds = await _context.WowRealm
+            var realmIds = _context.WowRealm
                 .Where(wr => wr.Region == region)
-                .Select(wr => wr.Id)
-                .ToArrayAsync();
+                .Select(wr => wr.Id);
 
             var characterProfessionsQuery = _context.PlayerCharacterProfessions
                 .AsNoTracking()
