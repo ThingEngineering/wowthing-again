@@ -645,8 +645,6 @@ public class CacheService
         var validTransmogSourceData = await GetValidTransmogSourceDataAsync(context);
 
         // Retrieve data
-        var userBulk = await context.UserBulkData.FindAsync(userId);
-
         var transmogIdsRows = await context.PlayerAccountTransmogIds
             .AsNoTracking()
             .Where(pati => pati.Account.UserId == userId)
@@ -660,6 +658,7 @@ public class CacheService
         // Fall back to the old database-thrashing method
         if (allAppearanceIds.Count == 0)
         {
+            var userBulk = await context.UserBulkData.FindAsync(userId);
             if (userBulk?.TransmogIds != null)
             {
                 allAppearanceIds.UnionWith(userBulk.TransmogIds);
