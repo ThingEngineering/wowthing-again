@@ -94,13 +94,9 @@ public class AuctionService
             itemQuery = itemQuery.Where(item => EF.Functions.ILike(item.String, $"%{temp}%"));
         }
 
-        var creatureIdToPetId = await _context.WowPet
-            .Where(pet => pet.CreatureId > 0)
-            .ToDictionaryAsync(pet => pet.CreatureId, pet => pet.Id);
-
         var petQuery = _context.LanguageString
             .Where(ls => ls.Language == Language.enUS && ls.Type == StringType.WowCreatureName)
-            .Where(ls => creatureIdToPetId.Keys.Contains(ls.Id));
+            .Where(ls => ls.Id > 0);
         foreach (string part in query.Split())
         {
             // Alias to avoid variable capture bullshit
