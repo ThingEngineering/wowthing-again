@@ -54,24 +54,31 @@ public class MemoryCacheService
                         group => group.ToList()
                     );
 
-                foreach (string regionString in _backendOptions.AllAuctionRegions.EmptyIfNull())
+                var configuredRegions = _backendOptions.AllAuctionRegions.EmptyIfNull()
+                    .Select(region => Enum.Parse<WowRegion>(region))
+                    .Distinct()
+                    .ToArray();
+                if (configuredRegions.Length > 0)
                 {
-                    var region = Enum.Parse<WowRegion>(regionString);
                     var regionRealms = await contextWrapper.Context
                         .WowRealm
-                        .Where(realm => realm.Region == region &&
+                        .Where(realm => configuredRegions.Contains(realm.Region) &&
                                         realm.ConnectedRealmId > 0 &&
                                         realm.ConnectedRealmId != 5909)
-                        .ToArrayAsync();
-
-                    byRegion[region] = regionRealms
-                        .DistinctBy(realm => realm.ConnectedRealmId)
                         .Select(realm => new ActiveConnectedRealmQuery
                         {
                             ConnectedRealmId = realm.ConnectedRealmId,
-                            Region = region,
+                            Region = realm.Region,
                         })
-                        .ToList();
+                        .ToArrayAsync();
+
+                    var realmsByRegion = regionRealms.ToLookup(realm => realm.Region);
+                    foreach (var region in configuredRegions)
+                    {
+                        byRegion[region] = realmsByRegion[region]
+                            .DistinctBy(realm => realm.ConnectedRealmId)
+                            .ToList();
+                    }
                 }
 
                 // Add fake commodities realms
