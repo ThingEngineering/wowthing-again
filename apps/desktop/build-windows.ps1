@@ -1,6 +1,11 @@
 # Run from a Visual Studio x64 developer prompt with Blood 0.0.25 and LLVM on PATH.
 # Use the release workspace for its Windows SDK bindings. Blood 0.0.25 rejects
 # the SDK's inline assembly when ui.desktop is compiled as a fetched dependency.
+param(
+    [ValidateSet('All', 'Test', 'Build')]
+    [string]$Task = 'All'
+)
+
 $ErrorActionPreference = 'Stop'
 $revision = '427981f4d5a53da52eaa1f70b75170bd23c2de46'
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("wt-" + [guid]::NewGuid().ToString('N').Substring(0, 10))
@@ -35,10 +40,14 @@ try {
 
     Push-Location $stage
     try {
-        blood test apps/wowthing
-        if ($LASTEXITCODE -ne 0) { throw 'Blood tests failed' }
-        blood build wowthing.main -o "$dist/wowthing.exe"
-        if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
+        if ($Task -ne 'Build') {
+            blood test apps/wowthing
+            if ($LASTEXITCODE -ne 0) { throw 'Blood tests failed' }
+        }
+        if ($Task -ne 'Test') {
+            blood build wowthing.main -o "$dist/wowthing.exe"
+            if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
+        }
     } finally { Pop-Location }
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force
