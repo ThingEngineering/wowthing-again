@@ -368,32 +368,19 @@ public class CacheService
     {
         var db = _redis.GetDatabase();
 
-        userCache ??= await context.UserCache
-            .Where(utc => utc.UserId == userId)
-            .SingleOrDefaultAsync();
-
         var cacheLastModified = await GetLastModified(RedisKeys.UserLastModifiedQuests, userId);
-
-        string json;
-        if (userCache == null)
+        if (cacheLastModified > DateTimeOffset.MinValue &&
+            lastModified.HasValue &&
+            lastModified <= cacheLastModified)
         {
-            userCache = new UserCache(userId);
-            context.UserCache.Add(userCache);
-        }
-        else if (cacheLastModified > DateTimeOffset.MinValue &&
-                 lastModified.HasValue &&
-                 lastModified <= cacheLastModified)
-        {
-            json = await db.CompressedStringGetAsync(string.Format(RedisKeys.UserQuests, userId));
+            string json = await db.CompressedStringGetAsync(string.Format(RedisKeys.UserQuests, userId));
             if (!string.IsNullOrEmpty(json))
             {
                 return (json, cacheLastModified);
             }
         }
 
-        (json, cacheLastModified) = await CreateQuestCacheAsync(context, db, timer, userId, userCache);
-
-        return (json, cacheLastModified);
+        return await CreateQuestCacheAsync(context, db, timer, userId, userCache);
     }
 
     public async Task<(string, DateTimeOffset)> CreateQuestCacheAsync(
@@ -485,22 +472,41 @@ public class CacheService
         timer.AddPoint("Redis");
 
         // Update user cache
-        userCache ??= await context.UserCache
-            .Where(utc => utc.UserId == userId)
-            .SingleOrDefaultAsync();
-
-        if (userCache == null)
-        {
-            userCache = new UserCache(userId);
-            context.UserCache.Add(userCache);
-        }
-
-        userCache.CompletedQuests = characters
+        int completedQuests = characters
             .SelectMany(pc => pc.Quests?.CompletedIds ?? new List<int>())
             .Distinct()
             .Count();
 
-        await context.SaveChangesAsync();
+        userCache ??= context.UserCache.Local.FirstOrDefault(utc => utc.UserId == userId);
+        if (userCache != null)
+        {
+            userCache.CompletedQuests = completedQuests;
+            await context.SaveChangesAsync();
+        }
+        else
+        {
+            int? existingCompletedQuests = await context.UserCache
+                .Where(utc => utc.UserId == userId)
+                .Select(utc => (int?)utc.CompletedQuests)
+                .SingleOrDefaultAsync();
+
+            if (existingCompletedQuests == null)
+            {
+                context.UserCache.Add(new UserCache(userId)
+                {
+                    CompletedQuests = completedQuests,
+                });
+                await context.SaveChangesAsync();
+            }
+            else if (existingCompletedQuests.Value != completedQuests)
+            {
+                await context.UserCache
+                    .Where(utc => utc.UserId == userId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(utc => utc.CompletedQuests, completedQuests)
+                    );
+            }
+        }
 
         timer.AddPoint("Cache", true);
 
