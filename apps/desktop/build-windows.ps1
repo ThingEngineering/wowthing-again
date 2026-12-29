@@ -8,7 +8,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $revision = '427981f4d5a53da52eaa1f70b75170bd23c2de46'
-$stage = Join-Path ([System.IO.Path]::GetTempPath()) ("wt-" + [guid]::NewGuid().ToString('N').Substring(0, 10))
+$stage = if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP 'wt-stage' } else { Join-Path ([System.IO.Path]::GetTempPath()) ("wt-" + [guid]::NewGuid().ToString('N').Substring(0, 10)) }
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
 New-Item -ItemType Directory $stage | Out-Null

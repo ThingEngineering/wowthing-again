@@ -55,6 +55,9 @@ jobs:
           mkdir toolchain
           tar -xzf blood.tar.gz -C toolchain
           echo "$RUNNER_TEMP/toolchain" >> "$GITHUB_PATH"
+          mkdir -m 700 -p "$RUNNER_TEMP/blood-cache" "$RUNNER_TEMP/blood-db"
+          echo "BLOOD_CACHE_DIR=$RUNNER_TEMP/blood-cache" >> "$GITHUB_ENV"
+          echo "BLOOD_DB=$RUNNER_TEMP/blood-db" >> "$GITHUB_ENV"
           echo "BLOOD_CC=clang-19" >> "$GITHUB_ENV"
           if [ "${{ matrix.task }}" = "package" ]; then
             wait "$wgpu_pid"
@@ -75,8 +78,33 @@ jobs:
           Expand-Archive blood.zip -DestinationPath toolchain
           "$env:RUNNER_TEMP\toolchain\bin" >> $env:GITHUB_PATH
           "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          "BLOOD_CACHE_DIR=$env:RUNNER_TEMP\blood-cache" >> $env:GITHUB_ENV
+          "BLOOD_DB=$env:RUNNER_TEMP\blood-db" >> $env:GITHUB_ENV
           "BLOOD_CC=C:\Program Files\LLVM\bin\clang.exe" >> $env:GITHUB_ENV
           git config --global core.autocrlf false
+
+      # Reuse Blood's content-addressed object cache, fetched packages, and
+      # incremental workspace store across commits. Blood validates full input
+      # hashes before reusing cached compilation units.
+      - name: Restore Blood compiler cache and incremental store
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/blood-cache/objs
+            ${{ runner.temp }}/blood-cache/toolchain/std-archive
+            ${{ runner.temp }}/blood-cache/v1/pkgs
+            ${{ runner.temp }}/blood-db/k2
+            ${{ runner.temp }}/blood-db/k2-cache
+            ${{ runner.temp }}/blood-db/k2-objects
+          key: blood-db-v2-${{ matrix.os }}-${{ matrix.task }}-${{ hashFiles('.github/workflows/desktop.yml', 'apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-${{ github.sha }}
+          restore-keys: |
+            blood-db-v2-${{ matrix.os }}-${{ matrix.task }}-${{ hashFiles('.github/workflows/desktop.yml', 'apps/desktop/package.*', 'apps/desktop/build-windows.ps1') }}-
+
+      - name: Ensure Blood cache permissions on Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -m 700 -p "$BLOOD_CACHE_DIR" "$BLOOD_DB"
+          chmod go-w "$BLOOD_CACHE_DIR" "$BLOOD_DB"
 
       - run: blood --version
       - run: blood pkg fetch
