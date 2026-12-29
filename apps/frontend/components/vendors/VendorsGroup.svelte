@@ -54,12 +54,14 @@
         let anyNormal = false;
 
         const hideGroup =
-            !browserState.current.vendors.showPvp &&
-            group.sells.some((vendorItem) =>
-                getNumberKeyedEntries(vendorItem.costs).some(([currencyId]) =>
-                    pvpCurrencies.has(currencyId)
-                )
-            );
+            (!browserState.current.vendors.showPvp &&
+                group.sells.some((vendorItem) =>
+                    getNumberKeyedEntries(vendorItem.costs).some(([currencyId]) =>
+                        pvpCurrencies.has(currencyId)
+                    )
+                )) ||
+            (!browserState.current.vendors.showExpensiveTimewalking &&
+                group.name.includes('TW - $$$'));
 
         if (!hideGroup) {
             for (const thing of showAll ? group.sells : group.sellsFiltered) {
