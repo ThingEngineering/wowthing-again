@@ -109,6 +109,36 @@ test "rows that share a slug across expansions open their own entries" {
     }
 }
 
+test "home keeps current vault scans in roster order" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("wt-vaults-")?
+        defer { let _: Option<()> = try std.r#test.TempDir.close(move tmp) }
+        let root = tmp.path()
+        provide { sql.sqlite.Open("$root/roster.sqlite3", .{}) } {
+            schema()?
+            let batch = Export { rows: [
+                Character { guid: "A", seen: 10 },
+                Character { guid: "C", seen: 20, reset: 101 },
+                Character { guid: "B", seen: 20, reset: 101 },
+                Character { guid: "expired", seen: 30, reset: 100 },
+                Character { guid: "missing", seen: 30 },
+                Character { guid: "bad", seen: 30 },
+            ] }
+            for guid in ["A", "B", "C", "expired", "orphan"] {
+                batch.scans.push(Scan { owner: guid.clone(), field: "vaultV2", data: "{}" })
+            }
+            batch.scans.push(Scan { owner: "missing", field: "vault", data: "{}" })
+            batch.scans.push(Scan { owner: "bad", field: "vaultV2", data: "{" })
+            let _ = save("fixture", SourceStamp {}, batch)?
+        }
+        let s = State { data_root: root.clone(), now: 100 }
+        load_home(mut s)
+        let rows = s.cache.home.vaults
+        assert rows.len() == 3
+        assert rows[0].guid == "B" && rows[1].guid == "C" && rows[2].guid == "A"
+    }
+}
+
 test "a Collector file alone fills the vault, keys, gear, stock and collections" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("wt-solo-")?

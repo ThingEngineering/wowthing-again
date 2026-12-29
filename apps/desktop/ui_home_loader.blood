@@ -40,6 +40,9 @@ priv fn open_slots(vault: std.json.Value, kind: str) -> i64 {
     n
 }
 
+@derive(sql.Row)
+priv struct HomeVaultScan { guid: str, reset: i64, data: str }
+
 fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
     let range = s.cache.home.range
     if s.demo { s.cache.home = demo_home(s, range); return }
@@ -51,7 +54,7 @@ fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
         s.cache.home = move home
         return
     }
-    let loaded: Option<(Vec<GoldMark>, Vec<Character>, Vec<Scan>)> = try {
+    let loaded: Option<(Vec<GoldMark>, Vec<HomeVaultScan>)> = try {
         provide { sql.sqlite.Open(db_path, .{}) } {
             schema()?
             let marks = sql.query_as<GoldMark>("""
@@ -59,12 +62,15 @@ fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
                 FROM history h LEFT JOIN roster r ON r.guid = h.guid
                 ORDER BY h.seen, who
                 """, [])?
-            let chars = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
-            let vaults = sql.query_as<Scan>("SELECT owner, field, scanned, data FROM scans WHERE field = 'vaultV2'", [])?
-            (move marks, move chars, move vaults)
+            let vaults = sql.query_as<HomeVaultScan>("""
+                SELECT r.guid, r.reset, s.data
+                FROM roster r JOIN scans s ON s.owner = r.guid AND s.field = 'vaultV2'
+                ORDER BY r.seen DESC, r.guid
+                """, [])?
+            (move marks, move vaults)
         }
     }
-    let .Some((marks, chars, scans)) = loaded else {
+    let .Some((marks, scans)) = loaded else {
         let home = gold_series(Vec.new<GoldMark>(), s.now, range)
         home.loaded = true
         s.cache.home = move home
@@ -72,18 +78,12 @@ fn load_home(mut s: State) needs { std.sys.Fs, std.sys.Clock } {
     }
     let home = gold_series(marks, s.now, range)
     home.loaded = true
-    let by_owner = Map.new<str, std.json.Value>()
     for sc in scans {
-        if (try std.json.Value.parse(sc.data)) is .Ok(raw) {
-            by_owner.insert(sc.owner.clone(), move raw)
-        }
-    }
-    for c in chars {
-        let .Some(raw) = by_owner.get_view(c.guid) else { continue }
-        let vault = report_value("vaultV2", raw, c, s.now)
+        let raw = std.json.Value.parse(sc.data) catch { std.json.Bad { .. } => continue }
+        let vault = report_value("vaultV2", raw, Character { reset: sc.reset }, s.now)
         if !vault.is_object() || (jget(vault, "expired").as_bool() ?? false) { continue }
         home.vaults.push(UiVaultRow {
-            guid: c.guid.clone(), raids: open_slots(vault, "raids"),
+            guid: sc.guid.clone(), raids: open_slots(vault, "raids"),
             dungeons: open_slots(vault, "dungeons"), world: open_slots(vault, "world"),
         })
     }
