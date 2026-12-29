@@ -592,20 +592,20 @@ public class CacheService
                 cacheEntry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1);
 
                 var ret = new Dictionary<int, HashSet<string>>();
-                var itemModifiedAppearances = await context.WowItemModifiedAppearance.ToArrayAsync();
+                var itemModifiedAppearances = await context.WowItemModifiedAppearance
+                    .Where(ima => ima.SourceType != TransmogSourceType.CantCollect &&
+                                  ima.SourceType != TransmogSourceType.NotValidForTransmog)
+                    .Select(ima => new { ima.AppearanceId, ima.ItemId, ima.Modifier })
+                    .ToArrayAsync();
 
                 foreach (var ima in itemModifiedAppearances)
                 {
-                    if (ima.SourceType != TransmogSourceType.CantCollect &&
-                        ima.SourceType != TransmogSourceType.NotValidForTransmog)
+                    if (!ret.TryGetValue(ima.AppearanceId, out var validSources))
                     {
-                        if (!ret.TryGetValue(ima.AppearanceId, out var validSources))
-                        {
-                            validSources = ret[ima.AppearanceId] = [];
-                        }
-
-                        validSources.Add($"{ima.ItemId}_{ima.Modifier}");
+                        validSources = ret[ima.AppearanceId] = [];
                     }
+
+                    validSources.Add($"{ima.ItemId}_{ima.Modifier}");
                 }
 
                 return ret;
