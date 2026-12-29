@@ -278,19 +278,23 @@ public class ApiController : Controller
         timer.AddPoint("Characters");
 
         // Guilds
-        var guilds = await _context.PlayerGuild
-            .Where(pg => pg.UserId == apiResult.User.Id &&
-                         guildIds.Contains(pg.Id))
-            .ToArrayAsync();
-
+        PlayerGuild[] guilds = [];
         Dictionary<int, PlayerGuildItem[]> guildItemsMap = new();
-        if (!apiResult.Public)
+        if (guildIds.Length > 0)
         {
-            var guildItems = await _context.PlayerGuildItem
-                .Where(pgi => guildIds.Contains(pgi.GuildId))
+            guilds = await _context.PlayerGuild
+                .Where(pg => pg.UserId == apiResult.User.Id &&
+                             guildIds.Contains(pg.Id))
                 .ToArrayAsync();
-            guildItemsMap = guildItems
-                .ToGroupedDictionary(pgi => pgi.GuildId);
+
+            if (!apiResult.Public)
+            {
+                var guildItems = await _context.PlayerGuildItem
+                    .Where(pgi => guildIds.Contains(pgi.GuildId))
+                    .ToArrayAsync();
+                guildItemsMap = guildItems
+                    .ToGroupedDictionary(pgi => pgi.GuildId);
+            }
         }
 
         timer.AddPoint("Guilds");
