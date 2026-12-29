@@ -171,9 +171,6 @@ public class CharacterJob : JobBase
         await db.StringSetAsync(string.Format(RedisKeys.CharacterJobCounter, character.Id), jobs.Count);
         Logger.Debug("Character {id} job count is {value}", CharacterId, jobs.Count);
 
-        foreach (var jobType in jobs)
-        {
-            await JobRepository.AddJobAsync(JobPriority.Low, jobType, data);
-        }
+        await JobRepository.AddJobsAsync(JobPriority.Low, jobs, data);
     }
 }

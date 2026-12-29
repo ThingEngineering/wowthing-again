@@ -14,25 +14,31 @@ public class JobRepository(
 {
     public async Task AddJobAsync(JobPriority priority, JobType type, params string[] data)
     {
-        await using var context = await contextFactory.CreateDbContextAsync();
-
         string json = JsonSerializer.Serialize(data.EmptyIfNull(), jsonSerializerOptions);
         string jsonHash = json.Sha256();
 
-        await context.Database.ExecuteSqlInterpolatedAsync($@"
+        FormattableString sql = $@"
 INSERT INTO queued_job (priority, type, data, data_hash)
 VALUES ({priority}, {type}, {json}, {jsonHash})
-ON CONFLICT DO NOTHING");
+ON CONFLICT DO NOTHING";
+
+        await using var context = await contextFactory.CreateDbContextAsync();
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(
+            () => context.Database.ExecuteSqlInterpolatedAsync(sql)
+        );
     }
 
     public async Task AddJobsAsync(JobPriority priority, JobType type, List<string[]> jobParams)
     {
-        await using var context = await contextFactory.CreateDbContextAsync();
+        if (jobParams == null || jobParams.Count == 0)
+        {
+            return;
+        }
 
         // EF Core still doesn't have any way to handle insert conflicts, build a raw SQL string
         // https://github.com/dotnet/efcore/issues/16949
         var builder = new StringBuilder("INSERT INTO queued_job (priority, type, data, data_hash) VALUES ");
-        var parameters = new List<object>
+        var parameters = new List<object>(jobParams.Count * 2 + 2)
         {
             priority,
             type
@@ -59,12 +65,65 @@ ON CONFLICT DO NOTHING");
 
         builder.Append(" ON CONFLICT DO NOTHING");
 
-        await context.Database.ExecuteSqlRawAsync(builder.ToString(), parameters);
+        string sql = builder.ToString();
+
+        await using var context = await contextFactory.CreateDbContextAsync();
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(
+            () => context.Database.ExecuteSqlRawAsync(sql, parameters)
+        );
     }
 
     public async Task AddJobsAsync(JobPriority priority, JobType type, List<string> jobParams)
     {
+        if (jobParams == null || jobParams.Count == 0)
+        {
+            return;
+        }
+
         await AddJobsAsync(priority, type, jobParams.Select(d => new[] { d }).ToList());
+    }
+
+    public async Task AddJobsAsync(JobPriority priority, IReadOnlyList<JobType> types, params string[] data)
+    {
+        if (types == null || types.Count == 0)
+        {
+            return;
+        }
+
+        string json = JsonSerializer.Serialize(data.EmptyIfNull(), jsonSerializerOptions);
+        string jsonHash = json.Sha256();
+
+        // EF Core still doesn't have any way to handle insert conflicts, build a raw SQL string
+        // https://github.com/dotnet/efcore/issues/16949
+        var builder = new StringBuilder("INSERT INTO queued_job (priority, type, data, data_hash) VALUES ");
+        var parameters = new List<object>(types.Count + 3)
+        {
+            priority,
+            json,
+            jsonHash,
+        };
+
+        for (int i = 0; i < types.Count; i++)
+        {
+            parameters.Add(types[i]);
+
+            int paramIndex = i + 3;
+            builder.Append($"(@p0, @p{paramIndex}, @p1, @p2)");
+
+            if (i < types.Count - 1)
+            {
+                builder.Append(", ");
+            }
+        }
+
+        builder.Append(" ON CONFLICT DO NOTHING");
+
+        string sql = builder.ToString();
+
+        await using var context = await contextFactory.CreateDbContextAsync();
+        await context.Database.CreateExecutionStrategy().ExecuteAsync(
+            () => context.Database.ExecuteSqlRawAsync(sql, parameters)
+        );
     }
 
     public async Task AddImageJobAsync(ImageType imageType, int id, ImageFormat format, string url)
