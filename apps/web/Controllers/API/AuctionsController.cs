@@ -932,8 +932,11 @@ WHERE   tc.appearance_source IS NULL
 
         timer.AddPoint("Realms");
 
-        _logger.LogInformation("skillLineIds: {0}", string.Join(",", skillLineIds));
-        _logger.LogInformation("skillLineAbilityIds: {0}", string.Join(",", skillLineAbilityIds));
+        if (_logger.IsEnabled(LogLevel.Debug))
+        {
+            _logger.LogDebug("skillLineIds: {0}", string.Join(",", skillLineIds));
+            _logger.LogDebug("skillLineAbilityIds: {0}", string.Join(",", skillLineAbilityIds));
+        }
 
         // Missing recipes
         var recipeItems = await _memoryCacheService.GetProfessionRecipeItems();
