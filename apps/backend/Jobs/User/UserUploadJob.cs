@@ -593,7 +593,7 @@ public class UserUploadJob : JobBase
         }
 
         // Deal with world quest reports
-        if (accountRegion.HasValue)
+        if (accountRegion.HasValue && worldQuestReportMap.Count > 0)
         {
             await HandleWorldQuestReports(accountRegion.Value, worldQuestReportMap);
         }
