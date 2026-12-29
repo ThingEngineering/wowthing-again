@@ -247,6 +247,7 @@ public class AuctionsController : Controller
         }
 
         var accounts = await accountQuery.ToArrayAsync();
+        var accountIds = accounts.SelectArray(account => account.Id);
 
         timer.AddPoint("Accounts");
 
@@ -255,7 +256,7 @@ public class AuctionsController : Controller
 
         if (!form.AllRealms)
         {
-            int[] accountConnectedRealmIds = await GetConnectedRealmIds(user, accounts);
+            int[] accountConnectedRealmIds = await GetConnectedRealmIds(user, accountIds);
             auctionQuery = auctionQuery
                 .Where(auction => accountConnectedRealmIds.Contains(auction.ConnectedRealmId));
         }
@@ -279,7 +280,7 @@ public class AuctionsController : Controller
         }
         else
         {
-            validRealmIds = await GetRegionRealmIds(user, accounts);
+            validRealmIds = await GetRegionRealmIds(user, accountIds);
         }
 
         auctionQuery = auctionQuery
@@ -918,11 +919,7 @@ WHERE   tc.appearance_source IS NULL
 
         if (!form.AllRealms)
         {
-            var accounts = await _context.PlayerAccount
-                .AsNoTracking()
-                .Where(pa => pa.UserId == user.Id && pa.Enabled)
-                .ToArrayAsync();
-            int[] accountConnectedRealmIds = await GetConnectedRealmIds(user, accounts);
+            int[] accountConnectedRealmIds = await GetConnectedRealmIds(user);
 
             connectedRealmIds = connectedRealmIds
                 .Intersect(accountConnectedRealmIds)
@@ -1025,10 +1022,15 @@ WHERE   tc.appearance_source IS NULL
             return NotFound();
         }
 
-        var accounts = await _context.PlayerAccount
-            .AsNoTracking()
-            .Where(pa => pa.UserId == user.Id && pa.Enabled)
-            .ToArrayAsync();
+        // Share one account snapshot only when both realm filters need it.
+        int[] accountIds = null;
+        if (!form.AllRealms && form.Region <= 0)
+        {
+            accountIds = await _context.PlayerAccount
+                .Where(pa => pa.UserId == user.Id && pa.Enabled)
+                .Select(pa => pa.Id)
+                .ToArrayAsync();
+        }
 
         timer.AddPoint("Accounts");
 
@@ -1037,7 +1039,7 @@ WHERE   tc.appearance_source IS NULL
 
         if (!form.AllRealms)
         {
-            int[] accountConnectedRealmIds = await GetConnectedRealmIds(user, accounts);
+            int[] accountConnectedRealmIds = await GetConnectedRealmIds(user, accountIds);
             auctionQuery = auctionQuery
                 .Where(auction => accountConnectedRealmIds.Contains(auction.ConnectedRealmId));
         }
@@ -1061,7 +1063,7 @@ WHERE   tc.appearance_source IS NULL
         }
         else
         {
-            validRealmIds = await GetRegionRealmIds(user, accounts);
+            validRealmIds = await GetRegionRealmIds(user, accountIds);
         }
 
         auctionQuery = auctionQuery
@@ -1144,20 +1146,22 @@ WHERE   tc.appearance_source IS NULL
         return ret;
     }
 
-    private async Task<int[]> GetConnectedRealmIds(ApplicationUser user, PlayerAccount[] accounts)
+    private IQueryable<int> GetCharacterRealmIds(ApplicationUser user, int[] accountIds)
     {
-        var accountIds = accounts.SelectArray(account => account.Id);
+        var characters = accountIds == null
+            ? _context.PlayerCharacter.Where(pc => pc.Account.UserId == user.Id && pc.Account.Enabled)
+            : _context.PlayerCharacter.Where(pc => pc.AccountId != null && accountIds.Contains(pc.AccountId.Value));
+        return characters.Select(pc => pc.RealmId);
+    }
+
+    private async Task<int[]> GetConnectedRealmIds(ApplicationUser user, int[] accountIds = null)
+    {
+        var characterRealmIds = GetCharacterRealmIds(user, accountIds);
         var ignoredRealms = user.Settings.Auctions?.IgnoredRealms.EmptyIfNull();
 
         var accountConnectedRealmIds = await _context.WowRealm
             .AsNoTracking()
-            .Where(realm =>
-                _context.PlayerCharacter
-                    .Where(pc => pc.AccountId != null && accountIds.Contains(pc.AccountId.Value))
-                    .Select(pc => pc.RealmId)
-                    .Contains(realm.Id) &&
-                !ignoredRealms.Contains(realm.ConnectedRealmId)
-            )
+            .Where(realm => characterRealmIds.Contains(realm.Id) && !ignoredRealms.Contains(realm.ConnectedRealmId))
             .Select(realm => realm.ConnectedRealmId)
             .Distinct()
             .ToArrayAsync();
@@ -1165,19 +1169,13 @@ WHERE   tc.appearance_source IS NULL
         return accountConnectedRealmIds;
     }
 
-    private async Task<int[]> GetRegionRealmIds(ApplicationUser user, PlayerAccount[] accounts)
+    private async Task<int[]> GetRegionRealmIds(ApplicationUser user, int[] accountIds)
     {
-        var accountIds = accounts.SelectArray(account => account.Id);
-        var ignoredRealms = user.Settings.Auctions?.IgnoredRealms.EmptyIfNull();
+        var characterRealmIds = GetCharacterRealmIds(user, accountIds);
 
         var regions = _context.WowRealm
             .AsNoTracking()
-            .Where(realm =>
-                _context.PlayerCharacter
-                    .Where(pc => pc.AccountId != null && accountIds.Contains(pc.AccountId.Value))
-                    .Select(pc => pc.RealmId)
-                    .Contains(realm.Id)
-            )
+            .Where(realm => characterRealmIds.Contains(realm.Id))
             .Select(realm => realm.Region)
             .Distinct();
 
@@ -1209,11 +1207,7 @@ WHERE   tc.appearance_source IS NULL
 
         if (!form.AllRealms)
         {
-            var accounts = await _context.PlayerAccount
-                .AsNoTracking()
-                .Where(pa => pa.UserId == user.Id && pa.Enabled)
-                .ToArrayAsync();
-            var accountConnectedRealmIds = await GetConnectedRealmIds(user, accounts);
+            var accountConnectedRealmIds = await GetConnectedRealmIds(user);
 
             connectedRealmIds = connectedRealmIds
                 .Intersect(accountConnectedRealmIds)
