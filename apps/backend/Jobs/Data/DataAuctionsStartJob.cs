@@ -27,15 +27,22 @@ public class DataAuctionsStartJob : JobBase, IScheduledJob
             );
 
         var connectedRealms = await MemoryCacheService.GetAuctionConnectedRealms();
+        var jobParams = new List<string[]>();
 
         foreach (var connectedRealm in connectedRealms.OrderBy(ar => lastChecked.GetValueOrDefault(ar.ConnectedRealmId, 0)))
         {
             if (!lastChecked.TryGetValue(connectedRealm.ConnectedRealmId, out long realmChecked) || (unixNow - realmChecked) > CheckInterval)
             {
-                // Logger.Debug("Checking auctions for {realm} after {interval}", connectedRealmId, unixNow - realmChecked);
-                await JobRepository.AddJobAsync(JobPriority.Auction, JobType.DataAuctions,
-                    ((int)connectedRealm.Region).ToString(), connectedRealm.ConnectedRealmId.ToString());
+                jobParams.Add([
+                    ((int)connectedRealm.Region).ToString(),
+                    connectedRealm.ConnectedRealmId.ToString()
+                ]);
             }
+        }
+
+        if (jobParams.Count > 0)
+        {
+            await JobRepository.AddJobsAsync(JobPriority.Auction, JobType.DataAuctions, jobParams);
         }
     }
 }
