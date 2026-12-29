@@ -85,6 +85,14 @@ test "account and character scans use separate identities and independent timest
         assert !result.encode().contains("Private") && !result.encode().contains("Other")
         assert !result.encode().contains("Do not copy") && !result.encode().contains(".lua")
         assert at_path(report("/app", "collections", "Other", 101)?, "owners/1/data/illusions/0") == jint(55)
+
+        // A filter miss needs only the roster and memberships, regardless of account count.
+        provide { sql.sqlite.Open("/app/roster.sqlite3", .{}) } {
+            provide { sql.QueryBudget(2) } {
+                let empty = read_report("/app", "all", "Missing", 101)?
+                assert jget(empty, "owners").len() == 0
+            }
+        }
     }
 }
 

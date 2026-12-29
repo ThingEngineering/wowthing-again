@@ -150,15 +150,17 @@ fn matches_owner_filter(c: Character, account: str, identity: Option<ResolvedIde
     false
 }
 
-priv fn read_report(topic: str, filter: str, now: i64, identities: Map<str, ResolvedIdentity>) -> std.json.Value needs { sql.Db } fails { sql.Error } {
+priv fn read_report(dir: str, topic: str, filter: str, now: i64) -> std.json.Value
+    needs { sql.Db, std.sys.Fs } fails { sql.Error } {
+    let lib = Library { rows: sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])? }
+    let identities = resolve_collector_identities(dir, lib)
     let result = std.json.object()
     let owners = std.buf.new<std.json.Value>()
     let accounts = Vec.new<str>()
     let members = Map.new<str, str>()
     let mrows = sql.query_as<MemberRow>("SELECT guid, account FROM members", [])?
     for m in move mrows { members.insert(move m.guid, move m.account) }
-    let rows = sql.query_as<Character>("SELECT * FROM roster ORDER BY seen DESC, guid", [])?
-    for row in rows {
+    for row in lib.rows {
         let c = row.clone()
         let account = members.get(c.guid) ?? ""
         let id_opt = identities.lookup(c.guid)
@@ -191,12 +193,10 @@ fn report(dir: str, topic: str, filter: str, now: i64) -> std.json.Value
     if !topics().contains(topic) { fail .Invalid }
     let db = "$dir/roster.sqlite3"
     if dir.is_empty() || !(std.sys.Fs.exists(db) ?? false) { fail .Empty }
-    let lib = restore(dir)?
-    let identities = resolve_collector_identities(dir, lib)
     try {
         provide { sql.sqlite.Open(db, .{}) } {
             schema()?
-            read_report(topic, filter, now, identities)?
+            read_report(dir, topic, filter, now)?
         }
     } catch { _ => fail .Storage }
 }
