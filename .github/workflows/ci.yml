@@ -2,39 +2,84 @@ name: Continuous Integration
 
 on:
   pull_request:
-
-  # Allow job to be manually started
+  push:
+    branches: [main]
+    paths:
+      - 'apps/frontend/**'
+      - '.github/workflows/ci.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: apps/frontend
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
 
-      - uses: actions/setup-node@v2
+      # Compare the PR merge commit with its first parent (the current base).
+      # Keep the Lint check green on every PR, even when there is no frontend work.
+      - name: Check for frontend changes
+        id: changes
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- apps/frontend .github/workflows/ci.yml; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v6
+        if: steps.changes.outputs.skip != 'true'
         with:
           node-version: "22"
 
-      - uses: actions/cache@v4
-        id: cache-node-modules
+      - uses: actions/cache@v5
+        if: steps.changes.outputs.skip != 'true'
+        id: modules
         with:
-          key: ${{ runner.os }}-node22-modules-${{ hashFiles('**/package-lock.json') }}
-          restore-keys: ${{ runner.os }}-node22-modules-
+          key: ${{ runner.os }}-node22-modules-${{ hashFiles('apps/frontend/package-lock.json', 'apps/frontend/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node22-modules-
+          path: apps/frontend/node_modules
+
+      # Evaluate the cache key before `npm i` can rewrite package-lock.json.
+      - name: Restore ESLint and Svelte Check caches
+        if: steps.changes.outputs.skip != 'true'
+        uses: actions/cache@v5
+        with:
           path: |
-            apps/frontend/node_modules
+            apps/frontend/.eslintcache
+            apps/frontend/.svelte-check
+          key: ${{ runner.os }}-frontend-checks-${{ hashFiles('apps/frontend/package-lock.json', 'apps/frontend/eslint.config.js', 'apps/frontend/tsconfig.json', 'apps/frontend/svelte.config.js') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-frontend-checks-${{ hashFiles('apps/frontend/package-lock.json', 'apps/frontend/eslint.config.js', 'apps/frontend/tsconfig.json', 'apps/frontend/svelte.config.js') }}-
 
       - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
-        working-directory: apps/frontend/
+        if: steps.changes.outputs.skip != 'true' && steps.modules.outputs.cache-hit != 'true'
         run: npm i --no-audit --no-fund
 
-      - name: ESLint
-        working-directory: apps/frontend/
-        run: npm run lint
+      - name: Run ESLint and Svelte Check in parallel
+        if: steps.changes.outputs.skip != 'true'
+        run: |
+          npm run lint -- --cache-strategy content &
+          lint_pid=$!
+          npm run check &
+          check_pid=$!
 
-      - name: Svelte Check
-        working-directory: apps/frontend/
-        run: npm run check
+          status=0
+          wait "$lint_pid" || status=1
+          wait "$check_pid" || status=1
+          exit "$status"
