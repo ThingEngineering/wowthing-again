@@ -62,8 +62,6 @@ export default [
             parserOptions: {
                 extraFileExtensions: ['.svelte'],
                 parser: ts.parser,
-                // project: 'tsconfig.json',
-                projectService: true,
             },
         },
     },

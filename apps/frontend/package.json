@@ -9,7 +9,7 @@
         "bebop": "bebopc build",
         "build": "vite build",
         "check": "svelte-check --incremental",
-        "lint": "eslint --cache .",
+        "lint": "eslint --concurrency auto --cache --cache-strategy content .",
         "prettier": "prettier --check --ignore-path ../../.gitignore .",
         "prettier-fix": "prettier --write  --ignore-path ../../.gitignore ."
     },
