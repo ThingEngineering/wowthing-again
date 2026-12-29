@@ -257,6 +257,7 @@ WHERE   pgi.inhparent = 'wow_auction'::regclass
                 var pets = await _context.WowPet
                     .AsNoTracking()
                     .Where(pet => (pet.Flags & 32) == 0 && pet.ItemIds.Count > 0)
+                    .Select(pet => new { pet.Id, pet.ItemIds })
                     .ToArrayAsync();
                 return pets.ToManyDictionary(pet => pet.ItemIds, pet => pet.Id);
             }
@@ -271,12 +272,11 @@ WHERE   pgi.inhparent = 'wow_auction'::regclass
             {
                 cacheEntry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5);
 
-                var decorItems = await _context.WowDecor
+                return await _context.WowDecor
                     .AsNoTracking()
                     .Where(decor => decor.ItemId > 0)
-                    .ToArrayAsync();
-
-                return decorItems.ToDictionary(decor => decor.Id, decor => decor.ItemId);
+                    .Select(decor => new { decor.Id, decor.ItemId })
+                    .ToDictionaryAsync(decor => decor.Id, decor => decor.ItemId);
             });
     }
 
