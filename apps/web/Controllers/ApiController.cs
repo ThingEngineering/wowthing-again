@@ -213,6 +213,7 @@ public class ApiController : Controller
         if (!apiResult.Public)
         {
             warbankItems = await _context.PlayerWarbankItem
+                .AsNoTracking()
                 .Where(item => item.UserId == apiResult.User.Id)
                 .ToArrayAsync();
         }
@@ -283,6 +284,7 @@ public class ApiController : Controller
         if (guildIds.Length > 0)
         {
             guilds = await _context.PlayerGuild
+                .AsNoTracking()
                 .Where(pg => pg.UserId == apiResult.User.Id &&
                              guildIds.Contains(pg.Id))
                 .ToArrayAsync();
@@ -290,6 +292,7 @@ public class ApiController : Controller
             if (!apiResult.Public)
             {
                 var guildItems = await _context.PlayerGuildItem
+                    .AsNoTracking()
                     .Where(pgi => guildIds.Contains(pgi.GuildId))
                     .ToArrayAsync();
                 guildItemsMap = guildItems
@@ -299,47 +302,54 @@ public class ApiController : Controller
 
         timer.AddPoint("Guilds");
 
-        var itemQuery = _context.PlayerCharacterItem
-            .AsNoTracking()
-            .Where(pci => characterIds.Contains(pci.CharacterId));
-
-        if (apiResult.Public)
+        var characterItemsMap = new Dictionary<int, PlayerCharacterItem[]>();
+        if (characterIds.Length > 0)
         {
-            itemQuery = itemQuery.Where(pci =>
-                pci.Slot == 0 // bag items
-                || Hardcoded.CurrencyItemIds.Contains(pci.ItemId)
-                || Hardcoded.ProgressItemIds.Contains(pci.ItemId)
-            );
-        }
+            var itemQuery = _context.PlayerCharacterItem
+                .AsNoTracking()
+                .Where(pci => characterIds.Contains(pci.CharacterId));
 
-        var characterItemsMap = (await itemQuery.ToArrayAsync())
-            .ToGroupedDictionary(pci => pci.CharacterId);
+            if (apiResult.Public)
+            {
+                itemQuery = itemQuery.Where(pci =>
+                    pci.Slot == 0 // bag items
+                    || Hardcoded.CurrencyItemIds.Contains(pci.ItemId)
+                    || Hardcoded.ProgressItemIds.Contains(pci.ItemId)
+                );
+            }
+
+            characterItemsMap = (await itemQuery.ToArrayAsync())
+                .ToGroupedDictionary(pci => pci.CharacterId);
+        }
 
         timer.AddPoint("Items");
 
-        var globalDailies = await _context.GlobalDailies
-            .ToDictionaryAsync(gd => $"{gd.Expansion}-{(int)gd.Region}");
+        var globalDailies = await _memoryCacheService.GetGlobalDailies();
 
         timer.AddPoint("Dailies");
 
-        var images = await _context.Image
-            .AsNoTracking()
-            .Where(image =>
-                (image.Type == ImageType.Character || image.Type == ImageType.CharacterFull) &&
-                characterIds.Contains(image.Id)
-            )
-            .Select(image => new Image
-            {
-                Id = image.Id,
-                Format = image.Format,
-                Sha256 = image.Sha256,
-                Type = image.Type,
-                Data = image.Data != null ? image.Data.Take(4).ToArray() : null,
-            })
-            .ToDictionaryAsync(
-                image => $"{image.Id.ToString()}-{((int)image.Type).ToString()}",
-                image => image.Url
-            );
+        var images = new Dictionary<string, string>();
+        if (characterIds.Length > 0)
+        {
+            images = await _context.Image
+                .AsNoTracking()
+                .Where(image =>
+                    (image.Type == ImageType.Character || image.Type == ImageType.CharacterFull) &&
+                    characterIds.Contains(image.Id)
+                )
+                .Select(image => new
+                {
+                    image.Id,
+                    image.Format,
+                    image.Sha256,
+                    image.Type,
+                    HasData = image.Data != null,
+                })
+                .ToDictionaryAsync(
+                    image => $"{image.Id.ToString()}-{((int)image.Type).ToString()}",
+                    image => Image.GetUrl(image.Type, image.Sha256, image.Format, image.HasData)
+                );
+        }
 
         timer.AddPoint("Images");
 
@@ -348,7 +358,11 @@ public class ApiController : Controller
         timer.AddPoint("Periods");
 
         // Addon data
-        var addonData = await _context.UserAddonData.FindAsync(apiResult.User.Id);
+        var addonData = await _context.UserAddonData
+            .AsNoTracking()
+            .Where(uad => uad.UserId == apiResult.User.Id)
+            .Select(uad => new { uad.WarbankCopper, uad.WarbankUpdatedAt })
+            .FirstOrDefaultAsync();
 
         // Decor
         var decorAccount = tempAccounts.MaxBy(pa => pa.AddonData?.DecorScannedAt);
@@ -451,11 +465,14 @@ public class ApiController : Controller
         List<int> goldHistoryRealms = null;
         if (!apiResult.Public)
         {
-            goldHistoryRealms = await _context.PlayerAccountGoldSnapshot
-                .Where(pags => tempAccounts.Select(account => account.Id).Contains(pags.AccountId))
-                .Select(pags => pags.RealmId)
-                .Distinct()
-                .ToListAsync();
+            int[] accountIds = tempAccounts.Select(a => a.Id).ToArray();
+            goldHistoryRealms = accountIds.Length > 0
+                ? await _context.PlayerAccountGoldSnapshot
+                    .Where(pags => accountIds.Contains(pags.AccountId))
+                    .Select(pags => pags.RealmId)
+                    .Distinct()
+                    .ToListAsync()
+                : [];
             timer.AddPoint("GoldHistory");
         }
 

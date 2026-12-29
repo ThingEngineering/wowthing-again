@@ -7,6 +7,7 @@ using Wowthing.Lib.Constants;
 using Wowthing.Lib.Contexts;
 using Wowthing.Lib.Enums;
 using Wowthing.Lib.Models;
+using Wowthing.Lib.Models.Global;
 using Wowthing.Lib.Models.Wow;
 using Wowthing.Lib.Services;
 using Wowthing.Web.Models;
@@ -188,6 +189,21 @@ WHERE   pgi.inhparent = 'wow_auction'::regclass
                     EmissaryQuests = emissaryQuests,
                     WorldQuests = worldQuestAggregates.ToGroupedDictionary(wqa => wqa.ZoneId),
                 };
+            }
+        );
+    }
+
+    public async Task<Dictionary<string, GlobalDailies>> GetGlobalDailies()
+    {
+        return await _memoryCache.GetOrCreateAsync(
+            MemoryCacheKeys.GlobalDailies,
+            async cacheEntry =>
+            {
+                cacheEntry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5);
+
+                return await _context.GlobalDailies
+                    .AsNoTracking()
+                    .ToDictionaryAsync(gd => $"{gd.Expansion}-{(int)gd.Region}");
             }
         );
     }

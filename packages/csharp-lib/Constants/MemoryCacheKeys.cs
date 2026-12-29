@@ -9,6 +9,7 @@ public static class MemoryCacheKeys
     public const string ConnectedRealmIds = "connected-realm-ids";
     public const string DecorItems = "decor-items";
     public const string DynamicData = "dynamic-data:{0}";
+    public const string GlobalDailies = "global-dailies";
     public const string ItemBonuses = "item-bonuses";
     public const string ItemClasses = "item-classes";
     public const string ItemModifiedAppearances = "item-modified-appearances";
