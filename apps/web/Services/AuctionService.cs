@@ -188,18 +188,13 @@ public class AuctionService
 
                 try
                 {
-                    var maxStamp = await _context.WowAuctionCommodityHourly
+                    var regionItems = _context.WowAuctionCommodityHourly
                         .AsNoTracking()
                         .Where(hourly => hourly.Region == region &&
-                                         itemIds.Contains(hourly.ItemId))
-                        .Select(hourly => hourly.Timestamp)
-                        .MaxAsync();
+                                         itemIds.Contains(hourly.ItemId));
 
-                    var commodities = await _context.WowAuctionCommodityHourly
-                        .AsNoTracking()
-                        .Where(hourly => hourly.Region == region &&
-                                         itemIds.Contains(hourly.ItemId) &&
-                                         hourly.Timestamp == maxStamp)
+                    var commodities = await regionItems
+                        .Where(hourly => hourly.Timestamp == regionItems.Max(item => item.Timestamp))
                         .Select(hourly => new
                         {
                             ItemId = hourly.ItemId,
