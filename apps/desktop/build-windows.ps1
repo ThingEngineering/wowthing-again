@@ -8,8 +8,16 @@ $dist = Join-Path $PSScriptRoot 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
 New-Item -ItemType Directory $stage | Out-Null
 try {
-    git -c core.autocrlf=false clone --quiet --depth 1 --branch v0.0.25 https://github.com/anomalyco/blood.git $stage
+    # Limit the SDK workspace to the transitive packages pinned by Blood.
+    $packages = @(Select-String -Path "$PSScriptRoot/package.lock" -Pattern '^\s*path: "(pkg/[a-zA-Z0-9_/-]+)"\s*$' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value })
+    if (!$packages.Count) { throw 'No Blood package paths in package.lock' }
+    # bsqlite's test-only dependency is absent from the application lockfile.
+    $packages += 'pkg/verify'
+    git -c core.autocrlf=false clone --quiet --depth 1 --sparse --filter=blob:none --branch v0.0.25 https://github.com/anomalyco/blood.git $stage
     if ($LASTEXITCODE -ne 0 -or (git -C $stage rev-parse HEAD) -ne $revision) { throw 'Unexpected Blood checkout' }
+    git -C $stage -c core.autocrlf=false sparse-checkout set std @packages
+    if ($LASTEXITCODE -ne 0) { throw 'Blood SDK checkout failed' }
     $app = Join-Path $stage 'apps/wowthing'
     New-Item -ItemType Directory $app | Out-Null
     Copy-Item "$PSScriptRoot/*.blood" $app
@@ -22,7 +30,8 @@ try {
     $package = $package.Replace(', source: .Blood', '').Replace(', allow_callbacks: ["blood_ui_live_relayout_cb"]', '')
     $package = $package -replace '(?m)^    toolchain:.*$', '' -replace '(?s)    grants:.*$', '}'
     Set-Content "$app/package.blood" -Value $package -Encoding ascii
-    Set-Content "$stage/workspace.blood" -Value 'Workspace { members: ["std", "pkg/**", "apps/wowthing"] }' -Encoding ascii
+    $members = (@('std') + $packages + 'apps/wowthing') -join '", "'
+    Set-Content "$stage/workspace.blood" -Value ('Workspace { members: ["' + $members + '"] }') -Encoding ascii
 
     Push-Location $stage
     try {
