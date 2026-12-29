@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { instanceQuestTypes } from '@/enums/quest-type';
     import { wowthingData } from '@/shared/stores/data';
     import { UserCount } from '@/types';
     import { userState } from '@/user-home/state/user';
@@ -21,7 +22,7 @@
 
         for (const questId of wowthingData.quests.questIdsByAreaId.get(questAreaId) || []) {
             const quest = wowthingData.quests.questById.get(questId);
-            if (!quest) {
+            if (!quest || !instanceQuestTypes.includes(quest.typeId)) {
                 continue;
             }
 

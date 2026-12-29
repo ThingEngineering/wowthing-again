@@ -67,7 +67,11 @@
         <Options />
 
         {#if instance}
-            <div class="collection thing-container" data-instance-id={instance.id}>
+            <div
+                class="collection thing-container"
+                data-instance-id={instance.id}
+                data-area-id={instance.questAreaId}
+            >
                 <SectionTitle title={instance.name} count={lazyState.journal.stats[slugKey]}>
                     <EncounterStats statsKey={slugKey} />
                 </SectionTitle>
