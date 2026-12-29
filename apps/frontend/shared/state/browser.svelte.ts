@@ -88,6 +88,7 @@ interface BrowserStateIdk {
         showConvertible: boolean;
         showMounts: boolean;
         showPets: boolean;
+        showQuests: boolean;
         showRecipes: boolean;
         showTokens: boolean;
         showTrash: boolean;
@@ -267,6 +268,7 @@ const initialState: BrowserStateIdk = {
         showConvertible: true,
         showMounts: true,
         showPets: true,
+        showQuests: true,
         showRecipes: true,
         showTokens: true,
         showTrash: true,

@@ -13,9 +13,10 @@ public class RedisQuestConverter : JsonConverter<RedisQuest>
     {
         writer.WriteStartArray();
         writer.WriteNumberValue(quest.Id);
-        writer.WriteNumberValue(quest.Flags);
+        writer.WriteNumberValue((short)quest.Flags);
         writer.WriteNumberValue(quest.AreaId);
         writer.WriteNumberValue(quest.CategoryId);
+        writer.WriteNumberValue(quest.TypeId);
         writer.WriteNumberValue(quest.MinimumLevel);
         writer.WriteNumberValue(quest.MaximumLevel);
         writer.WriteStringValue(quest.Name);

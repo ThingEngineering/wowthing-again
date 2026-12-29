@@ -12,29 +12,20 @@ public class RedisQuest : WowQuest
     {
         AreaId = quest.AreaId;
         CategoryId = quest.CategoryId;
+        Flags = quest.Flags;
         MinimumLevel = quest.MinimumLevel;
         MaximumLevel = quest.MaximumLevel;
+        TypeId = quest.TypeId;
         IsDaily = quest.IsDaily;
         IsWeekly = quest.IsWeekly;
-    }
 
-    public int Flags
-    {
-        get
+        if (quest.IsDaily)
         {
-            int flags = 0;
-
-            if (IsDaily)
-            {
-                flags |= 1;
-            }
-
-            if (IsWeekly)
-            {
-                flags |= 2;
-            }
-
-            return flags;
+            Flags |= WowQuestFlags.Daily;
+        }
+        else if (quest.IsWeekly)
+        {
+            Flags |= WowQuestFlags.Weekly;
         }
     }
 }

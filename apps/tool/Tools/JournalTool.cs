@@ -156,6 +156,13 @@ public class JournalTool
             .OrderByDescending(djt => djt.ID)
             .ToList();
 
+        var areaTablesByName = (await DataUtilities.LoadDumpCsvAsync<DumpAreaTable>(
+            "areatable",
+            validFunc: (areaTable) => areaTable.ContinentID > 0
+        ))
+            .GroupBy(areaTable => areaTable.AreaName)
+            .ToDictionary(group => group.Key, group => group.ToArray());
+
         var mapsById = (await DataUtilities.LoadDumpCsvAsync<DumpMap>("map"))
             .ToDictionary(map => map.ID);
 
@@ -599,10 +606,17 @@ public class JournalTool
                     var instanceData = new OutJournalInstance
                     {
                         Id = instance.ID,
-                        QuestAreaId = dataInstance?.QuestAreaId ?? 0,
+                        QuestAreaId = dataInstance?.QuestAreaId ?? instance.AreaID,
                         Name = GetString(StringType.WowJournalInstanceName, language, instance.ID),
                         Slug = GetString(StringType.WowJournalInstanceName, Language.enUS, instance.ID).Slugify(),
                     };
+
+                    if (instanceData.QuestAreaId == 0 && areaTablesByName.TryGetValue(instance.Name, out var areaTables))
+                    {
+                        instanceData.QuestAreaId = areaTables.First().ContinentID;
+                        ToolContext.Logger.Information("Instance {instanceId} => AreaId {areaId} from AreaTables",
+                            instance.ID, instanceData.QuestAreaId);
+                    }
 
                     if (Hardcoded.InstanceBonusIds.TryGetValue(instanceId, out var bonusIds))
                     {

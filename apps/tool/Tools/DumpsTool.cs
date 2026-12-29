@@ -872,8 +872,11 @@ public class DumpsTool
         var dbHolidayMap = await context.WowHoliday
             .ToDictionaryAsync(holiday => holiday.Id);
 
+        var seen = new HashSet<int>();
         foreach (var holiday in holidays)
         {
+            seen.Add(holiday.ID);
+
             if (!dbHolidayMap.TryGetValue(holiday.ID, out var dbHoliday))
             {
                 dbHoliday = dbHolidayMap[holiday.ID] = new WowHoliday(holiday.ID);
@@ -918,6 +921,16 @@ public class DumpsTool
                     .Order()
                     .ToList();
             }
+        }
+
+        // Delete any holidays that no longer exist
+        int deleted = await context.WowHoliday
+            .Where(holiday => !seen.Contains(holiday.Id))
+            .ExecuteDeleteAsync();
+
+        if (deleted > 0)
+        {
+            ToolContext.Logger.Information("Deleted {count} holiday(s)", deleted);
         }
 
         var dbLanguageMap = await context.LanguageString

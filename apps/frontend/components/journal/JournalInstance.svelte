@@ -12,6 +12,7 @@
     import Lockouts from './Lockouts.svelte';
     import Options from './JournalOptions.svelte';
     import SectionTitle from '@/components/collectible/CollectibleSectionTitle.svelte';
+    import Quests from './Quests.svelte';
 
     let { slug1, slug2, slug3 }: { slug1: string; slug2: string; slug3: string } = $props();
 
@@ -59,20 +60,28 @@
     }
 </style>
 
-<svelte:window on:resize={debouncedResize} />
+<svelte:window onresize={debouncedResize} />
 
 <div class="resizer-view" bind:this={containerElement}>
     <div bind:this={resizeableElement}>
         <Options />
 
         {#if instance}
-            <div class="collection thing-container" data-instance-id={instance.id}>
+            <div
+                class="collection thing-container"
+                data-instance-id={instance.id}
+                data-area-id={instance.questAreaId}
+            >
                 <SectionTitle title={instance.name} count={lazyState.journal.stats[slugKey]}>
                     <EncounterStats statsKey={slugKey} />
                 </SectionTitle>
 
                 {#if browserState.current.journal.showLockouts}
                     <Lockouts {instance} />
+                {/if}
+
+                {#if browserState.current.journal.showQuests && instance.questAreaId}
+                    <Quests questAreaId={instance.questAreaId} />
                 {/if}
 
                 {#each instance.encounters as encounter}

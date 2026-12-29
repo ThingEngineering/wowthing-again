@@ -28,6 +28,18 @@ public class QuestsTool
             .Select(wq => new RedisQuest(wq))
             .ToArrayAsync();
 
+        var questsYaml = LoadQuestsYaml();
+
+        foreach (var quest in quests)
+        {
+            if (questsYaml.TryGetValue(quest.AreaId, out var questsData) &&
+                questsData.Removed != null &&
+                questsData.Removed.Contains(quest.Id))
+            {
+                quest.AreaId = 0;
+            }
+        }
+
         _timer.AddPoint("Load");
 
         var cacheData = new RedisQuests
@@ -66,5 +78,27 @@ public class QuestsTool
         }
 
         _timer.AddPoint("Generate");
+    }
+
+    // QuestAreaId -> data
+    private static Dictionary<int, DataQuests> LoadQuestsYaml()
+    {
+        var di = new DirectoryInfo(Path.Join(DataUtilities.DataPath, "quests"));
+        var files = di.GetFiles("*.yml", SearchOption.AllDirectories)
+            .OrderBy(file => file.FullName)
+            .ToArray();
+
+        var prefixLength = di.FullName.Length + 1;
+
+        var ret = new Dictionary<int, DataQuests>();
+
+        foreach (var file in files)
+        {
+            ToolContext.Logger.Information("📄{filename}", file.FullName.Substring(prefixLength));
+            var questsData = DataUtilities.YamlDeserializer.Deserialize<DataQuests>(File.OpenText(file.FullName));
+            ret.Add(questsData.AreaId, questsData);
+        }
+
+        return ret;
     }
 }
