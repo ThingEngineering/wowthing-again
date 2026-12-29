@@ -1,6 +1,5 @@
 ﻿using Wowthing.Lib.Enums;
 using Wowthing.Lib.Jobs;
-using Wowthing.Lib.Models;
 using Wowthing.Lib.Utilities;
 
 namespace Wowthing.Backend.Jobs.Data;
@@ -20,8 +19,8 @@ public class DataQuestsStartJob : JobBase, IScheduledJob
         var timer = new JankTimer();
 
         var oneMonthAgo = DateTime.UtcNow.AddMonths(-1);
-        var quests = await Context.WowQuest
-            .FromSqlInterpolated($@"
+        var questIds = await Context.Database
+            .SqlQuery<int>($@"
 WITH quest_ids AS (
     SELECT  wq.id
     FROM    wow_quest wq
@@ -33,19 +32,19 @@ WITH quest_ids AS (
 UPDATE  wow_quest
 SET     last_api_check = CURRENT_TIMESTAMP
 WHERE   id = ANY(SELECT id FROM quest_ids)
-RETURNING *
+RETURNING id
 ")
             .ToArrayAsync(CancellationToken);
 
         timer.AddPoint("Query");
 
-        foreach (var quest in quests)
+        foreach (int questId in questIds)
         {
             await JobRepository.AddJobAsync(
                 JobPriority.Bulk,
                 JobType.DataQuest,
                 ((int)WowRegion.US).ToString(),
-                quest.Id.ToString()
+                questId.ToString()
             );
         }
 
