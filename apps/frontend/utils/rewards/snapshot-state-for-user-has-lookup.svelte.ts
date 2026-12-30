@@ -20,6 +20,7 @@ export function snapshotStateForUserHasLookup() {
         hasMountById: $state.snapshot(userState.general.hasMountById),
         hasPetById: $state.snapshot(userState.general.hasPetById),
         hasToyByItemId: $state.snapshot(userState.general.hasToyByItemId),
+        heirlooms: $state.snapshot(userState.general.heirlooms),
         isKnownRecipeData: $state.snapshot(userState.general.isKnownRecipeData) as Record<
             number,
             [Faction, Set<number>]

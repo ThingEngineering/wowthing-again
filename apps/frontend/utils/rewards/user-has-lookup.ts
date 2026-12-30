@@ -19,7 +19,10 @@ export function userHasLookup(
         modifier?: number;
     }
 ): boolean {
-    if (type === LookupType.Illusion) {
+    if (type === LookupType.Heirloom) {
+        const heirloom = wowthingData.static.heirloomByItemId.get(id);
+        return snapshot.heirlooms.get(heirloom?.id) > 0;
+    } else if (type === LookupType.Illusion) {
         return snapshot.hasIllusionByEnchantmentId.has(appearanceIds?.[0] || id);
     } else if (type === LookupType.Mount) {
         return snapshot.hasMountById.has(id);

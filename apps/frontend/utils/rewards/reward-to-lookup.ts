@@ -1,4 +1,5 @@
 import { transmogTypes } from '@/data/transmog';
+import { ItemQuality } from '@/enums/item-quality';
 import { LookupType } from '@/enums/lookup-type';
 import { RewardType } from '@/enums/reward-type';
 import { wowthingData } from '@/shared/stores/data';
@@ -55,6 +56,13 @@ export function rewardToLookup(
             ret = [LookupType.Quest, trackingQuestId];
         } else if (wowthingData.items.teachesSpell[rewardId]) {
             ret = [LookupType.Spell, wowthingData.items.teachesSpell[rewardId][0]];
+        } else {
+            const item = wowthingData.items.items.get(rewardId);
+            if (item) {
+                if (item.quality === ItemQuality.Heirloom) {
+                    ret = [LookupType.Heirloom, rewardId];
+                }
+            }
         }
     }
 
