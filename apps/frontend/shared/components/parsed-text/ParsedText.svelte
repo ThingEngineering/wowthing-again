@@ -218,6 +218,10 @@
         });
 
         html = html.replaceAll(/:class-(\d+):/g, '<span data-class="$1"></span>');
+        html = html.replaceAll(/:class-([a-z-]+):/g, (_, slug) => {
+            const charClass = wowthingData.static.characterClassBySlug.get(slug);
+            return `<span data-class="${charClass.id}"></span>`;
+        });
         html = html.replaceAll(/:(alliance|horde):/g, '<span data-faction="$1"></span>');
         html = html.replaceAll(/:profession-(\d+):/g, '<span data-profession="$1"></span>');
         html = html.replaceAll(/:race-(\d+):/g, '<span data-race="$1"></span>');

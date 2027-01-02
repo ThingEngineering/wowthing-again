@@ -3,6 +3,7 @@ export enum LookupType {
     Achievement,
     Currency,
     Decor,
+    Heirloom,
     Illusion,
     Mount,
     Pet,

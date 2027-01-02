@@ -51,6 +51,8 @@ class LazyVendorsProcessor {
         const snapshot = this._snapshot;
         const vendorState = $state.snapshot(browserState.current.vendors);
 
+        const hideUnavailable = settingsState.value.collections.hideUnavailable;
+
         if (!this._createdFarmData) {
             this._createdFarmData = true;
             for (const vendor of Object.values(wowthingData.manual.shared.vendors)) {
@@ -151,6 +153,9 @@ class LazyVendorsProcessor {
                     continue;
                 }
                 if (!vendorState.showExpensiveTimewalking && group.name.includes('TW - $$$')) {
+                    continue;
+                }
+                if (hideUnavailable && group.name.includes('Unavailable')) {
                     continue;
                 }
 

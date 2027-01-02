@@ -1084,8 +1084,13 @@ public class UserUploadJob : JobBase
 
             foreach ((string bagString, var contents) in warbankData.Items)
             {
-                // Warbank is bags 13-17
-                short tabId = (short)(short.Parse(bagString[1..]) - 12);
+                // Warbank is bags 15-23
+                short tabId = (short)(short.Parse(bagString[1..]) - 14);
+                if (tabId is < 1 or > 9)
+                {
+                    continue;
+                }
+
                 foreach ((string slotString, string itemString) in contents)
                 {
                     short slot = short.Parse(slotString[1..]);
