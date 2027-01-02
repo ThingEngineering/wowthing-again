@@ -8,12 +8,11 @@
     type Props = {
         groupedItems: ReturnType<typeof groupBankItems>;
         tab: number;
-        tabIndexOffByOne?: boolean;
     };
 
-    let { groupedItems, tab, tabIndexOffByOne }: Props = $props();
+    let { groupedItems, tab }: Props = $props();
 
-    let items = $derived(groupedItems[tabIndexOffByOne ? tab - 1 : tab] || []);
+    let items = $derived(groupedItems[tab] || []);
 </script>
 
 <style lang="scss">

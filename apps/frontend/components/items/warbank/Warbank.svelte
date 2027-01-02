@@ -37,14 +37,10 @@
         <div class="flex-wrapper">
             {#if slug1 === 'all'}
                 {#each { length: 5 }, tabIndex}
-                    <BankTab {groupedItems} tab={tabIndex + 1} tabIndexOffByOne={true} />
+                    <BankTab {groupedItems} tab={tabIndex + 1} />
                 {/each}
             {:else if slug1.startsWith('tab-')}
-                <BankTab
-                    {groupedItems}
-                    tab={parseInt(slug1.split('-')[1])}
-                    tabIndexOffByOne={true}
-                />
+                <BankTab {groupedItems} tab={parseInt(slug1.split('-')[1])} />
             {/if}
         </div>
     {/if}
